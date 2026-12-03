@@ -8,11 +8,16 @@ from sqlalchemy import func
 
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement
+from recrument_management_app.models.finance import GuaranteeClaim
 from recrument_management_app.models.foundation import User
 from recrument_management_app.models.recruitment import Application, Job
 from recrument_management_app.models.selection import Offer, Placement
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code, parse_iso_date
+from recrument_management_app.services.finance_service import (
+    create_draft_invoice_for_placement,
+    create_guarantee_for_placement,
+)
 from recrument_management_app.services.recruitment_service import transition_application_stage
 from recrument_management_app.services.state_machine import OFFER_TRANSITIONS, validate_transition
 
@@ -210,6 +215,17 @@ def confirm_placement(
         actor,
         notes=f"Confirmed placement {placement.placement_code}",
     )
+
+    create_guarantee_for_placement(placement)
+    create_draft_invoice_for_placement(placement, actor)
+
+    if placement.replaces_placement_id is not None:
+        linked_claim = GuaranteeClaim.query.filter_by(
+            replacement_job_id=job.id, status="approved"
+        ).first()
+        if linked_claim is not None:
+            linked_claim.replacement_placement_id = placement.id
+            linked_claim.status = "resolved"
 
     record_audit_log(
         "placement", "create", placement.id, None, placement.to_dict(), actor_user_id=actor.id

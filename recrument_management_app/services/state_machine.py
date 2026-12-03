@@ -102,6 +102,40 @@ PLACEMENT_TRANSITIONS: dict[str, set[str]] = {
     "cancelled": set(),
 }
 
+GUARANTEE_TRANSITIONS: dict[str, set[str]] = {
+    "pending": {"active", "claimed"},
+    "active": {"completed", "claimed"},
+    "completed": set(),
+    "claimed": set(),
+}
+
+CLAIM_TYPES = {"replacement", "refund", "credit"}
+GUARANTEE_CLAIM_TRANSITIONS: dict[str, set[str]] = {
+    "submitted": {"under_review", "approved", "rejected"},
+    "under_review": {"approved", "rejected"},
+    "approved": {"resolved"},
+    "rejected": set(),
+    "resolved": set(),
+}
+
+INVOICE_TRANSITIONS: dict[str, set[str]] = {
+    "draft": {"issued", "void"},
+    "issued": {"partially_paid", "paid", "void"},
+    "partially_paid": {"paid", "void"},
+    "paid": set(),
+    "void": set(),
+}
+
+PAYMENT_METHODS = {"bank_transfer", "cash", "check", "card"}
+COMMISSION_TRIGGERS = {"joined", "paid", "guarantee_completed"}
+COMMISSION_TRANSITIONS: dict[str, set[str]] = {
+    "pending": {"approved", "cancelled"},
+    "approved": {"payable", "cancelled"},
+    "payable": {"paid", "cancelled"},
+    "paid": set(),
+    "cancelled": set(),
+}
+
 
 def validate_transition(
     transitions: dict[str, set[str]],

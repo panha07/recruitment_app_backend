@@ -321,6 +321,96 @@ OPENAPI_SPEC: dict = {
                     "joining_date": {"type": "string", "example": "2027-01-15"},
                     "joining_evidence": {"type": "string", "example": "Signed employment confirmation letter"},
                     "agreed_salary": {"type": "number", "example": 1500},
+                    "replaces_placement_id": {"type": "integer"},
+                },
+            },
+            "GuaranteeClaimCreateInput": {
+                "type": "object",
+                "required": ["claim_type", "reason"],
+                "properties": {
+                    "claim_type": {"type": "string", "example": "replacement"},
+                    "reason": {"type": "string", "example": "Candidate resigned within 30 days"},
+                    "evidence": {"type": "string", "example": "Resignation letter"},
+                },
+            },
+            "GuaranteeClaimResolveInput": {
+                "type": "object",
+                "required": ["decision"],
+                "properties": {
+                    "decision": {"type": "string", "example": "approve"},
+                    "resolution_notes": {"type": "string"},
+                    "credit_amount": {"type": "number"},
+                },
+            },
+            "InvoiceCreateInput": {
+                "type": "object",
+                "required": ["client_id", "agreement_id", "items"],
+                "properties": {
+                    "client_id": {"type": "integer", "example": 1},
+                    "agreement_id": {"type": "integer", "example": 1},
+                    "idempotency_key": {"type": "string"},
+                    "tax_rate": {"type": "number", "example": 0.0},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["description", "amount"],
+                            "properties": {
+                                "placement_id": {"type": "integer"},
+                                "description": {"type": "string", "example": "Retainer fee"},
+                                "amount": {"type": "number", "example": 500},
+                            },
+                        },
+                    },
+                },
+            },
+            "PaymentCreateInput": {
+                "type": "object",
+                "required": ["amount"],
+                "properties": {
+                    "amount": {"type": "number", "example": 1500},
+                    "method": {"type": "string", "example": "bank_transfer"},
+                    "payment_date": {"type": "string", "example": "2027-01-20"},
+                    "reference": {"type": "string", "example": "TXN-2027-001"},
+                },
+            },
+            "CreditNoteCreateInput": {
+                "type": "object",
+                "required": ["invoice_id", "amount", "reason"],
+                "properties": {
+                    "invoice_id": {"type": "integer", "example": 1},
+                    "amount": {"type": "number", "example": 500},
+                    "reason": {"type": "string", "example": "Guarantee credit"},
+                },
+            },
+            "ExpenseCreateInput": {
+                "type": "object",
+                "required": ["category", "amount"],
+                "properties": {
+                    "category": {"type": "string", "example": "job_portal_ads"},
+                    "amount": {"type": "number", "example": 120},
+                    "incurred_on": {"type": "string", "example": "2026-12-03"},
+                    "description": {"type": "string"},
+                },
+            },
+            "CommissionRuleCreateInput": {
+                "type": "object",
+                "required": ["name", "rate_pct"],
+                "properties": {
+                    "name": {"type": "string", "example": "Standard Recruiter 10%"},
+                    "role_type": {"type": "string", "example": "recruiter"},
+                    "rate_pct": {"type": "number", "example": 10.0},
+                    "trigger_event": {"type": "string", "example": "paid"},
+                },
+            },
+            "CommissionEvaluateInput": {
+                "type": "object",
+                "required": ["placement_id"],
+                "properties": {
+                    "placement_id": {"type": "integer", "example": 1},
+                    "user_id": {"type": "integer"},
+                    "rule_id": {"type": "integer"},
+                    "rate_pct": {"type": "number"},
                 },
             },
             "LeadCreate": {
@@ -1218,6 +1308,218 @@ OPENAPI_SPEC: dict = {
                 "parameters": [_id_param("placement_id")],
                 "responses": {"200": {"description": "Placement updated"}, **_error_responses(400, 401, 403, 404)},
             },
+        },
+        "/api/v1/guarantees": {
+            "get": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "List guarantees",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Guarantee list"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/guarantees/{guarantee_id}": {
+            "get": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "Get guarantee with claims",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("guarantee_id")],
+                "responses": {"200": {"description": "Guarantee detail"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/guarantees/{guarantee_id}/complete": {
+            "post": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "Mark guarantee period completed",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("guarantee_id")],
+                "responses": {"200": {"description": "Guarantee completed"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/guarantees/{guarantee_id}/claims": {
+            "post": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "Submit guarantee claim (replacement, credit, or refund)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("guarantee_id")],
+                "requestBody": _json_body("GuaranteeClaimCreateInput"),
+                "responses": {"201": {"description": "Claim submitted"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/guarantee-claims": {
+            "get": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "List guarantee claims",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Claim list"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/guarantee-claims/{claim_id}/resolve": {
+            "post": {
+                "tags": ["Guarantees & Claims"],
+                "summary": "Approve or reject guarantee claim (Manager/Finance/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("claim_id")],
+                "requestBody": _json_body("GuaranteeClaimResolveInput"),
+                "responses": {"200": {"description": "Claim resolved"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/invoices": {
+            "get": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "List invoices",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "overdue", "in": "query", "schema": {"type": "boolean"}},
+                ],
+                "responses": {"200": {"description": "Invoice list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Create draft invoice (idempotent)",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("InvoiceCreateInput"),
+                "responses": {"201": {"description": "Invoice created"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/invoices/from-placement/{placement_id}": {
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Idempotently create or return draft invoice for a placement",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("placement_id")],
+                "responses": {"200": {"description": "Draft invoice"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/invoices/{invoice_id}": {
+            "get": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Get invoice with line items and payments",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("invoice_id")],
+                "responses": {"200": {"description": "Invoice detail"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/invoices/{invoice_id}/approve": {
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Approve and issue draft invoice",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("invoice_id")],
+                "responses": {"200": {"description": "Invoice issued"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/invoices/{invoice_id}/payments": {
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Record full or partial payment and issue receipt",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("invoice_id")],
+                "requestBody": _json_body("PaymentCreateInput"),
+                "responses": {"201": {"description": "Payment recorded"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/invoices/{invoice_id}/void": {
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Void unpaid invoice (audited, non-destructive)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("invoice_id")],
+                "responses": {"200": {"description": "Invoice voided"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/credit-notes": {
+            "get": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "List credit notes",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Credit note list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "Issue credit note against an invoice",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CreditNoteCreateInput"),
+                "responses": {"201": {"description": "Credit note applied"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/expenses": {
+            "get": {
+                "tags": ["Finance - Expenses"],
+                "summary": "List operational expenses",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Expense list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Finance - Expenses"],
+                "summary": "Record operational expense",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("ExpenseCreateInput"),
+                "responses": {"201": {"description": "Expense recorded"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/commission-rules": {
+            "get": {
+                "tags": ["Finance - Commissions"],
+                "summary": "List commission policies",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Commission rule list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Finance - Commissions"],
+                "summary": "Create commission policy rule",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CommissionRuleCreateInput"),
+                "responses": {"201": {"description": "Rule created"}, **_error_responses(400, 401, 403, 409)},
+            },
+        },
+        "/api/v1/commissions": {
+            "get": {
+                "tags": ["Finance - Commissions"],
+                "summary": "List commissions (scoped to own for sales/recruiter)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Commission list"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/commissions/evaluate": {
+            "post": {
+                "tags": ["Finance - Commissions"],
+                "summary": "Evaluate and create commission for a placement",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CommissionEvaluateInput"),
+                "responses": {"201": {"description": "Commission evaluated"}, **_error_responses(400, 401, 403, 404, 409)},
+            }
+        },
+        "/api/v1/commissions/{commission_id}/approve": {
+            "post": {
+                "tags": ["Finance - Commissions"],
+                "summary": "Manager approval for commission",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("commission_id")],
+                "responses": {"200": {"description": "Commission approved"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/commissions/{commission_id}/mark-payable": {
+            "post": {
+                "tags": ["Finance - Commissions"],
+                "summary": "Finance verification & mark commission payable (checks eligibility)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("commission_id")],
+                "responses": {"200": {"description": "Commission payable"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/commissions/{commission_id}/pay": {
+            "post": {
+                "tags": ["Finance - Commissions"],
+                "summary": "Pay out commission",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("commission_id")],
+                "responses": {"200": {"description": "Commission paid"}, **_error_responses(400, 401, 403, 404)},
+            }
         },
     },
 }

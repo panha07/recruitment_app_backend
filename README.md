@@ -80,3 +80,10 @@ python -m unittest discover -s tests -v
 - `GET/POST/PATCH /api/v1/interviews`, `/<id>/feedback` — Interview scheduling, rescheduling & scorecards
 - `GET/POST /api/v1/offers`, `/<id>/approve`, `/<id>/send`, `/<id>/respond` — Versioned job offers & acceptance
 - `GET/POST/PATCH /api/v1/placements` — Joining confirmation, headcount tracking & placement fee calculation
+
+## Phase 5 Endpoints (`/api/v1` Guarantees & Finance)
+
+- `GET /api/v1/guarantees`, `/<id>/complete`, `/<id>/claims`, `GET /api/v1/guarantee-claims`, `POST /api/v1/guarantee-claims/<id>/resolve` — Warranty tracking, claims & linked replacement jobs
+- `GET/POST /api/v1/invoices`, `/from-placement/<id>`, `/<id>/approve`, `/<id>/payments`, `/<id>/void` — Billing, partial/full payments & non-destructive voiding
+- `GET/POST /api/v1/credit-notes`, `GET/POST /api/v1/expenses` — Credit notes & operational expenses
+- `GET/POST /api/v1/commission-rules`, `/commissions`, `/evaluate`, `/approve`, `/mark-payable`, `/pay` — Staff commission policies, eligibility & payout workflow
