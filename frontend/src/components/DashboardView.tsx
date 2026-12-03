@@ -29,6 +29,7 @@ import {
   HBarsChart,
   StackBar,
 } from "./Charts";
+import { SearchableSelect } from "./SearchableSelect";
 
 type MetricTab = "revenue" | "placements" | "guarantees";
 type ScheduleTab = "today" | "tomorrow" | "tasks";
@@ -277,20 +278,23 @@ export function DashboardView({
             <RefreshCw size={16} strokeWidth={1.8} />
           </button>
 
-          <label className="dash__site">
-            <Building2 size={16} strokeWidth={1.8} />
-            <span className="sr">Scope filter</span>
-            <select
-              className="select"
+          <div className="dash__site">
+            <SearchableSelect
+              pill
+              autoWidth
+              ariaLabel="Scope filter"
+              searchPlaceholder="Search recruiter or desk..."
+              icon={<Building2 size={16} strokeWidth={1.8} />}
               value={recruiterFilter}
-              onChange={(e) => onRecruiterFilterChange(e.target.value)}
-            >
-              <option value="all">All recruiters & clients</option>
-              <option value="1">My desk · Lead Recruiter</option>
-              <option value="2">Tech & Engineering Team</option>
-              <option value="3">Finance & Ops Desk</option>
-            </select>
-          </label>
+              onChange={onRecruiterFilterChange}
+              options={[
+                { value: "all", label: "All recruiters & clients" },
+                { value: "1", label: "My desk · Lead Recruiter" },
+                { value: "2", label: "Tech & Engineering Team" },
+                { value: "3", label: "Finance & Ops Desk" },
+              ]}
+            />
+          </div>
         </div>
       </div>
 
@@ -540,17 +544,20 @@ export function DashboardView({
                 </div>
               </div>
 
-              <label className="hc__range">
-                <span className="sr">Range</span>
-                <select
-                  className="select"
+              <div className="hc__range">
+                <SearchableSelect
+                  pill
+                  autoWidth
+                  ariaLabel="Date range"
+                  searchPlaceholder="Search range..."
                   value={rangeMonths}
-                  onChange={(e) => setRangeMonths(e.target.value as "6" | "7")}
-                >
-                  <option value="7">Last 7 months</option>
-                  <option value="6">Last 6 months</option>
-                </select>
-              </label>
+                  onChange={(v) => setRangeMonths(v as "6" | "7")}
+                  options={[
+                    { value: "7", label: "Last 7 months" },
+                    { value: "6", label: "Last 6 months" },
+                  ]}
+                />
+              </div>
             </div>
 
             <BandLineChart
@@ -930,18 +937,20 @@ export function DashboardView({
                 </label>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                  <label style={{ display: "grid", gap: 6, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
+                  <div style={{ display: "grid", gap: 6, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
                     <span>Priority</span>
-                    <select
-                      className="select"
+                    <SearchableSelect
+                      ariaLabel="Task priority"
+                      searchPlaceholder="Search priority..."
                       value={newPriority}
-                      onChange={(e) => setNewPriority(e.target.value)}
-                    >
-                      <option value="high">High</option>
-                      <option value="medium">Medium</option>
-                      <option value="low">Low</option>
-                    </select>
-                  </label>
+                      onChange={setNewPriority}
+                      options={[
+                        { value: "high", label: "High", badge: "Urgent" },
+                        { value: "medium", label: "Medium" },
+                        { value: "low", label: "Low" },
+                      ]}
+                    />
+                  </div>
                   <label style={{ display: "grid", gap: 6, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
                     <span>Due slot</span>
                     <input

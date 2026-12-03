@@ -7,6 +7,7 @@ import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
 import { DashboardView } from "@/components/DashboardView";
+import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
 import {
   AuthUser,
@@ -293,6 +294,15 @@ function WorkspaceApp() {
             }}
             onNavigate={setActiveSection}
             onOpenAuth={() => setAuthOpen(true)}
+          />
+        ) : activeSection === "jobs" ? (
+          <JobsView
+            isLiveConnected={isLiveConnected}
+            onShowToast={showToast}
+            onOpenAuth={() => setAuthOpen(true)}
+            onJobsChanged={() => {
+              if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+            }}
           />
         ) : (
           <SectionPlaceholder

@@ -113,10 +113,131 @@ export function clearAuthSession() {
   }
 }
 
+export interface LanguageSkill {
+  language: string;
+  level: string;
+}
+
+export interface JobItem {
+  id: number;
+  job_code: string;
+  client_id: number;
+  agreement_id: number;
+  title: string;
+  department: string;
+  employment_type: string;
+  headcount: number;
+  filled_count: number;
+  allow_overfill: boolean;
+  salary_min: number | null;
+  salary_max: number | null;
+  currency: string;
+  location_id: number | null;
+  province_city: string;
+  district: string;
+  address_detail: string;
+  location: string;
+  experience_years: number;
+  education_level: string;
+  language_skills: LanguageSkill[];
+  required_skills: string[];
+  priority: string;
+  expected_joining_date: string | null;
+  deadline: string | null;
+  description: string;
+  status: string;
+  is_public: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeletedJobItem {
+  id: number;
+  job_code?: string;
+  title?: string;
+  department?: string;
+  status?: string;
+  deleted_at: string | null;
+}
+
+export interface ClientItem {
+  id: number;
+  code: string;
+  name: string;
+  industry: string;
+  status: string;
+}
+
+export interface AgreementItem {
+  id: number;
+  agreement_code: string;
+  client_id: number;
+  status: string;
+  fee_type: string;
+  fee_value: number;
+  currency: string;
+}
+
+export interface LocationItem {
+  id: number;
+  province_city: string;
+  district: string;
+  address_detail: string;
+  full_address?: string;
+  is_active: boolean;
+}
+
+export interface AiJobFormResult {
+  provider: string;
+  sources?: string[];
+  job_form: {
+    title?: string;
+    department?: string;
+    employment_type?: string;
+    headcount?: number;
+    salary_min?: number | null;
+    salary_max?: number | null;
+    currency?: string;
+    province_city?: string;
+    district?: string;
+    address_detail?: string;
+    experience_years?: number;
+    required_skills?: string[];
+    priority?: string;
+    description?: string;
+    requirements?: string;
+  };
+}
+
+export interface JobCreatePayload {
+  client_id: number;
+  agreement_id: number;
+  title: string;
+  department?: string;
+  employment_type?: string;
+  headcount?: number;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  currency?: string;
+  location_id?: number | null;
+  province_city?: string;
+  district?: string;
+  address_detail?: string;
+  experience_years?: number;
+  education_level?: string;
+  language_skills?: LanguageSkill[];
+  required_skills?: string[];
+  priority?: string;
+  description?: string;
+  is_public?: boolean;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getStoredToken();
+  const isFormData =
+    typeof FormData !== "undefined" && init?.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(init?.headers as Record<string, string> | undefined),
   };
   if (token) {
@@ -125,8 +246,14 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(text || `HTTP ${res.status}`);
+    try {
+      const parsed = JSON.parse(text) as { message?: string; description?: string; error?: string };
+      throw new Error(parsed.description || parsed.message || parsed.error || `HTTP ${res.status}`);
+    } catch {
+      throw new Error(text || `HTTP ${res.status}`);
+    }
   }
+  if (res.status === 204) return {} as T;
   return (await res.json()) as T;
 }
 
@@ -189,6 +316,270 @@ export async function fetchKanban(): Promise<{
     total: number;
   }>("/api/v1/applications/kanban");
 }
+
+/* --- Jobs, Clients, Agreements, Locations & AI Helpers --- */
+
+export async function fetchJobs(filters?: {
+  status?: string;
+  province_city?: string;
+  priority?: string;
+}): Promise<{ items: JobItem[] }> {
+  const qs = new URLSearchParams();
+  if (filters?.status) qs.set("status", filters.status);
+  if (filters?.province_city) qs.set("province_city", filters.province_city);
+  if (filters?.priority) qs.set("priority", filters.priority);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ items: JobItem[] }>(`/api/v1/jobs${suffix}`);
+}
+
+export async function fetchDeletedJobs(): Promise<{ items: DeletedJobItem[] }> {
+  return apiFetch<{ items: DeletedJobItem[] }>("/api/v1/jobs/deleted");
+}
+
+export async function createJob(payload: JobCreatePayload): Promise<JobItem> {
+  return apiFetch<JobItem>("/api/v1/jobs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateJob(
+  jobId: number,
+  payload: Partial<JobCreatePayload> & { status?: string }
+): Promise<JobItem> {
+  return apiFetch<JobItem>(`/api/v1/jobs/${jobId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function submitJobForApproval(jobId: number): Promise<JobItem> {
+  return apiFetch<JobItem>(`/api/v1/jobs/${jobId}/submit`, {
+    method: "POST",
+  });
+}
+
+export async function approveJob(jobId: number): Promise<JobItem> {
+  return apiFetch<JobItem>(`/api/v1/jobs/${jobId}/approve`, {
+    method: "POST",
+  });
+}
+
+export async function softDeleteJob(jobId: number) {
+  return apiFetch(`/api/v1/jobs/${jobId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function restoreJob(jobId: number) {
+  return apiFetch(`/api/v1/jobs/${jobId}/restore`, {
+    method: "POST",
+  });
+}
+
+export async function fetchClients(): Promise<{ items: ClientItem[] }> {
+  return apiFetch<{ items: ClientItem[] }>("/api/v1/clients");
+}
+
+export async function fetchAgreements(): Promise<{ items: AgreementItem[] }> {
+  return apiFetch<{ items: AgreementItem[] }>("/api/v1/agreements");
+}
+
+export async function fetchLocations(): Promise<{ items: LocationItem[] }> {
+  return apiFetch<{ items: LocationItem[] }>("/api/v1/locations");
+}
+
+export async function aiGenerateJobContent(payload: {
+  title: string;
+  department?: string;
+  experience_years?: number;
+  employment_type?: string;
+  province_city?: string;
+  key_skills?: string[];
+  notes?: string;
+  mode?: "both" | "description" | "requirements";
+}): Promise<AiJobFormResult> {
+  return apiFetch<AiJobFormResult>("/api/v1/ai/jobs/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function aiParseJobFiles(formData: FormData): Promise<AiJobFormResult> {
+  return apiFetch<AiJobFormResult>("/api/v1/ai/jobs/parse-files", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export const DEMO_CLIENTS: ClientItem[] = [
+  { id: 1, code: "CLI-001", name: "Wing Digital", industry: "FinTech", status: "active" },
+  { id: 2, code: "CLI-002", name: "Mekong Cloud", industry: "Cloud & SaaS", status: "active" },
+  { id: 3, code: "CLI-003", name: "Bayon Retail", industry: "E-Commerce", status: "active" },
+];
+
+export const DEMO_AGREEMENTS: AgreementItem[] = [
+  {
+    id: 1,
+    agreement_code: "AGR-001",
+    client_id: 1,
+    status: "active",
+    fee_type: "percentage",
+    fee_value: 20,
+    currency: "USD",
+  },
+  {
+    id: 2,
+    agreement_code: "AGR-002",
+    client_id: 2,
+    status: "active",
+    fee_type: "percentage",
+    fee_value: 18,
+    currency: "USD",
+  },
+  {
+    id: 3,
+    agreement_code: "AGR-003",
+    client_id: 3,
+    status: "active",
+    fee_type: "fixed",
+    fee_value: 3500,
+    currency: "USD",
+  },
+];
+
+export const DEMO_LOCATIONS: LocationItem[] = [
+  {
+    id: 1,
+    province_city: "Phnom Penh",
+    district: "Chamkar Mon",
+    address_detail: "Preah Norodom Blvd, Tonle Bassac",
+    is_active: true,
+  },
+  {
+    id: 2,
+    province_city: "Phnom Penh",
+    district: "Daun Penh",
+    address_detail: "Sisowath Quay, Tech Hub Floor 8",
+    is_active: true,
+  },
+  {
+    id: 3,
+    province_city: "Siem Reap",
+    district: "Krong Siem Reap",
+    address_detail: "Charles De Gaulle Ave, Operations Hub",
+    is_active: true,
+  },
+];
+
+export const DEMO_JOBS: JobItem[] = [
+  {
+    id: 101,
+    job_code: "JOB-001",
+    client_id: 1,
+    agreement_id: 1,
+    title: "Senior Backend Engineer (Python / Flask)",
+    department: "Tech & Engineering",
+    employment_type: "full_time",
+    headcount: 2,
+    filled_count: 1,
+    allow_overfill: false,
+    salary_min: 1800,
+    salary_max: 2600,
+    currency: "USD",
+    location_id: 1,
+    province_city: "Phnom Penh",
+    district: "Chamkar Mon",
+    address_detail: "Preah Norodom Blvd, Tonle Bassac",
+    location: "Phnom Penh · Chamkar Mon",
+    experience_years: 4,
+    education_level: "bachelor",
+    language_skills: [
+      { language: "Khmer", level: "Native" },
+      { language: "English", level: "Fluent" },
+    ],
+    required_skills: ["Python", "Flask", "PostgreSQL", "Docker"],
+    priority: "high",
+    expected_joining_date: null,
+    deadline: null,
+    description:
+      "Design scalable REST APIs, maintain SQLAlchemy data pipelines, and collaborate across product squads.",
+    status: "open",
+    is_public: true,
+    created_at: "2026-11-28T09:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+  },
+  {
+    id: 102,
+    job_code: "JOB-002",
+    client_id: 2,
+    agreement_id: 2,
+    title: "Product Designer (UI Systems)",
+    department: "Product & Design",
+    employment_type: "full_time",
+    headcount: 1,
+    filled_count: 0,
+    allow_overfill: false,
+    salary_min: 1400,
+    salary_max: 2100,
+    currency: "USD",
+    location_id: 2,
+    province_city: "Phnom Penh",
+    district: "Daun Penh",
+    address_detail: "Sisowath Quay, Tech Hub Floor 8",
+    location: "Phnom Penh · Daun Penh",
+    experience_years: 3,
+    education_level: "bachelor",
+    language_skills: [{ language: "English", level: "Fluent" }],
+    required_skills: ["Figma", "Design Systems", "TypeScript"],
+    priority: "medium",
+    expected_joining_date: null,
+    deadline: null,
+    description:
+      "Lead interactive design tokens, prototypes, and accessibility standards across web dashboards.",
+    status: "pending_approval",
+    is_public: false,
+    created_at: "2026-11-30T11:30:00Z",
+    updated_at: "2026-12-02T14:20:00Z",
+  },
+  {
+    id: 103,
+    job_code: "JOB-003",
+    client_id: 3,
+    agreement_id: 3,
+    title: "Supply Chain Operations Lead",
+    department: "Operations",
+    employment_type: "full_time",
+    headcount: 1,
+    filled_count: 0,
+    allow_overfill: false,
+    salary_min: 1500,
+    salary_max: 2200,
+    currency: "USD",
+    location_id: 3,
+    province_city: "Siem Reap",
+    district: "Krong Siem Reap",
+    address_detail: "Charles De Gaulle Ave, Operations Hub",
+    location: "Siem Reap · Krong Siem Reap",
+    experience_years: 5,
+    education_level: "master",
+    language_skills: [
+      { language: "Khmer", level: "Native" },
+      { language: "English", level: "Business" },
+      { language: "Chinese (Mandarin)", level: "Conversational" },
+    ],
+    required_skills: ["Logistics", "ERP", "Team Leadership"],
+    priority: "urgent",
+    expected_joining_date: null,
+    deadline: null,
+    description:
+      "Oversee regional fulfillment operations, vendor SLAs, and warehouse automation rollout.",
+    status: "draft",
+    is_public: false,
+    created_at: "2026-12-01T08:15:00Z",
+    updated_at: "2026-12-02T16:45:00Z",
+  },
+];
 
 /* Fallback showcase dataset aligned cleanly with Flask API shape */
 export const DEMO_DASHBOARD: DashboardResponse = {

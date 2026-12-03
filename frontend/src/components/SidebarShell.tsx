@@ -158,7 +158,7 @@ export function SidebarShell({
                 <circle cx="12" cy="12.5" r="1.4" fill="currentColor" />
               </svg>
             </span>
-            <span>Kindro Talent</span>
+            <span className="brand__text">Kindro Talent</span>
           </button>
 
           {/* Animated Sliding Pill Top Navigation */}
@@ -262,19 +262,13 @@ export function SidebarShell({
                   >
                     {initials}
                   </span>
-                  <span
-                    style={{
-                      fontSize: "var(--fs-sm)",
-                      fontWeight: 600,
-                      paddingRight: 4,
-                    }}
-                  >
+                  <span className="mebtn__name">
                     {user.full_name.split(" ")[0]}
                   </span>
                 </button>
                 <button
                   type="button"
-                  className="ibtn ibtn--line"
+                  className="ibtn ibtn--line mebtn__out"
                   onClick={onSignOut}
                   title="Sign out"
                   aria-label="Sign out"
