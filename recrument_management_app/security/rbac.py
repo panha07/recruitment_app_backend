@@ -102,3 +102,24 @@ def require_permission(resource: str, action: str):
         return wrapper
 
     return decorator
+
+
+def require_portal(portal_type: str):
+    """Enforce external portal identity isolation ('client' or 'candidate')."""
+
+    def decorator(fn: Callable):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = load_authenticated_user()
+            role_name = user.role.name if user.role else ""
+            if user.portal_type != portal_type or role_name != f"{portal_type}_portal":
+                abort(403, description=f"{portal_type.capitalize()} portal access required.")
+            if portal_type == "client" and user.client_id is None:
+                abort(403, description="User is not linked to a client account.")
+            if portal_type == "candidate" and user.candidate_id is None:
+                abort(403, description="User is not linked to a candidate profile.")
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator

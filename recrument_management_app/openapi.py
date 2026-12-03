@@ -413,6 +413,54 @@ OPENAPI_SPEC: dict = {
                     "rate_pct": {"type": "number"},
                 },
             },
+            "CandidatePortalRegisterInput": {
+                "type": "object",
+                "required": ["full_name", "email", "password"],
+                "properties": {
+                    "full_name": {"type": "string", "example": "Sokha Dev"},
+                    "email": {"type": "string", "example": "sokha@example.com"},
+                    "password": {"type": "string", "example": "Pass1234!"},
+                    "phone": {"type": "string", "example": "+85512998877"},
+                    "location": {"type": "string", "example": "Phnom Penh"},
+                    "skills": {"type": "array", "items": {"type": "string"}, "example": ["Python"]},
+                    "consent_given": {"type": "boolean", "default": True},
+                },
+            },
+            "PortalApplyInput": {
+                "type": "object",
+                "required": ["job_id"],
+                "properties": {"job_id": {"type": "integer", "example": 1}},
+            },
+            "ClientPortalJobInput": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": {"type": "string", "example": "QA Engineer"},
+                    "department": {"type": "string", "example": "QA"},
+                    "headcount": {"type": "integer", "example": 1},
+                    "location": {"type": "string", "example": "Phnom Penh"},
+                    "description": {"type": "string"},
+                },
+            },
+            "ClientSubmissionDecisionInput": {
+                "type": "object",
+                "required": ["decision"],
+                "properties": {
+                    "decision": {"type": "string", "example": "approve"},
+                    "reason": {"type": "string"},
+                    "notes": {"type": "string"},
+                },
+            },
+            "ClientPortalClaimInput": {
+                "type": "object",
+                "required": ["placement_id", "claim_type", "reason"],
+                "properties": {
+                    "placement_id": {"type": "integer", "example": 1},
+                    "claim_type": {"type": "string", "example": "replacement"},
+                    "reason": {"type": "string", "example": "Employee resigned during guarantee"},
+                    "evidence": {"type": "string"},
+                },
+            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -1520,6 +1568,194 @@ OPENAPI_SPEC: dict = {
                 "parameters": [_id_param("commission_id")],
                 "responses": {"200": {"description": "Commission paid"}, **_error_responses(400, 401, 403, 404)},
             }
+        },
+        "/api/v1/public/jobs": {
+            "get": {
+                "tags": ["Public Jobs"],
+                "summary": "Browse public open job listings",
+                "parameters": [{"name": "location", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Public jobs"}},
+            }
+        },
+        "/api/v1/public/jobs/{job_id}": {
+            "get": {
+                "tags": ["Public Jobs"],
+                "summary": "View public open job detail",
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Public job detail"}, **_error_responses(404)},
+            }
+        },
+        "/api/v1/portal/candidate/register": {
+            "post": {
+                "tags": ["Candidate Portal"],
+                "summary": "Self-register candidate portal account",
+                "requestBody": _json_body("CandidatePortalRegisterInput"),
+                "responses": {"201": {"description": "Registered"}, **_error_responses(400, 409)},
+            }
+        },
+        "/api/v1/portal/candidate/profile": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "Get own candidate profile",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Profile"}, **_error_responses(401, 403)},
+            },
+            "patch": {
+                "tags": ["Candidate Portal"],
+                "summary": "Update own candidate profile and consent preferences",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CandidateInput", required=False),
+                "responses": {"200": {"description": "Updated profile"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/portal/candidate/documents": {
+            "post": {
+                "tags": ["Candidate Portal"],
+                "summary": "Upload CV/certificate metadata",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CandidateDocumentInput"),
+                "responses": {"201": {"description": "Uploaded"}, **_error_responses(400, 401, 403)},
+            }
+        },
+        "/api/v1/portal/candidate/jobs": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "Browse available public jobs",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Public jobs"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/candidate/applications": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "Track own applications",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Own applications"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Candidate Portal"],
+                "summary": "Apply for a public open job",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("PortalApplyInput"),
+                "responses": {"201": {"description": "Application submitted"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/portal/candidate/interviews": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "List own interview invitations",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Interview invitations"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/candidate/interviews/{interview_id}/confirm": {
+            "post": {
+                "tags": ["Candidate Portal"],
+                "summary": "Confirm interview invitation",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("interview_id")],
+                "responses": {"200": {"description": "Confirmed"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/portal/candidate/offers": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "View own authorized offers",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Offers"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/candidate/offers/{offer_id}/respond": {
+            "post": {
+                "tags": ["Candidate Portal"],
+                "summary": "Accept, decline, or negotiate own offer",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("offer_id")],
+                "requestBody": _json_body("OfferRespondInput"),
+                "responses": {"200": {"description": "Response recorded"}, **_error_responses(400, 401, 403, 404, 409)},
+            }
+        },
+        "/api/v1/portal/client/dashboard": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "Get client portal summary KPIs",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Dashboard summary"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/client/jobs": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "List own company jobs",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Client jobs"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Client Portal"],
+                "summary": "Submit new job request (pending agency approval)",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("ClientPortalJobInput"),
+                "responses": {"201": {"description": "Job request submitted"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/portal/client/submissions": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "View authorized candidate submissions (internal notes hidden)",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Authorized submissions"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/client/submissions/{application_id}/decision": {
+            "post": {
+                "tags": ["Client Portal"],
+                "summary": "Approve or reject a submitted candidate",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("application_id")],
+                "requestBody": _json_body("ClientSubmissionDecisionInput"),
+                "responses": {"200": {"description": "Decision recorded"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/portal/client/interviews": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "View interviews on own jobs (internal feedback hidden)",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Client interviews"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/client/interviews/{interview_id}/feedback": {
+            "post": {
+                "tags": ["Client Portal"],
+                "summary": "Submit client interview feedback",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("interview_id")],
+                "requestBody": _json_body("InterviewFeedbackInput"),
+                "responses": {"201": {"description": "Feedback recorded"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/portal/client/invoices": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "View own non-draft invoices and payments",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Client invoices"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/portal/client/claims": {
+            "get": {
+                "tags": ["Client Portal"],
+                "summary": "List own guarantee claims",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Claims"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Client Portal"],
+                "summary": "Submit replacement or guarantee claim for own placement",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("ClientPortalClaimInput"),
+                "responses": {"201": {"description": "Claim submitted"}, **_error_responses(400, 401, 403, 404)},
+            },
         },
     },
 }

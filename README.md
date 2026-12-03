@@ -87,3 +87,9 @@ python -m unittest discover -s tests -v
 - `GET/POST /api/v1/invoices`, `/from-placement/<id>`, `/<id>/approve`, `/<id>/payments`, `/<id>/void` — Billing, partial/full payments & non-destructive voiding
 - `GET/POST /api/v1/credit-notes`, `GET/POST /api/v1/expenses` — Credit notes & operational expenses
 - `GET/POST /api/v1/commission-rules`, `/commissions`, `/evaluate`, `/approve`, `/mark-payable`, `/pay` — Staff commission policies, eligibility & payout workflow
+
+## Phase 6 Endpoints (`/api/v1` External Portals & Public Jobs)
+
+- `GET /api/v1/public/jobs`, `/api/v1/public/jobs/<id>` — Public open job listings (no commercial/internal data)
+- `POST /api/v1/portal/candidate/register`, `GET/PATCH /profile`, `POST /documents`, `GET /jobs`, `GET/POST /applications`, `GET /interviews`, `POST /interviews/<id>/confirm`, `GET /offers`, `POST /offers/<id>/respond` — Candidate portal
+- `GET /api/v1/portal/client/dashboard`, `GET/POST /jobs`, `GET /submissions`, `POST /submissions/<id>/decision`, `GET /interviews`, `POST /interviews/<id>/feedback`, `GET /invoices`, `GET/POST /claims` — Client portal (strict company & submission isolation)
