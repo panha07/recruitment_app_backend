@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Briefcase, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
+import { PipelineView } from "@/components/PipelineView";
 import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { AppearanceProvider } from "@/components/AppearanceContext";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
@@ -17,12 +18,19 @@ import {
   AuthUser,
   DEMO_DASHBOARD,
   DEMO_NOTIFICATIONS,
+  DEMO_SCHEDULE_ITEMS,
   DEMO_TASKS,
+  InterviewItem,
+  KanbanApplication,
+  ScheduleEvent,
   DashboardResponse,
   NotificationItem,
   TaskItem,
   clearAuthSession,
+  createTask,
   fetchDashboardKpis,
+  fetchApplications,
+  fetchInterviews,
   fetchNotifications,
   fetchTasks,
   getStoredToken,
@@ -146,6 +154,44 @@ function SectionPlaceholder({
   );
 }
 
+function makeScheduleEvents(
+  interviews: InterviewItem[],
+  applications: KanbanApplication[]
+): ScheduleEvent[] {
+  const today = new Date();
+  const tomorrow = new Date();
+  tomorrow.setDate(today.getDate() + 1);
+  return interviews.flatMap((interview, index) => {
+    const scheduled = new Date(interview.scheduled_at);
+    const dayOffset = scheduled.toDateString() === today.toDateString()
+      ? 0
+      : scheduled.toDateString() === tomorrow.toDateString() ? 1 : -1;
+    if (dayOffset < 0) return [];
+    const application = applications.find((item) => item.id === interview.application_id);
+    const candidate = application?.candidate_name || `Application #${interview.application_id}`;
+    const initials = candidate.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+    const end = new Date(scheduled.getTime() + 45 * 60 * 1000);
+    const formatTime = (value: Date) => value.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    const title = application?.job_title || `Application #${interview.application_id}`;
+    const round = interview.round_name.replaceAll("_", " ");
+    return [{
+      id: interview.id,
+      dayOffset,
+      time: formatTime(scheduled),
+      end: formatTime(end),
+      kind: interview.interview_type,
+      title: `${round} · ${title}`,
+      candidate,
+      initials: initials || "C",
+      client: application?.job_title || `Application #${interview.application_id}`,
+      stage: round,
+      participants: Math.max(1, interview.interviewer_names?.length || 0),
+      note: interview.location_or_link || `Interview ${interview.status} · ${interview.result}`,
+      avatarTone: index % 5,
+    }];
+  }).sort((a, b) => a.time.localeCompare(b.time));
+}
+
 function WorkspaceApp() {
   const [activeSection, setActiveSection] = useState("dashboard");
   const [recruiterFilter, setRecruiterFilter] = useState("all");
@@ -159,6 +205,7 @@ function WorkspaceApp() {
   const [dashboardData, setDashboardData] =
     useState<DashboardResponse>(DEMO_DASHBOARD);
   const [tasks, setTasks] = useState<TaskItem[]>(DEMO_TASKS);
+  const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>(DEMO_SCHEDULE_ITEMS);
   const [notifications, setNotifications] =
     useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
   const [toast, setToast] = useState<string | null>(null);
@@ -184,14 +231,17 @@ function WorkspaceApp() {
     try {
       const recruiterId =
         filterVal !== "all" ? Number(filterVal) || undefined : undefined;
-      const [kpisRes, tasksRes, notifRes] = await Promise.all([
+      const [kpisRes, tasksRes, notifRes, interviewsRes, applicationsRes] = await Promise.all([
         fetchDashboardKpis({ recruiter_id: recruiterId }),
-        fetchTasks().catch(() => ({ items: DEMO_TASKS })),
-        fetchNotifications().catch(() => ({ items: DEMO_NOTIFICATIONS })),
+        fetchTasks().catch(() => ({ items: [] })),
+        fetchNotifications().catch(() => ({ items: [] })),
+        fetchInterviews().catch(() => ({ items: [] })),
+        fetchApplications().catch(() => ({ items: [] })),
       ]);
       setDashboardData(kpisRes);
-      if (tasksRes.items?.length) setTasks(tasksRes.items);
-      if (notifRes.items?.length) setNotifications(notifRes.items);
+      setTasks(tasksRes.items || []);
+      setNotifications(notifRes.items || []);
+      setScheduleEvents(makeScheduleEvents(interviewsRes.items || [], applicationsRes.items || []));
       setIsLiveConnected(true);
     } catch {
       setIsLiveConnected(false);
@@ -214,33 +264,45 @@ function WorkspaceApp() {
   }, [loadLiveDashboard, recruiterFilter]);
 
   const handleToggleTask = async (task: TaskItem) => {
-    const nextStatus =
-      task.status === "completed" || task.status === "done"
-        ? "pending"
-        : "completed";
+    const done = task.status === "completed" || task.status === "done";
+    if (isLiveConnected && done) return;
+    const nextStatus = isLiveConnected ? "completed" : done ? "pending" : "completed";
     setTasks((prev) =>
       prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t))
     );
     showToast(nextStatus === "completed" ? "Task marked done" : "Task reopened");
     if (isLiveConnected) {
       try {
-        await updateTaskStatus(task.id, nextStatus);
-      } catch {
-        // keep optimistic state cleanly in demo/offline fallback
+        const updated = await updateTaskStatus(task.id, nextStatus);
+        setTasks((prev) => prev.map((item) => item.id === updated.id ? updated : item));
+      } catch (err) {
+        setTasks((prev) => prev.map((item) => item.id === task.id ? { ...item, status: task.status } : item));
+        showToast(err instanceof Error ? err.message : "Could not update task");
       }
     }
   };
 
-  const handleAddTask = (title: string, priority: string, due: string) => {
+  const handleAddTask = async (title: string, priority: string, due: string) => {
+    if (isLiveConnected) {
+      const created = await createTask({
+        title,
+        priority,
+        due_at: due ? new Date(due).toISOString() : null,
+      });
+      setTasks((prev) => [created, ...prev]);
+      showToast(`Added "${title}"`);
+      return;
+    }
     const created: TaskItem = {
       id: Date.now(),
       title,
       priority,
       status: "pending",
-      due_date: due,
+      due_date: due ? new Date(due).toLocaleString() : "No due date",
     };
     setTasks((prev) => [created, ...prev]);
     showToast(`Added "${title}"`);
+    return;
   };
 
   const handleMarkNotificationRead = async (id: number) => {
@@ -262,6 +324,7 @@ function WorkspaceApp() {
     setIsLiveConnected(false);
     setDashboardData(DEMO_DASHBOARD);
     setTasks(DEMO_TASKS);
+    setScheduleEvents(DEMO_SCHEDULE_ITEMS);
     setNotifications(DEMO_NOTIFICATIONS);
     showToast("Signed out · Switched to demo showcase");
   };
@@ -288,6 +351,12 @@ function WorkspaceApp() {
             onOpenAuth={() => setAuthOpen(true)}
             onShowToast={showToast}
           />
+        ) : activeSection === "pipeline" ? (
+          <PipelineView
+            isLiveConnected={isLiveConnected}
+            onOpenAuth={() => setAuthOpen(true)}
+            onShowToast={showToast}
+          />
         ) : activeSection === "clients" ? (
           <ClientsView
             isLiveConnected={isLiveConnected}
@@ -298,11 +367,15 @@ function WorkspaceApp() {
           <DashboardView
             data={dashboardData}
             tasks={tasks}
+            scheduleEvents={scheduleEvents}
             isLiveConnected={isLiveConnected}
             recruiterFilter={recruiterFilter}
             onRecruiterFilterChange={setRecruiterFilter}
             onToggleTask={handleToggleTask}
             onAddTask={handleAddTask}
+            onScheduleChanged={() => {
+              if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+            }}
             onRefresh={() => {
               if (isLiveConnected) {
                 void loadLiveDashboard(recruiterFilter);

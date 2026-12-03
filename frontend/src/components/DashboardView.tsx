@@ -17,8 +17,12 @@ import {
   X,
 } from "lucide-react";
 import {
-  DEMO_SCHEDULE_ITEMS,
+  createInterview,
+  fetchApplications,
   DashboardResponse,
+  InterviewCreatePayload,
+  KanbanApplication,
+  ScheduleEvent,
   TaskItem,
 } from "@/lib/api";
 import {
@@ -31,28 +35,37 @@ import {
 } from "./Charts";
 import { SearchableSelect } from "./SearchableSelect";
 
+function toLocalDateTimeValue(date: Date) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 type MetricTab = "revenue" | "placements" | "guarantees";
 type ScheduleTab = "today" | "tomorrow" | "tasks";
 
 export function DashboardView({
   data,
   tasks,
+  scheduleEvents,
   isLiveConnected,
   recruiterFilter,
   onRecruiterFilterChange,
   onToggleTask,
   onAddTask,
+  onScheduleChanged,
   onRefresh,
   onNavigate,
   onOpenAuth,
 }: {
   data: DashboardResponse;
   tasks: TaskItem[];
+  scheduleEvents: ScheduleEvent[];
   isLiveConnected: boolean;
   recruiterFilter: string;
   onRecruiterFilterChange: (val: string) => void;
   onToggleTask: (task: TaskItem) => void;
-  onAddTask: (title: string, priority: string, due: string) => void;
+  onAddTask: (title: string, priority: string, due: string) => Promise<void>;
+  onScheduleChanged: () => void;
   onRefresh: () => void;
   onNavigate: (section: string) => void;
   onOpenAuth: () => void;
@@ -61,13 +74,22 @@ export function DashboardView({
   const [rangeMonths, setRangeMonths] = useState<"6" | "7">("7");
   const [schedTab, setSchedTab] = useState<ScheduleTab>("today");
   const [selectedStage, setSelectedStage] = useState<string>("Submitted");
-  const [selectedEvent, setSelectedEvent] = useState<
-    (typeof DEMO_SCHEDULE_ITEMS)[number] | null
-  >(null);
+  const [selectedEvent, setSelectedEvent] = useState<ScheduleEvent | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newPriority, setNewPriority] = useState("medium");
-  const [newDue, setNewDue] = useState("Today · 16:30");
+  const [newDue, setNewDue] = useState("");
+  const [taskError, setTaskError] = useState<string | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [eligibleApplications, setEligibleApplications] = useState<KanbanApplication[]>([]);
+  const [interviewApplicationId, setInterviewApplicationId] = useState("");
+  const [interviewAt, setInterviewAt] = useState("");
+  const [interviewRound, setInterviewRound] = useState<NonNullable<InterviewCreatePayload["round_name"]>>("hr");
+  const [interviewType, setInterviewType] = useState<NonNullable<InterviewCreatePayload["interview_type"]>>("online");
+  const [interviewLocation, setInterviewLocation] = useState("");
+  const [interviewers, setInterviewers] = useState("");
+  const [savingInterview, setSavingInterview] = useState(false);
 
   const legendRef = useRef<HTMLDivElement | null>(null);
   const [legendPill, setLegendPill] = useState({ left: 0, width: 110, ready: false });
@@ -109,7 +131,7 @@ export function DashboardView({
     ro.observe(el);
     document.fonts?.ready.then(syncSched).catch(() => {});
     return () => ro.disconnect();
-  }, [schedTab, tasks.length]);
+  }, [schedTab, tasks.length, scheduleEvents.length]);
 
   const { kpis, funnel, conversion_rates, monthly_revenue } = data;
 
@@ -219,20 +241,78 @@ export function DashboardView({
   const activeStageMeta =
     funnelStages.find((s) => s.label === selectedStage) ?? funnelStages[2];
 
-  const todayEvents = DEMO_SCHEDULE_ITEMS.filter((e) => e.dayOffset === 0);
-  const tomorrowEvents = DEMO_SCHEDULE_ITEMS.filter((e) => e.dayOffset === 1);
+  const todayEvents = scheduleEvents.filter((e) => e.dayOffset === 0);
+  const tomorrowEvents = scheduleEvents.filter((e) => e.dayOffset === 1);
   const activeEvents = schedTab === "today" ? todayEvents : tomorrowEvents;
 
   const formatMoney = (val: number) =>
     "$" + Math.round(val).toLocaleString("en-US");
 
-  const handleCreateTask = (e: React.FormEvent) => {
+  const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    onAddTask(newTitle.trim(), newPriority, newDue);
-    setNewTitle("");
-    setAddOpen(false);
-    setSchedTab("tasks");
+    setTaskError(null);
+    try {
+      await onAddTask(newTitle.trim(), newPriority, newDue);
+      setNewTitle("");
+      setNewDue("");
+      setAddOpen(false);
+      setSchedTab("tasks");
+    } catch (err) {
+      setTaskError(err instanceof Error ? err.message : "Could not add task");
+    }
+  };
+
+  const openAddTask = () => {
+    setTaskError(null);
+    setNewDue(toLocalDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)));
+    setAddOpen(true);
+  };
+
+  const openScheduleInterview = async () => {
+    if (!isLiveConnected) {
+      onOpenAuth();
+      return;
+    }
+    setScheduleError(null);
+    setEligibleApplications([]);
+    setInterviewApplicationId("");
+    setInterviewAt(toLocalDateTimeValue(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+    setScheduleOpen(true);
+    try {
+      const result = await fetchApplications();
+      setEligibleApplications(result.items.filter((application) => ["submitted", "interviewing"].includes(application.stage)));
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not load eligible applications");
+    }
+  };
+
+  const handleCreateInterview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!interviewApplicationId || !interviewAt) {
+      setScheduleError("Choose an application and date/time.");
+      return;
+    }
+    setSavingInterview(true);
+    setScheduleError(null);
+    try {
+      await createInterview({
+        application_id: Number(interviewApplicationId),
+        scheduled_at: new Date(interviewAt).toISOString(),
+        round_name: interviewRound,
+        interview_type: interviewType,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        location_or_link: interviewLocation.trim(),
+        interviewer_names: interviewers.split(",").map((name) => name.trim()).filter(Boolean),
+      });
+      setScheduleOpen(false);
+      onScheduleChanged();
+      setSchedTab("today");
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not schedule interview");
+    } finally {
+      setSavingInterview(false);
+    }
   };
 
   return (
@@ -682,9 +762,18 @@ export function DashboardView({
                 <button
                   type="button"
                   className="ibtn ibtn--line"
+                  title="Schedule an interview"
+                  aria-label="Schedule an interview"
+                  onClick={() => void openScheduleInterview()}
+                >
+                  <CalendarPlus size={16} strokeWidth={1.8} />
+                </button>
+                <button
+                  type="button"
+                  className="ibtn ibtn--line"
                   title="Add agency task"
                   aria-label="Add agency task"
-                  onClick={() => setAddOpen(true)}
+                  onClick={openAddTask}
                 >
                   <Plus size={16} strokeWidth={1.8} />
                 </button>
@@ -733,14 +822,19 @@ export function DashboardView({
             <div className="sched__list">
               {schedTab === "tasks" ? (
                 <div style={{ display: "grid", gap: 8 }}>
+                  {tasks.length === 0 && <div className="muted" style={{ padding: 16, textAlign: "center" }}>No tasks yet. Add a task to get started.</div>}
                   {tasks.map((task) => {
                     const done = task.status === "completed" || task.status === "done";
+                    const dueLabel = task.due_at
+                      ? `Due ${new Date(task.due_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`
+                      : task.due_date || "No due date";
                     return (
                       <button
                         key={task.id}
                         type="button"
                         className="sched__card"
                         style={{ minHeight: "auto", gap: 6 }}
+                        disabled={isLiveConnected && done}
                         onClick={() => onToggleTask(task)}
                       >
                         <div className="cell" style={{ justifyContent: "space-between", width: "100%" }}>
@@ -767,7 +861,7 @@ export function DashboardView({
                               >
                                 {task.title}
                               </b>
-                              <small>{task.due_date || "Scheduled task"}</small>
+                              <small>{dueLabel}</small>
                             </span>
                           </span>
                           <span
@@ -787,7 +881,11 @@ export function DashboardView({
                   })}
                 </div>
               ) : (
-                activeEvents.map((ev, idx) => (
+                activeEvents.length === 0 ? (
+                  <div className="muted" style={{ padding: 20, textAlign: "center" }}>
+                    No interviews scheduled {schedTab === "today" ? "today" : "tomorrow"}.
+                  </div>
+                ) : activeEvents.map((ev, idx) => (
                   <div
                     key={ev.id}
                     className={`sched__row${idx === 0 && schedTab === "today" ? " is-next" : ""}`}
@@ -917,7 +1015,7 @@ export function DashboardView({
                 <button
                   type="button"
                   className="ibtn ibtn--line"
-                  onClick={() => setAddOpen(false)}
+                  onClick={() => { setAddOpen(false); setTaskError(null); }}
                   aria-label="Close add task dialog"
                 >
                   <X size={16} strokeWidth={1.8} />
@@ -952,8 +1050,9 @@ export function DashboardView({
                     />
                   </div>
                   <label style={{ display: "grid", gap: 6, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
-                    <span>Due slot</span>
+                    <span>Due date and time</span>
                     <input
+                      type="datetime-local"
                       className="input"
                       value={newDue}
                       onChange={(e) => setNewDue(e.target.value)}
@@ -961,13 +1060,59 @@ export function DashboardView({
                   </label>
                 </div>
 
+                {taskError && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 12px", fontSize: "var(--fs-sm)" }}>{taskError}</div>}
+
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
-                  <button type="button" className="btn" onClick={() => setAddOpen(false)}>
+                  <button type="button" className="btn" onClick={() => { setAddOpen(false); setTaskError(null); }}>
                     Cancel
                   </button>
                   <button type="submit" className="btn btn--primary">
-                    <CalendarPlus size={16} strokeWidth={1.8} /> Add task
+                    <Plus size={16} strokeWidth={1.8} /> Add task
                   </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {scheduleOpen && (
+        <div className="layer" role="dialog" aria-modal="true" aria-label="Schedule an interview">
+          <div className="scrim" onClick={() => setScheduleOpen(false)} />
+          <div className="modal-wrap">
+            <div className="modal">
+              <div className="modal__head">
+                <div><h2>Schedule interview</h2><p>Choose a submitted application and set an interview time.</p></div>
+                <button type="button" className="ibtn ibtn--line" onClick={() => setScheduleOpen(false)} aria-label="Close schedule interview dialog"><X size={16} /></button>
+              </div>
+              <form className="modal__body" onSubmit={handleCreateInterview}>
+                <div className="field">
+                  <span>Application *</span>
+                  <SearchableSelect
+                    ariaLabel="Select an application for interview"
+                    placeholder="Select an application..."
+                    searchPlaceholder="Search candidates or jobs..."
+                    value={interviewApplicationId}
+                    onChange={setInterviewApplicationId}
+                    options={eligibleApplications.map((application) => ({
+                      value: String(application.id),
+                      label: application.candidate_name || `Candidate #${application.candidate_id}`,
+                      sub: `${application.job_title || `Job #${application.job_id}`} · ${application.stage}`,
+                    }))}
+                  />
+                  {eligibleApplications.length === 0 && <small className="muted">Only applications in Submitted or Interviewing can be scheduled.</small>}
+                </div>
+                <label className="field"><span>Date and time *</span><input required type="datetime-local" className="input" value={interviewAt} onChange={(event) => setInterviewAt(event.target.value)} /></label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="field"><span>Round</span><SearchableSelect ariaLabel="Interview round" value={interviewRound} onChange={(value) => setInterviewRound(value as NonNullable<InterviewCreatePayload["round_name"]>)} options={[{ value: "hr", label: "HR" }, { value: "technical", label: "Technical" }, { value: "management", label: "Management" }, { value: "final", label: "Final" }]} /></div>
+                  <div className="field"><span>Interview type</span><SearchableSelect ariaLabel="Interview type" value={interviewType} onChange={(value) => setInterviewType(value as NonNullable<InterviewCreatePayload["interview_type"]>)} options={[{ value: "online", label: "Online" }, { value: "phone", label: "Phone" }, { value: "onsite", label: "On-site" }]} /></div>
+                </div>
+                <label className="field"><span>Meeting link or location</span><input className="input" value={interviewLocation} onChange={(event) => setInterviewLocation(event.target.value)} placeholder="Video link or office address" /></label>
+                <label className="field"><span>Interviewers</span><input className="input" value={interviewers} onChange={(event) => setInterviewers(event.target.value)} placeholder="Comma-separated names" /></label>
+                {scheduleError && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 12px", fontSize: "var(--fs-sm)" }}>{scheduleError}</div>}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                  <button type="button" className="btn" onClick={() => setScheduleOpen(false)}>Cancel</button>
+                  <button type="submit" className="btn btn--primary" disabled={savingInterview || eligibleApplications.length === 0}><CalendarPlus size={16} /> {savingInterview ? "Scheduling..." : "Schedule interview"}</button>
                 </div>
               </form>
             </div>

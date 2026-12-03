@@ -769,6 +769,7 @@ export function JobsView({
             address_detail: "",
             location: "Phnom Penh",
             experience_years: 0,
+            gender: "both",
             education_level: "",
             language_skills: [],
             required_skills: [],

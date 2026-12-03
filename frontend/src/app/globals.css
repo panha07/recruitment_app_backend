@@ -2001,6 +2001,30 @@ input, select, textarea {
   min-width: 155px;
 }
 
+.pipeline-board {
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-2) var(--well);
+}
+
+.pipeline-board::-webkit-scrollbar {
+  height: 10px;
+}
+
+.pipeline-board::-webkit-scrollbar-track {
+  background: var(--well);
+  border-radius: 99px;
+}
+
+.pipeline-board::-webkit-scrollbar-thumb {
+  background: var(--accent-2);
+  border: 2px solid var(--well);
+  border-radius: 99px;
+}
+
+.pipeline-board::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
 .inwrap {
   align-items: center;
   display: flex;

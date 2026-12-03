@@ -36,11 +36,53 @@ export interface TaskItem {
   id: number;
   title: string;
   description?: string;
+  due_at?: string | null;
   due_date?: string | null;
+  assigned_to_id?: number | null;
   priority: string;
   status: string;
+  is_auto_generated?: boolean;
   related_type?: string | null;
   related_id?: number | null;
+}
+
+export interface InterviewItem {
+  id: number;
+  application_id: number;
+  round_name: string;
+  interview_type: string;
+  scheduled_at: string;
+  timezone: string;
+  location_or_link: string;
+  interviewer_names: string[];
+  status: string;
+  result: string;
+}
+
+export interface InterviewCreatePayload {
+  application_id: number;
+  scheduled_at: string;
+  round_name?: "hr" | "technical" | "management" | "final";
+  interview_type?: "online" | "phone" | "onsite";
+  timezone?: string;
+  location_or_link?: string;
+  interviewer_names?: string[];
+}
+
+export interface ScheduleEvent {
+  id: string | number;
+  dayOffset: number;
+  time: string;
+  end: string;
+  kind: string;
+  title: string;
+  candidate: string;
+  initials: string;
+  client: string;
+  stage: string;
+  participants: number;
+  note: string;
+  avatarTone: number;
 }
 
 export interface NotificationItem {
@@ -55,13 +97,16 @@ export interface NotificationItem {
 export interface KanbanApplication {
   id: number;
   candidate_id: number;
-  candidate_name?: string;
+  candidate_name?: string | null;
   job_id: number;
-  job_title?: string;
-  client_name?: string;
+  job_title?: string | null;
+  assigned_recruiter_id?: number | null;
   stage: string;
-  match_score?: number;
-  applied_at?: string;
+  evaluation_notes?: string;
+  internal_notes?: string;
+  rejection_reason?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface AuthUser {
@@ -474,10 +519,32 @@ export async function fetchTasks(): Promise<{ items: TaskItem[] }> {
   return apiFetch<{ items: TaskItem[] }>("/api/v1/tasks");
 }
 
-export async function updateTaskStatus(taskId: number, status: string) {
-  return apiFetch<{ task: TaskItem }>(`/api/v1/tasks/${taskId}`, {
+export async function createTask(payload: {
+  title: string;
+  priority: string;
+  due_at?: string | null;
+}): Promise<TaskItem> {
+  return apiFetch<TaskItem>("/api/v1/tasks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateTaskStatus(taskId: number, status: string): Promise<TaskItem> {
+  return apiFetch<TaskItem>(`/api/v1/tasks/${taskId}`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
+  });
+}
+
+export async function fetchInterviews(): Promise<{ items: InterviewItem[] }> {
+  return apiFetch<{ items: InterviewItem[] }>("/api/v1/interviews");
+}
+
+export async function createInterview(payload: InterviewCreatePayload): Promise<InterviewItem> {
+  return apiFetch<InterviewItem>("/api/v1/interviews", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -501,6 +568,34 @@ export async function fetchKanban(): Promise<{
     columns: Record<string, KanbanApplication[]>;
     total: number;
   }>("/api/v1/applications/kanban");
+}
+
+export async function createApplication(payload: {
+  job_id: number;
+  candidate_id: number;
+  assigned_recruiter_id?: number | null;
+  evaluation_notes?: string;
+  internal_notes?: string;
+}): Promise<KanbanApplication> {
+  return apiFetch<KanbanApplication>("/api/v1/applications", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function transitionApplication(
+  applicationId: number,
+  stage: string,
+  notes?: string
+): Promise<KanbanApplication> {
+  return apiFetch<KanbanApplication>(`/api/v1/applications/${applicationId}/transition`, {
+    method: "POST",
+    body: JSON.stringify({ stage, notes }),
+  });
+}
+
+export async function fetchApplications(): Promise<{ items: KanbanApplication[] }> {
+  return apiFetch<{ items: KanbanApplication[] }>("/api/v1/applications");
 }
 
 /* --- Jobs, Clients, Agreements, Locations & AI Helpers --- */
