@@ -16,6 +16,7 @@ from recrument_management_app.models.recruitment import (
     Job,
 )
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.state_machine import (
     APPLICATION_OUTCOME_STAGES,
     APPLICATION_TRANSITIONS,
@@ -176,6 +177,14 @@ def transition_application_stage(
         {"stage": target_stage, "reason": reason.strip()},
         actor_user_id=actor.id,
     )
+    if target_stage == "shortlisted":
+        emit_domain_event(
+            "CandidateShortlisted",
+            "application",
+            application.id,
+            {"assigned_to_id": application.assigned_recruiter_id},
+            idempotency_key=f"app-shortlisted-{application.id}",
+        )
     return application
 
 

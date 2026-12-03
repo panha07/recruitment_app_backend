@@ -31,6 +31,11 @@ from recrument_management_app.models.foundation import (
     Team,
     User,
 )
+from recrument_management_app.models.operations import (
+    DomainEvent,
+    Notification,
+    Task,
+)
 from recrument_management_app.models.recruitment import (
     Application,
     ApplicationHistory,
@@ -60,6 +65,7 @@ __all__ = [
     "CommissionRule",
     "CreditNote",
     "Department",
+    "DomainEvent",
     "Expense",
     "Guarantee",
     "GuaranteeClaim",
@@ -72,6 +78,7 @@ __all__ = [
     "Lead",
     "LeadActivity",
     "MasterData",
+    "Notification",
     "Offer",
     "Organization",
     "Payment",
@@ -80,6 +87,7 @@ __all__ = [
     "Proposal",
     "Role",
     "RolePermission",
+    "Task",
     "Team",
     "User",
 ]

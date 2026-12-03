@@ -28,6 +28,7 @@ from recrument_management_app.security.scopes import (
     scope_applications_query,
 )
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.crm_service import (
     generate_code,
     parse_iso_date,
@@ -228,6 +229,13 @@ def approve_job(job_id: int):
     transition_job_status(job, "open", g.current_user)
     job.approved_by_id = g.current_user.id
     job.approved_at = datetime.now(timezone.utc)
+    emit_domain_event(
+        "JobApproved",
+        "job",
+        job.id,
+        {"assigned_to_id": job.created_by_id},
+        idempotency_key=f"job-approved-{job.id}",
+    )
     db.session.commit()
     return jsonify(job.to_dict(include_assignments=True)), 200
 
@@ -615,6 +623,13 @@ def create_application():
         job.status = "in_progress"
 
     record_audit_log("application", "create", app_record.id, None, app_record.to_dict())
+    emit_domain_event(
+        "ApplicationCreated",
+        "application",
+        app_record.id,
+        {"assigned_to_id": app_record.assigned_recruiter_id},
+        idempotency_key=f"app-created-{app_record.id}",
+    )
     db.session.commit()
     return jsonify(app_record.to_dict(include_history=True)), 201
 

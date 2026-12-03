@@ -21,6 +21,7 @@ from recrument_management_app.routes.helpers import get_json_object, require_fie
 from recrument_management_app.security.rbac import require_permission, resolve_user_scope
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import parse_iso_date
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import (
     approve_invoice,
     create_draft_invoice_for_placement,
@@ -106,6 +107,13 @@ def complete_guarantee(guarantee_id: int):
     guarantee.status = "completed"
     guarantee.completed_at = datetime.now(timezone.utc)
     record_audit_log("guarantee", "complete", guarantee.id, before, guarantee.to_dict())
+    emit_domain_event(
+        "GuaranteeCompleted",
+        "guarantee",
+        guarantee.id,
+        {"assigned_to_id": g.current_user.id},
+        idempotency_key=f"guarantee-completed-{guarantee.id}",
+    )
     db.session.commit()
     return jsonify(guarantee.to_dict(include_claims=True)), 200
 
@@ -158,6 +166,14 @@ def resolve_claim(claim_id: int):
     payload = get_json_object()
     require_fields(payload, ("decision",))
     resolved = resolve_guarantee_claim(claim, payload, g.current_user)
+    if payload["decision"] == "approve":
+        emit_domain_event(
+            "GuaranteeClaimApproved",
+            "guarantee_claim",
+            claim.id,
+            {"assigned_to_id": claim.created_by_id},
+            idempotency_key=f"claim-approved-{claim.id}",
+        )
     db.session.commit()
     return jsonify(resolved.to_dict()), 200
 
@@ -237,6 +253,14 @@ def record_payment_route(invoice_id: int):
     payload = get_json_object()
     require_fields(payload, ("amount",))
     payment = record_invoice_payment(invoice, payload, g.current_user)
+    if invoice.status == "paid":
+        emit_domain_event(
+            "PaymentCompleted",
+            "invoice",
+            invoice.id,
+            {"assigned_to_id": g.current_user.id},
+            idempotency_key=f"payment-completed-{invoice.id}",
+        )
     db.session.commit()
     return jsonify({"payment": payment.to_dict(), "invoice": invoice.to_dict(include_details=True)}), 201
 

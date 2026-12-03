@@ -93,3 +93,10 @@ python -m unittest discover -s tests -v
 - `GET /api/v1/public/jobs`, `/api/v1/public/jobs/<id>` — Public open job listings (no commercial/internal data)
 - `POST /api/v1/portal/candidate/register`, `GET/PATCH /profile`, `POST /documents`, `GET /jobs`, `GET/POST /applications`, `GET /interviews`, `POST /interviews/<id>/confirm`, `GET /offers`, `POST /offers/<id>/respond` — Candidate portal
 - `GET /api/v1/portal/client/dashboard`, `GET/POST /jobs`, `GET /submissions`, `POST /submissions/<id>/decision`, `GET /interviews`, `POST /interviews/<id>/feedback`, `GET /invoices`, `GET/POST /claims` — Client portal (strict company & submission isolation)
+
+## Phase 7 Endpoints (`/api/v1` Operations & Analytics)
+
+- `GET/POST /api/v1/tasks`, `PATCH /api/v1/tasks/<id>` — Manual & event-driven operational tasks
+- `GET /api/v1/notifications`, `POST /api/v1/notifications/<id>/read` — User notifications
+- `GET /api/v1/events`, `POST /api/v1/operations/run-scheduled-checks` — Idempotent domain events & scheduled overdue/expiry checks
+- `GET /api/v1/dashboard/kpis` — Management KPIs, recruitment funnel, conversion rates & monthly revenue series

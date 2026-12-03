@@ -136,6 +136,14 @@ COMMISSION_TRANSITIONS: dict[str, set[str]] = {
     "cancelled": set(),
 }
 
+TASK_PRIORITIES = {"low", "medium", "high", "urgent"}
+TASK_TRANSITIONS: dict[str, set[str]] = {
+    "to_do": {"in_progress", "completed", "cancelled"},
+    "in_progress": {"completed", "cancelled", "to_do"},
+    "completed": set(),
+    "cancelled": set(),
+}
+
 
 def validate_transition(
     transitions: dict[str, set[str]],

@@ -10,6 +10,7 @@ from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement, Client, ClientContact, Lead
 from recrument_management_app.models.foundation import User
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.state_machine import (
     AGREEMENT_TRANSITIONS,
     FEE_TYPES,
@@ -95,6 +96,13 @@ def convert_lead_to_client(lead: Lead, actor: User, payload: dict[str, Any]) -> 
 
     record_audit_log("client", "create", client.id, None, client.to_dict())
     record_audit_log("lead", "convert", lead.id, before_lead, lead.to_dict())
+    emit_domain_event(
+        "LeadConverted",
+        "lead",
+        lead.id,
+        {"assigned_to_id": client.account_manager_id, "client_id": client.id},
+        idempotency_key=f"lead-converted-{lead.id}",
+    )
     return client
 
 

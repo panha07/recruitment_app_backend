@@ -14,6 +14,7 @@ from recrument_management_app.models.recruitment import Application, Job
 from recrument_management_app.models.selection import Offer, Placement
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code, parse_iso_date
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import (
     create_draft_invoice_for_placement,
     create_guarantee_for_placement,
@@ -136,6 +137,13 @@ def respond_to_offer(
             transition_application_stage(
                 application, "accepted", actor, notes="Candidate accepted offer"
             )
+        emit_domain_event(
+            "OfferAccepted",
+            "offer",
+            offer.id,
+            {"assigned_to_id": application.assigned_recruiter_id},
+            idempotency_key=f"offer-accepted-{offer.id}",
+        )
 
     db.session.flush()
     record_audit_log(
@@ -229,5 +237,12 @@ def confirm_placement(
 
     record_audit_log(
         "placement", "create", placement.id, None, placement.to_dict(), actor_user_id=actor.id
+    )
+    emit_domain_event(
+        "PlacementConfirmed",
+        "placement",
+        placement.id,
+        {"recruiter_id": placement.recruiter_id},
+        idempotency_key=f"placement-confirmed-{placement.id}",
     )
     return placement

@@ -21,6 +21,7 @@ from recrument_management_app.security.scopes import (
 )
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import parse_iso_datetime
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.recruitment_service import transition_application_stage
 from recrument_management_app.services.selection_service import (
     confirm_placement,
@@ -116,6 +117,13 @@ def create_interview():
         )
 
     record_audit_log("interview", "create", interview.id, None, interview.to_dict())
+    emit_domain_event(
+        "InterviewScheduled",
+        "interview",
+        interview.id,
+        {"assigned_to_id": app_record.assigned_recruiter_id},
+        idempotency_key=f"interview-scheduled-{interview.id}",
+    )
     db.session.commit()
     return jsonify(interview.to_dict()), 201
 
@@ -204,6 +212,13 @@ def add_interview_feedback(interview_id: int):
 
     db.session.flush()
     record_audit_log("interview_feedback", "create", feedback.id, None, feedback.to_dict())
+    emit_domain_event(
+        "InterviewCompleted",
+        "interview",
+        interview.id,
+        {"assigned_to_id": interview.created_by_id},
+        idempotency_key=f"interview-completed-{interview.id}",
+    )
     db.session.commit()
     return jsonify(interview.to_dict()), 201
 
@@ -289,6 +304,13 @@ def send_offer(offer_id: int):
         )
 
     record_audit_log("offer", "send", offer.id, before, offer.to_dict())
+    emit_domain_event(
+        "OfferSent",
+        "offer",
+        offer.id,
+        {"assigned_to_id": app_record.assigned_recruiter_id},
+        idempotency_key=f"offer-sent-{offer.id}",
+    )
     db.session.commit()
     return jsonify(offer.to_dict()), 200
 

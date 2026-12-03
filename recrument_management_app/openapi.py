@@ -461,6 +461,29 @@ OPENAPI_SPEC: dict = {
                     "evidence": {"type": "string"},
                 },
             },
+            "TaskCreateInput": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": {"type": "string", "example": "Follow up with client HR"},
+                    "description": {"type": "string"},
+                    "assigned_to_id": {"type": "integer"},
+                    "entity_type": {"type": "string", "example": "client"},
+                    "entity_id": {"type": "integer"},
+                    "priority": {"type": "string", "example": "high"},
+                    "due_at": {"type": "string"},
+                },
+            },
+            "TaskUpdateInput": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "description": {"type": "string"},
+                    "priority": {"type": "string"},
+                    "status": {"type": "string", "example": "completed"},
+                    "due_at": {"type": "string"},
+                },
+            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -1756,6 +1779,85 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("ClientPortalClaimInput"),
                 "responses": {"201": {"description": "Claim submitted"}, **_error_responses(400, 401, 403, 404)},
             },
+        },
+        "/api/v1/tasks": {
+            "get": {
+                "tags": ["Operations - Tasks & Notifications"],
+                "summary": "List tasks (own or agency-wide for managers/admins)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "priority", "in": "query", "schema": {"type": "string"}},
+                    {"name": "entity_type", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Task list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Operations - Tasks & Notifications"],
+                "summary": "Create manual task",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("TaskCreateInput"),
+                "responses": {"201": {"description": "Task created"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/tasks/{task_id}": {
+            "patch": {
+                "tags": ["Operations - Tasks & Notifications"],
+                "summary": "Update or transition task status",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("task_id")],
+                "requestBody": _json_body("TaskUpdateInput"),
+                "responses": {"200": {"description": "Task updated"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/notifications": {
+            "get": {
+                "tags": ["Operations - Tasks & Notifications"],
+                "summary": "List current user's notifications",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "unread_only", "in": "query", "schema": {"type": "boolean"}}],
+                "responses": {"200": {"description": "Notifications"}, **_error_responses(401)},
+            }
+        },
+        "/api/v1/notifications/{notification_id}/read": {
+            "post": {
+                "tags": ["Operations - Tasks & Notifications"],
+                "summary": "Mark notification as read",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("notification_id")],
+                "responses": {"200": {"description": "Marked read"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/events": {
+            "get": {
+                "tags": ["Operations - Automation"],
+                "summary": "List domain events outbox (Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "event_name", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Domain events"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/operations/run-scheduled-checks": {
+            "post": {
+                "tags": ["Operations - Automation"],
+                "summary": "Trigger overdue invoice and expiring agreement automation checks",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Check summary"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/dashboard/kpis": {
+            "get": {
+                "tags": ["Analytics - Dashboard"],
+                "summary": "Get management dashboard KPIs, recruitment funnel, and monthly revenue",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "recruiter_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "date_from", "in": "query", "schema": {"type": "string"}},
+                    {"name": "date_to", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "KPIs and funnel"}, **_error_responses(401, 403)},
+            }
         },
     },
 }

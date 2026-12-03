@@ -15,6 +15,7 @@ from recrument_management_app.models.crm import (
 from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import is_limited_only, require_permission
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.crm_service import (
     approve_agreement,
     convert_lead_to_client,
@@ -129,6 +130,14 @@ def create_lead():
     db.session.add(lead)
     db.session.flush()
     record_audit_log("lead", "create", lead.id, None, lead.to_dict())
+    if lead.assigned_to_id is not None:
+        emit_domain_event(
+            "LeadAssigned",
+            "lead",
+            lead.id,
+            {"assigned_to_id": lead.assigned_to_id},
+            idempotency_key=f"lead-assigned-{lead.id}-{lead.assigned_to_id}",
+        )
     db.session.commit()
     return jsonify(lead.to_dict()), 201
 
