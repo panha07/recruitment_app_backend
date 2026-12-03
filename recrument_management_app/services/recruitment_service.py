@@ -44,7 +44,9 @@ def find_duplicate_candidates(
     if norm_phone:
         conditions.append(Candidate.phone == norm_phone)
 
-    query = Candidate.query.filter(Candidate.status != "archived").filter(or_(*conditions))
+    query = Candidate.query.filter(
+        Candidate.status != "archived", Candidate.deleted_at.is_(None)
+    ).filter(or_(*conditions))
     if exclude_id is not None:
         query = query.filter(Candidate.id != exclude_id)
     return query.all()
@@ -98,7 +100,11 @@ def merge_candidates(source: Candidate, target: Candidate, actor: User) -> Candi
 def match_candidates_for_job(job: Job) -> list[dict[str, Any]]:
     """Score and rank active talent-pool candidates against a Job's requirements."""
     job_skills = {s.strip().lower() for s in job.required_skills_json if s.strip()}
-    candidates = Candidate.query.filter_by(status="active").order_by(Candidate.id.desc()).all()
+    candidates = (
+        Candidate.query.filter(Candidate.status == "active", Candidate.deleted_at.is_(None))
+        .order_by(Candidate.id.desc())
+        .all()
+    )
 
     results = []
     for cand in candidates:

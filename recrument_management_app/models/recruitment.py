@@ -18,10 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import TimestampMixin, utcnow
+from recrument_management_app.models.foundation import SoftDeleteMixin, TimestampMixin, utcnow
 
 
-class Job(TimestampMixin, db.Model):
+class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     """Client job request / vacancy."""
 
     __tablename__ = "jobs"
@@ -126,7 +126,7 @@ class JobAssignment(db.Model):
         }
 
 
-class Candidate(TimestampMixin, db.Model):
+class Candidate(TimestampMixin, SoftDeleteMixin, db.Model):
     """Master candidate profile in the talent pool."""
 
     __tablename__ = "candidates"
@@ -229,7 +229,7 @@ class CandidateDocument(db.Model):
         }
 
 
-class Application(TimestampMixin, db.Model):
+class Application(TimestampMixin, SoftDeleteMixin, db.Model):
     """A candidate's application to a specific Job (ATS stage lives here)."""
 
     __tablename__ = "applications"

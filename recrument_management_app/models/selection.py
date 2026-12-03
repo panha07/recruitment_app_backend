@@ -18,10 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import TimestampMixin, utcnow
+from recrument_management_app.models.foundation import SoftDeleteMixin, TimestampMixin, utcnow
 
 
-class Interview(TimestampMixin, db.Model):
+class Interview(TimestampMixin, SoftDeleteMixin, db.Model):
     """Scheduled interview round for an Application."""
 
     __tablename__ = "interviews"
@@ -100,7 +100,7 @@ class InterviewFeedback(db.Model):
         }
 
 
-class Offer(TimestampMixin, db.Model):
+class Offer(TimestampMixin, SoftDeleteMixin, db.Model):
     """Versioned employment offer for an Application."""
 
     __tablename__ = "offers"

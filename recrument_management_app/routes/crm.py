@@ -16,6 +16,7 @@ from recrument_management_app.routes.helpers import get_json_object, require_fie
 from recrument_management_app.security.rbac import is_limited_only, require_permission
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.crm_service import (
     approve_agreement,
     convert_lead_to_client,
@@ -52,7 +53,7 @@ def _check_client_access(client: Client) -> None:
 
 def _get_lead_or_404(lead_id: int) -> Lead:
     lead = db.session.get(Lead, lead_id)
-    if lead is None:
+    if lead is None or lead.is_deleted:
         abort(404, description="Lead not found.")
     _check_lead_access(lead)
     return lead
@@ -60,7 +61,7 @@ def _get_lead_or_404(lead_id: int) -> Lead:
 
 def _get_client_or_404(client_id: int) -> Client:
     client = db.session.get(Client, client_id)
-    if client is None:
+    if client is None or client.is_deleted:
         abort(404, description="Client not found.")
     _check_client_access(client)
     return client
@@ -68,7 +69,7 @@ def _get_client_or_404(client_id: int) -> Client:
 
 def _get_agreement_or_404(agreement_id: int) -> Agreement:
     agreement = db.session.get(Agreement, agreement_id)
-    if agreement is None:
+    if agreement is None or agreement.is_deleted:
         abort(404, description="Agreement not found.")
     if g.permission_scope in ("assigned", "own"):
         if agreement.client.account_manager_id != g.current_user.id:
@@ -82,7 +83,7 @@ def _get_agreement_or_404(agreement_id: int) -> Agreement:
 @crm_bp.get("/leads")
 @require_permission("leads", "view")
 def list_leads():
-    query = Lead.query
+    query = apply_deleted_filter(Lead.query, Lead)
     if g.permission_scope in ("assigned", "own"):
         query = query.filter_by(assigned_to_id=g.current_user.id)
 
@@ -286,7 +287,7 @@ def create_proposal(lead_id: int):
 @crm_bp.get("/clients")
 @require_permission("clients", "view")
 def list_clients():
-    query = Client.query
+    query = apply_deleted_filter(Client.query, Client)
     if g.permission_scope in ("assigned", "own"):
         query = query.filter_by(account_manager_id=g.current_user.id)
 
@@ -421,7 +422,7 @@ def update_client_contact(client_id: int, contact_id: int):
 @crm_bp.get("/agreements")
 @require_permission("agreements", "view")
 def list_agreements():
-    query = Agreement.query
+    query = apply_deleted_filter(Agreement.query, Agreement)
     if g.permission_scope in ("assigned", "own"):
         query = query.join(Client).filter(Client.account_manager_id == g.current_user.id)
 
@@ -448,7 +449,7 @@ def create_agreement():
     require_fields(payload, ("client_id", "start_date", "expiry_date", "fee_type", "fee_value"))
 
     client = db.session.get(Client, payload["client_id"])
-    if client is None:
+    if client is None or client.is_deleted:
         abort(404, description="Client not found.")
     _check_client_access(client)
 

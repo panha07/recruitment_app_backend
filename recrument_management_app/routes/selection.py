@@ -22,6 +22,7 @@ from recrument_management_app.security.scopes import (
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import parse_iso_datetime
 from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.recruitment_service import transition_application_stage
 from recrument_management_app.services.selection_service import (
     confirm_placement,
@@ -43,7 +44,7 @@ selection_bp = Blueprint("selection", __name__)
 
 def _get_scoped_application(application_id: int) -> Application:
     app_record = db.session.get(Application, application_id)
-    if app_record is None:
+    if app_record is None or app_record.is_deleted:
         abort(404, description="Application not found.")
     check_application_access(app_record)
     return app_record
@@ -55,8 +56,12 @@ def _get_scoped_application(application_id: int) -> Application:
 @selection_bp.get("/interviews")
 @require_permission("interviews", "view")
 def list_interviews():
-    scoped_app_ids = scope_applications_query(db.session.query(Application.id))
-    query = Interview.query.filter(Interview.application_id.in_(scoped_app_ids))
+    scoped_app_ids = scope_applications_query(
+        db.session.query(Application.id).filter(Application.deleted_at.is_(None))
+    )
+    query = apply_deleted_filter(
+        Interview.query.filter(Interview.application_id.in_(scoped_app_ids)), Interview
+    )
 
     for arg, col in (
         ("application_id", Interview.application_id),
@@ -132,7 +137,7 @@ def create_interview():
 @require_permission("interviews", "view")
 def get_interview(interview_id: int):
     interview = db.session.get(Interview, interview_id)
-    if interview is None:
+    if interview is None or interview.is_deleted:
         abort(404, description="Interview not found.")
     _get_scoped_application(interview.application_id)
     return jsonify(interview.to_dict()), 200
@@ -142,7 +147,7 @@ def get_interview(interview_id: int):
 @require_permission("interviews", "manage")
 def update_interview(interview_id: int):
     interview = db.session.get(Interview, interview_id)
-    if interview is None:
+    if interview is None or interview.is_deleted:
         abort(404, description="Interview not found.")
     _get_scoped_application(interview.application_id)
 
@@ -179,7 +184,7 @@ def update_interview(interview_id: int):
 @require_permission("interviews", "manage")
 def add_interview_feedback(interview_id: int):
     interview = db.session.get(Interview, interview_id)
-    if interview is None:
+    if interview is None or interview.is_deleted:
         abort(404, description="Interview not found.")
     _get_scoped_application(interview.application_id)
 
@@ -229,8 +234,12 @@ def add_interview_feedback(interview_id: int):
 @selection_bp.get("/offers")
 @require_permission("offers", "view")
 def list_offers():
-    scoped_app_ids = scope_applications_query(db.session.query(Application.id))
-    query = Offer.query.filter(Offer.application_id.in_(scoped_app_ids))
+    scoped_app_ids = scope_applications_query(
+        db.session.query(Application.id).filter(Application.deleted_at.is_(None))
+    )
+    query = apply_deleted_filter(
+        Offer.query.filter(Offer.application_id.in_(scoped_app_ids)), Offer
+    )
 
     for arg, col in (("application_id", Offer.application_id), ("status", Offer.status)):
         val = request.args.get(arg)
@@ -259,7 +268,7 @@ def create_offer():
 @require_permission("offers", "view")
 def get_offer(offer_id: int):
     offer = db.session.get(Offer, offer_id)
-    if offer is None:
+    if offer is None or offer.is_deleted:
         abort(404, description="Offer not found.")
     _get_scoped_application(offer.application_id)
     limited = is_limited_only(g.current_user, "offers")
@@ -270,7 +279,7 @@ def get_offer(offer_id: int):
 @require_permission("offers", "approve")
 def approve_offer(offer_id: int):
     offer = db.session.get(Offer, offer_id)
-    if offer is None:
+    if offer is None or offer.is_deleted:
         abort(404, description="Offer not found.")
     _get_scoped_application(offer.application_id)
     if offer.status != "draft":
@@ -288,7 +297,7 @@ def approve_offer(offer_id: int):
 @require_permission("offers", "manage")
 def send_offer(offer_id: int):
     offer = db.session.get(Offer, offer_id)
-    if offer is None:
+    if offer is None or offer.is_deleted:
         abort(404, description="Offer not found.")
     app_record = _get_scoped_application(offer.application_id)
     if offer.approved_by_id is None:
@@ -319,7 +328,7 @@ def send_offer(offer_id: int):
 @require_permission("offers", "manage")
 def respond_offer(offer_id: int):
     offer = db.session.get(Offer, offer_id)
-    if offer is None:
+    if offer is None or offer.is_deleted:
         abort(404, description="Offer not found.")
     app_record = _get_scoped_application(offer.application_id)
 

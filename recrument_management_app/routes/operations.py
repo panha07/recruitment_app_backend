@@ -12,6 +12,7 @@ from recrument_management_app.services.analytics_service import compute_dashboar
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import parse_iso_datetime
 from recrument_management_app.services.events import run_scheduled_checks
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.state_machine import (
     TASK_PRIORITIES,
     TASK_TRANSITIONS,
@@ -34,7 +35,7 @@ def _ensure_staff() -> str:
 @require_auth
 def list_tasks():
     role_name = _ensure_staff()
-    query = Task.query
+    query = apply_deleted_filter(Task.query, Task)
     if role_name not in ("admin", "manager"):
         query = query.filter_by(assigned_to_id=g.current_user.id)
     elif request.args.get("assigned_to_id"):
@@ -96,7 +97,7 @@ def create_task():
 def update_task(task_id: int):
     role_name = _ensure_staff()
     task = db.session.get(Task, task_id)
-    if task is None:
+    if task is None or task.is_deleted:
         abort(404, description="Task not found.")
     if role_name not in ("admin", "manager") and task.assigned_to_id != g.current_user.id:
         abort(403, description="Task is not assigned to you.")

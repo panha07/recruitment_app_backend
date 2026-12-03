@@ -108,6 +108,7 @@ def _candidate_application_dict(app_record: Application) -> dict:
 def list_public_jobs():
     query = Job.query.filter(
         Job.is_public.is_(True),
+        Job.deleted_at.is_(None),
         Job.status.in_(("open", "in_progress", "partially_filled")),
     )
     location = request.args.get("location")
@@ -122,6 +123,7 @@ def get_public_job(job_id: int):
     job = Job.query.filter(
         Job.id == job_id,
         Job.is_public.is_(True),
+        Job.deleted_at.is_(None),
         Job.status.in_(("open", "in_progress", "partially_filled")),
     ).first()
     if job is None:
@@ -278,7 +280,10 @@ def list_candidate_portal_jobs():
 @require_portal("candidate")
 def list_candidate_portal_applications():
     apps = (
-        Application.query.filter_by(candidate_id=g.current_user.candidate_id)
+        Application.query.filter(
+            Application.candidate_id == g.current_user.candidate_id,
+            Application.deleted_at.is_(None),
+        )
         .order_by(Application.id.desc())
         .all()
     )
@@ -294,6 +299,7 @@ def apply_candidate_portal():
     job = Job.query.filter(
         Job.id == payload["job_id"],
         Job.is_public.is_(True),
+        Job.deleted_at.is_(None),
         Job.status.in_(("open", "in_progress", "partially_filled")),
     ).first()
     if job is None:
@@ -332,11 +338,15 @@ def apply_candidate_portal():
 @portals_bp.get("/portal/candidate/interviews")
 @require_portal("candidate")
 def list_candidate_portal_interviews():
-    own_app_ids = db.session.query(Application.id).filter_by(
-        candidate_id=g.current_user.candidate_id
+    own_app_ids = db.session.query(Application.id).filter(
+        Application.candidate_id == g.current_user.candidate_id,
+        Application.deleted_at.is_(None),
     )
     interviews = (
-        Interview.query.filter(Interview.application_id.in_(own_app_ids))
+        Interview.query.filter(
+            Interview.application_id.in_(own_app_ids),
+            Interview.deleted_at.is_(None),
+        )
         .order_by(Interview.scheduled_at.asc())
         .all()
     )
@@ -366,11 +376,16 @@ def confirm_candidate_portal_interview(interview_id: int):
 @portals_bp.get("/portal/candidate/offers")
 @require_portal("candidate")
 def list_candidate_portal_offers():
-    own_app_ids = db.session.query(Application.id).filter_by(
-        candidate_id=g.current_user.candidate_id
+    own_app_ids = db.session.query(Application.id).filter(
+        Application.candidate_id == g.current_user.candidate_id,
+        Application.deleted_at.is_(None),
     )
     offers = (
-        Offer.query.filter(Offer.application_id.in_(own_app_ids), Offer.status != "draft")
+        Offer.query.filter(
+            Offer.application_id.in_(own_app_ids),
+            Offer.status != "draft",
+            Offer.deleted_at.is_(None),
+        )
         .order_by(Offer.id.desc())
         .all()
     )
@@ -432,7 +447,14 @@ def client_portal_dashboard():
 @portals_bp.get("/portal/client/jobs")
 @require_portal("client")
 def list_client_portal_jobs():
-    jobs = Job.query.filter_by(client_id=g.current_user.client_id).order_by(Job.id.desc()).all()
+    jobs = (
+        Job.query.filter(
+            Job.client_id == g.current_user.client_id,
+            Job.deleted_at.is_(None),
+        )
+        .order_by(Job.id.desc())
+        .all()
+    )
     return jsonify({"items": [j.to_dict(include_assignments=False) for j in jobs]}), 200
 
 
@@ -493,6 +515,8 @@ def list_client_portal_submissions():
         Application.query.join(Job)
         .filter(
             Job.client_id == g.current_user.client_id,
+            Job.deleted_at.is_(None),
+            Application.deleted_at.is_(None),
             Application.is_client_visible.is_(True),
         )
         .order_by(Application.id.desc())

@@ -20,7 +20,9 @@ from recrument_management_app.routes.operations import operations_bp
 from recrument_management_app.routes.portals import portals_bp
 from recrument_management_app.routes.recruitment import recruitment_bp
 from recrument_management_app.routes.selection import selection_bp
+from recrument_management_app.routes.soft_delete import soft_delete_bp
 from recrument_management_app.seed import seed_defaults
+from recrument_management_app.services.soft_delete import ensure_soft_delete_columns
 
 
 def _register_jwt_error_handlers() -> None:
@@ -53,14 +55,16 @@ def _register_cli_commands(app: Flask) -> None:
 
     @app.cli.command("init-db")
     def init_db_command() -> None:
-        """Create all database tables."""
+        """Create all database tables and ensure soft-delete columns exist."""
         db.create_all()
+        ensure_soft_delete_columns()
         click.echo("Initialized the database.")
 
     @app.cli.command("seed-db")
     def seed_db_command() -> None:
         """Create tables and seed default roles, permissions, org, and admin user."""
         db.create_all()
+        ensure_soft_delete_columns()
         seed_defaults()
         click.echo("Seeded database defaults (admin@agency.local / Admin123!).")
 
@@ -94,6 +98,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(finance_bp, url_prefix="/api/v1")
     app.register_blueprint(portals_bp, url_prefix="/api/v1")
     app.register_blueprint(operations_bp, url_prefix="/api/v1")
+    app.register_blueprint(soft_delete_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 

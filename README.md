@@ -100,3 +100,12 @@ python -m unittest discover -s tests -v
 - `GET /api/v1/notifications`, `POST /api/v1/notifications/<id>/read` — User notifications
 - `GET /api/v1/events`, `POST /api/v1/operations/run-scheduled-checks` — Idempotent domain events & scheduled overdue/expiry checks
 - `GET /api/v1/dashboard/kpis` — Management KPIs, recruitment funnel, conversion rates & monthly revenue series
+
+## Soft Delete, Restore & View Deleted
+
+Supported across `branches`, `departments`, `teams`, `users`, `master-data`, `leads`, `clients`, `agreements`, `jobs`, `candidates`, `applications`, `interviews`, `offers`, and `tasks`:
+
+- `DELETE /api/v1/<resource>/<id>` — Soft-delete record (audited; keeps financial/audit records immutable)
+- `GET /api/v1/<resource>/deleted` (or `?deleted=only` / `?include_deleted=true`) — View soft-deleted records
+- `POST /api/v1/<resource>/<id>/restore` — Restore soft-deleted record
+- `GET /api/v1/trash` — Admin overview of all soft-deleted records

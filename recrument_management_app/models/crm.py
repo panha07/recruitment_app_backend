@@ -18,10 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import TimestampMixin, utcnow
+from recrument_management_app.models.foundation import SoftDeleteMixin, TimestampMixin, utcnow
 
 
-class Lead(TimestampMixin, db.Model):
+class Lead(TimestampMixin, SoftDeleteMixin, db.Model):
     """Sales lead prior to conversion into a Client."""
 
     __tablename__ = "leads"
@@ -139,7 +139,7 @@ class Proposal(TimestampMixin, db.Model):
         }
 
 
-class Client(TimestampMixin, db.Model):
+class Client(TimestampMixin, SoftDeleteMixin, db.Model):
     """Client company account."""
 
     __tablename__ = "clients"
@@ -184,7 +184,7 @@ class Client(TimestampMixin, db.Model):
         return data
 
 
-class ClientContact(TimestampMixin, db.Model):
+class ClientContact(TimestampMixin, SoftDeleteMixin, db.Model):
     """Contact person belonging to a Client."""
 
     __tablename__ = "client_contacts"
@@ -213,7 +213,7 @@ class ClientContact(TimestampMixin, db.Model):
         }
 
 
-class Agreement(TimestampMixin, db.Model):
+class Agreement(TimestampMixin, SoftDeleteMixin, db.Model):
     """Versioned commercial service agreement governing jobs and billing for a Client."""
 
     __tablename__ = "agreements"

@@ -18,6 +18,7 @@ from recrument_management_app.models.foundation import (
 from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -69,7 +70,7 @@ def update_organization(org_id: int):
 @admin_bp.get("/branches")
 @require_permission("settings", "view")
 def list_branches():
-    branches = Branch.query.order_by(Branch.id).all()
+    branches = apply_deleted_filter(Branch.query, Branch).order_by(Branch.id).all()
     return jsonify({"items": [b.to_dict() for b in branches]}), 200
 
 
@@ -101,7 +102,7 @@ def create_branch():
 @require_permission("settings", "full")
 def update_branch(branch_id: int):
     branch = db.session.get(Branch, branch_id)
-    if branch is None:
+    if branch is None or branch.is_deleted:
         abort(404, description="Branch not found.")
 
     payload = get_json_object()
@@ -120,7 +121,7 @@ def update_branch(branch_id: int):
 @admin_bp.get("/departments")
 @require_permission("settings", "view")
 def list_departments():
-    depts = Department.query.order_by(Department.id).all()
+    depts = apply_deleted_filter(Department.query, Department).order_by(Department.id).all()
     return jsonify({"items": [d.to_dict() for d in depts]}), 200
 
 
@@ -153,7 +154,7 @@ def create_department():
 @admin_bp.get("/teams")
 @require_permission("staff", "view")
 def list_teams():
-    query = Team.query
+    query = apply_deleted_filter(Team.query, Team)
     if g.permission_scope == "team":
         query = query.filter_by(id=g.current_user.team_id)
     elif g.permission_scope == "branch":
@@ -202,7 +203,7 @@ def _can_access_user(actor: User, target: User, scope: str) -> bool:
 @admin_bp.get("/users")
 @require_permission("staff", "view")
 def list_users():
-    query = User.query
+    query = apply_deleted_filter(User.query, User)
     if g.permission_scope == "team":
         query = query.filter_by(team_id=g.current_user.team_id)
     elif g.permission_scope == "branch":
@@ -218,7 +219,7 @@ def list_users():
 @require_permission("staff", "view")
 def get_user(user_id: int):
     target = db.session.get(User, user_id)
-    if target is None:
+    if target is None or target.is_deleted:
         abort(404, description="User not found.")
     if not _can_access_user(g.current_user, target, g.permission_scope):
         abort(403, description="Access outside your record scope.")
@@ -274,7 +275,7 @@ def create_user():
 @require_permission("staff", "manage")
 def update_user(user_id: int):
     target = db.session.get(User, user_id)
-    if target is None:
+    if target is None or target.is_deleted:
         abort(404, description="User not found.")
     if not _can_access_user(g.current_user, target, g.permission_scope):
         abort(403, description="Cannot modify user outside your record scope.")
@@ -355,7 +356,7 @@ def set_role_permissions(role_id: int):
 @require_auth
 def list_master_data():
     category = request.args.get("category")
-    query = MasterData.query
+    query = apply_deleted_filter(MasterData.query, MasterData)
     if category:
         query = query.filter_by(category=category)
     items = query.order_by(MasterData.category, MasterData.code).all()
@@ -388,7 +389,7 @@ def create_master_data():
 @require_permission("settings", "full")
 def update_master_data(item_id: int):
     item = db.session.get(MasterData, item_id)
-    if item is None:
+    if item is None or item.is_deleted:
         abort(404, description="Master data item not found.")
 
     payload = get_json_object()

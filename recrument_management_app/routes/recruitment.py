@@ -29,6 +29,7 @@ from recrument_management_app.security.scopes import (
 )
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.crm_service import (
     generate_code,
     parse_iso_date,
@@ -55,7 +56,7 @@ recruitment_bp = Blueprint("recruitment", __name__)
 
 def _get_job_or_404(job_id: int) -> Job:
     job = db.session.get(Job, job_id)
-    if job is None:
+    if job is None or job.is_deleted:
         abort(404, description="Job not found.")
     check_job_access(job)
     return job
@@ -67,7 +68,7 @@ def _get_job_or_404(job_id: int) -> Job:
 @recruitment_bp.get("/jobs")
 @require_permission("jobs", "view")
 def list_jobs():
-    query = Job.query
+    query = apply_deleted_filter(Job.query, Job)
     if g.permission_scope in ("assigned", "own"):
         role_name = g.current_user.role.name if g.current_user.role else ""
         if role_name == "sales":
@@ -91,13 +92,13 @@ def create_job():
     require_fields(payload, ("client_id", "agreement_id", "title"))
 
     client = db.session.get(Client, payload["client_id"])
-    if client is None:
+    if client is None or client.is_deleted:
         abort(404, description="Client not found.")
     if g.permission_scope in ("assigned", "own") and client.account_manager_id != g.current_user.id:
         abort(403, description="Client is outside your assigned scope.")
 
     agreement = db.session.get(Agreement, payload["agreement_id"])
-    if agreement is None or agreement.client_id != client.id:
+    if agreement is None or agreement.is_deleted or agreement.client_id != client.id:
         abort(400, description="Agreement does not belong to the specified client.")
     if agreement.status != "active":
         abort(400, description="Job requests must reference an active agreement.")
@@ -315,7 +316,7 @@ def match_job_candidates(job_id: int):
 @recruitment_bp.get("/candidates")
 @require_permission("candidates", "view")
 def list_candidates():
-    query = Candidate.query
+    query = apply_deleted_filter(Candidate.query, Candidate)
     limited = is_limited_only(g.current_user, "candidates")
     if g.permission_scope in ("assigned", "own"):
         # Sales sees only candidates who have applications on their assigned clients' jobs
@@ -410,7 +411,7 @@ def create_candidate():
 @require_permission("candidates", "view")
 def get_candidate(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
-    if candidate is None:
+    if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     limited = is_limited_only(g.current_user, "candidates")
     if g.permission_scope in ("assigned", "own"):
@@ -433,7 +434,7 @@ def get_candidate(candidate_id: int):
 @require_permission("candidates", "manage")
 def update_candidate(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
-    if candidate is None:
+    if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
 
     payload = get_json_object()
@@ -505,7 +506,7 @@ def merge_candidate_profiles():
 @require_permission("candidates", "manage")
 def add_candidate_document(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
-    if candidate is None:
+    if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     payload = get_json_object()
     require_fields(payload, ("filename", "storage_key"))
@@ -531,7 +532,7 @@ def add_candidate_document(candidate_id: int):
 
 
 def _build_application_query():
-    query = scope_applications_query(Application.query)
+    query = apply_deleted_filter(scope_applications_query(Application.query), Application)
 
     for arg, col in (
         ("job_id", Application.job_id),
@@ -588,7 +589,7 @@ def create_application():
         abort(400, description="Job headcount is already filled.")
 
     candidate = db.session.get(Candidate, payload["candidate_id"])
-    if candidate is None:
+    if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     if candidate.status != "active":
         abort(400, description=f"Cannot create application for '{candidate.status}' candidate.")
@@ -638,7 +639,7 @@ def create_application():
 @require_permission("applications", "view")
 def get_application(application_id: int):
     app_record = db.session.get(Application, application_id)
-    if app_record is None:
+    if app_record is None or app_record.is_deleted:
         abort(404, description="Application not found.")
     check_application_access(app_record)
     return jsonify(app_record.to_dict(include_history=True)), 200
@@ -648,7 +649,7 @@ def get_application(application_id: int):
 @require_permission("applications", "manage")
 def transition_application(application_id: int):
     app_record = db.session.get(Application, application_id)
-    if app_record is None:
+    if app_record is None or app_record.is_deleted:
         abort(404, description="Application not found.")
     check_application_access(app_record)
 

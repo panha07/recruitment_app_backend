@@ -24,6 +24,27 @@ class TimestampMixin:
     )
 
 
+class SoftDeleteMixin:
+    """Common soft-delete tracking columns and helpers."""
+
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    deleted_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+    def soft_delete(self, actor_id: int | None = None) -> None:
+        self.deleted_at = utcnow()
+        self.deleted_by_id = actor_id
+
+    def restore(self) -> None:
+        self.deleted_at = None
+        self.deleted_by_id = None
+
+
 class Organization(TimestampMixin, db.Model):
     """Root agency organization settings."""
 
@@ -47,7 +68,7 @@ class Organization(TimestampMixin, db.Model):
         }
 
 
-class Branch(TimestampMixin, db.Model):
+class Branch(TimestampMixin, SoftDeleteMixin, db.Model):
     """Agency office location."""
 
     __tablename__ = "branches"
@@ -71,7 +92,7 @@ class Branch(TimestampMixin, db.Model):
         }
 
 
-class Department(TimestampMixin, db.Model):
+class Department(TimestampMixin, SoftDeleteMixin, db.Model):
     """Internal agency department (Sales, Recruitment, Finance, etc.)."""
 
     __tablename__ = "departments"
@@ -93,7 +114,7 @@ class Department(TimestampMixin, db.Model):
         }
 
 
-class Team(TimestampMixin, db.Model):
+class Team(TimestampMixin, SoftDeleteMixin, db.Model):
     """Recruitment or sales team within a branch."""
 
     __tablename__ = "teams"
@@ -175,7 +196,7 @@ class RolePermission(db.Model):
     permission: Mapped[Permission] = relationship()
 
 
-class User(TimestampMixin, db.Model):
+class User(TimestampMixin, SoftDeleteMixin, db.Model):
     """Staff and external portal user account."""
 
     __tablename__ = "users"
@@ -221,7 +242,7 @@ class User(TimestampMixin, db.Model):
         }
 
 
-class MasterData(TimestampMixin, db.Model):
+class MasterData(TimestampMixin, SoftDeleteMixin, db.Model):
     """Configurable master lookup values (industries, skills, positions, locations, sources)."""
 
     __tablename__ = "master_data"

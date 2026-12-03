@@ -43,9 +43,12 @@ def compute_dashboard_kpis(
     )
 
     # Scoped clients & jobs
-    clients_q = Client.query.filter_by(status="active")
-    jobs_q = Job.query.filter(Job.status.in_(("open", "in_progress", "partially_filled")))
-    apps_q = Application.query
+    clients_q = Client.query.filter(Client.status == "active", Client.deleted_at.is_(None))
+    jobs_q = Job.query.filter(
+        Job.status.in_(("open", "in_progress", "partially_filled")),
+        Job.deleted_at.is_(None),
+    )
+    apps_q = Application.query.filter(Application.deleted_at.is_(None))
     placements_q = Placement.query.filter(Placement.status.in_(("joined", "completed")))
     invoices_q = Invoice.query.filter(Invoice.status.notin_(("draft", "void")))
     commissions_q = Commission.query.filter(Commission.status != "cancelled")
@@ -156,7 +159,9 @@ def compute_dashboard_kpis(
         "kpis": {
             "active_clients": clients_q.count(),
             "open_vacancies": jobs_q.count(),
-            "total_candidates": Candidate.query.filter(Candidate.status != "archived").count(),
+            "total_candidates": Candidate.query.filter(
+                Candidate.status != "archived", Candidate.deleted_at.is_(None)
+            ).count(),
             "active_applications": active_apps,
             "successful_placements": len(placements),
             "active_guarantees": active_guarantees,

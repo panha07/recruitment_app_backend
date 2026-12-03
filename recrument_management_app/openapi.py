@@ -3,6 +3,8 @@
 from flask import Blueprint, jsonify
 from flask_swagger_ui import get_swaggerui_blueprint
 
+from recrument_management_app.services.soft_delete import SOFT_DELETE_SPECS
+
 SWAGGER_URL = "/api/docs"
 OPENAPI_SPEC_URL = "/api/openapi.json"
 
@@ -1859,8 +1861,67 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "KPIs and funnel"}, **_error_responses(401, 403)},
             }
         },
+        "/api/v1/trash": {
+            "get": {
+                "tags": ["Soft Delete & Restore"],
+                "summary": "View all soft-deleted records across resources (Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "entity_type", "in": "query", "schema": {"type": "string"}}
+                ],
+                "responses": {"200": {"description": "Trash items"}, **_error_responses(401, 403)},
+            }
+        },
     },
 }
+
+
+def _register_soft_delete_openapi_paths() -> None:
+    """Merge DELETE, /deleted, and /restore OpenAPI operations for all soft-deletable resources."""
+    paths = OPENAPI_SPEC["paths"]
+    for spec in SOFT_DELETE_SPECS.values():
+        label = spec.entity_type.replace("_", " ")
+        deleted_path = f"/api/v1/{spec.route_prefix}/deleted"
+        item_path = f"/api/v1/{spec.route_prefix}/{{{spec.id_param}}}"
+        restore_path = f"/api/v1/{spec.route_prefix}/{{{spec.id_param}}}/restore"
+
+        paths[deleted_path] = {
+            "get": {
+                "tags": [spec.swagger_tag],
+                "summary": f"View soft-deleted {label} records",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": {"description": f"Deleted {label} list"},
+                    **_error_responses(401, 403),
+                },
+            }
+        }
+        paths.setdefault(item_path, {})
+        paths[item_path]["delete"] = {
+            "tags": [spec.swagger_tag],
+            "summary": f"Soft-delete {label}",
+            "security": [{"bearerAuth": []}],
+            "parameters": [_id_param(spec.id_param)],
+            "responses": {
+                "200": {"description": f"{label.capitalize()} soft-deleted"},
+                **_error_responses(400, 401, 403, 404),
+            },
+        }
+        paths[restore_path] = {
+            "post": {
+                "tags": [spec.swagger_tag],
+                "summary": f"Restore soft-deleted {label}",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param(spec.id_param)],
+                "responses": {
+                    "200": {"description": f"{label.capitalize()} restored"},
+                    **_error_responses(400, 401, 403, 404),
+                },
+            }
+        }
+
+
+_register_soft_delete_openapi_paths()
 
 
 @docs_bp.get("/openapi.json")
