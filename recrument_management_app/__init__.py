@@ -21,6 +21,7 @@ from recrument_management_app.routes.portals import portals_bp
 from recrument_management_app.routes.recruitment import recruitment_bp
 from recrument_management_app.routes.selection import selection_bp
 from recrument_management_app.routes.soft_delete import soft_delete_bp
+from recrument_management_app.routes.telegram import telegram_bp
 from recrument_management_app.seed import seed_defaults
 from recrument_management_app.services.soft_delete import ensure_soft_delete_columns
 
@@ -99,6 +100,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(portals_bp, url_prefix="/api/v1")
     app.register_blueprint(operations_bp, url_prefix="/api/v1")
     app.register_blueprint(soft_delete_bp, url_prefix="/api/v1")
+    app.register_blueprint(telegram_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 

@@ -1,0 +1,279 @@
+"""Telegram endpoints: Telegram Register/Login/Link, Job-Category Channel Routing & CV Deliveries."""
+
+from datetime import datetime, timezone
+import secrets
+
+from flask import Blueprint, abort, g, jsonify, request
+from flask_jwt_extended import create_access_token, create_refresh_token
+from sqlalchemy import func
+
+from recrument_management_app.dtos.base import apply_dto_updates
+from recrument_management_app.dtos.telegram import (
+    TelegramChannelCreateDTO,
+    TelegramChannelUpdateDTO,
+    TelegramLoginDTO,
+    TelegramRegisterDTO,
+)
+from recrument_management_app.extensions import db
+from recrument_management_app.models.foundation import Organization, Role, User
+from recrument_management_app.models.recruitment import Candidate, CandidateDocument
+from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
+from recrument_management_app.routes.auth import _build_token_claims
+from recrument_management_app.security.rbac import require_auth, require_permission
+from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.crm_service import generate_code
+from recrument_management_app.services.recruitment_service import (
+    find_duplicate_candidates,
+    normalize_phone,
+)
+from recrument_management_app.services.soft_delete import apply_deleted_filter
+from recrument_management_app.services.telegram_service import (
+    retry_telegram_delivery,
+    verify_telegram_auth,
+)
+
+telegram_bp = Blueprint("telegram", __name__)
+
+
+# --- Register, Login & Link with Telegram ---
+
+
+@telegram_bp.post("/auth/telegram/register")
+def telegram_register():
+    """Verify Telegram Login Widget payload and register a Candidate + Portal User."""
+    dto = TelegramRegisterDTO.from_request()
+    tg_info = verify_telegram_auth(dto.provided_dict())
+    tg_id = tg_info["telegram_user_id"]
+
+    if User.query.filter_by(telegram_user_id=tg_id).first() is not None:
+        abort(409, description="This Telegram account is already registered.")
+    if Candidate.query.filter_by(telegram_user_id=tg_id).first() is not None:
+        abort(409, description="A candidate profile is already linked to this Telegram account.")
+
+    email = dto.email or f"tg_{tg_id}@telegram.local"
+    norm_phone = normalize_phone(dto.phone)
+    if User.query.filter_by(email=email).first():
+        abort(409, description="Email is already registered.")
+    if find_duplicate_candidates(email, norm_phone):
+        abort(409, description="A candidate profile with this email or phone already exists.")
+
+    org = Organization.query.first()
+    role = Role.query.filter_by(name="candidate_portal").first()
+    if org is None or role is None:
+        abort(500, description="System baseline roles/organization are not initialized.")
+
+    full_name = (
+        f"{tg_info['first_name']} {tg_info['last_name']}".strip()
+        or tg_info["telegram_username"]
+        or f"Telegram User {tg_id}"
+    )
+
+    candidate = Candidate(
+        code=generate_code(Candidate, "CAN"),
+        full_name=full_name,
+        email=email,
+        phone=norm_phone,
+        location=dto.location,
+        current_position=dto.current_position,
+        experience_years=dto.experience_years,
+        skills_json=dto.skills,
+        source="TELEGRAM",
+        consent_given=dto.consent_given,
+        consent_at=datetime.now(timezone.utc) if dto.consent_given else None,
+        telegram_user_id=tg_id,
+        telegram_username=tg_info["telegram_username"],
+        telegram_chat_id=tg_id,
+        status="active",
+    )
+    db.session.add(candidate)
+    db.session.flush()
+
+    if dto.cv_filename and dto.cv_storage_key:
+        db.session.add(
+            CandidateDocument(
+                candidate_id=candidate.id,
+                doc_type="cv",
+                filename=dto.cv_filename,
+                storage_key=dto.cv_storage_key,
+            )
+        )
+
+    user = User(
+        organization_id=org.id,
+        role_id=role.id,
+        email=email,
+        full_name=full_name,
+        portal_type="candidate",
+        candidate_id=candidate.id,
+        telegram_user_id=tg_id,
+        telegram_username=tg_info["telegram_username"],
+        is_active=True,
+    )
+    user.set_password(secrets.token_urlsafe(24))
+    db.session.add(user)
+    db.session.flush()
+
+    claims = _build_token_claims(user)
+    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
+    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    record_audit_log("user", "telegram_register", user.id, None, {"telegram_user_id": tg_id})
+    db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "user": user.to_dict(),
+                "candidate": candidate.to_dict(),
+            }
+        ),
+        201,
+    )
+
+
+@telegram_bp.post("/auth/telegram/login")
+def telegram_login():
+    """Authenticate an existing user via Telegram Login Widget HMAC verification."""
+    dto = TelegramLoginDTO.from_request()
+    tg_info = verify_telegram_auth(dto.provided_dict())
+    tg_id = tg_info["telegram_user_id"]
+
+    user = User.query.filter_by(telegram_user_id=tg_id).first()
+    if user is None or user.is_deleted:
+        abort(401, description="No account linked to this Telegram user. Please register first.")
+    if not user.is_active:
+        abort(403, description="User account is inactive.")
+
+    if tg_info["telegram_username"] and user.telegram_username != tg_info["telegram_username"]:
+        user.telegram_username = tg_info["telegram_username"]
+
+    claims = _build_token_claims(user)
+    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
+    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    record_audit_log("user", "telegram_login", user.id, actor_user_id=user.id)
+    db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "user": user.to_dict(),
+            }
+        ),
+        200,
+    )
+
+
+@telegram_bp.post("/auth/telegram/link")
+@require_auth
+def telegram_link():
+    """Link a verified Telegram account to the currently authenticated user."""
+    dto = TelegramLoginDTO.from_request()
+    tg_info = verify_telegram_auth(dto.provided_dict())
+    tg_id = tg_info["telegram_user_id"]
+
+    existing = User.query.filter_by(telegram_user_id=tg_id).first()
+    if existing is not None and existing.id != g.current_user.id:
+        abort(409, description="This Telegram account is already linked to another user.")
+
+    user: User = g.current_user
+    user.telegram_user_id = tg_id
+    user.telegram_username = tg_info["telegram_username"]
+
+    if user.candidate_id is not None:
+        cand = db.session.get(Candidate, user.candidate_id)
+        if cand is not None:
+            cand.telegram_user_id = tg_id
+            cand.telegram_username = tg_info["telegram_username"]
+            cand.telegram_chat_id = tg_id
+
+    record_audit_log("user", "telegram_link", user.id, None, {"telegram_user_id": tg_id})
+    db.session.commit()
+    return jsonify(user.to_dict()), 200
+
+
+# --- Telegram Job-Category Channel Routing ---
+
+
+@telegram_bp.get("/telegram/channels")
+@require_permission("settings", "view")
+def list_telegram_channels():
+    channels = apply_deleted_filter(TelegramChannel.query, TelegramChannel).order_by(
+        TelegramChannel.job_category.asc()
+    ).all()
+    return jsonify({"items": [c.to_dict() for c in channels]}), 200
+
+
+@telegram_bp.post("/telegram/channels")
+@require_permission("settings", "full")
+def create_telegram_channel():
+    dto = TelegramChannelCreateDTO.from_request()
+    existing = TelegramChannel.query.filter(
+        func.lower(TelegramChannel.job_category) == dto.job_category.lower()
+    ).first()
+    if existing is not None:
+        abort(409, description=f"Telegram channel for job_category '{dto.job_category}' already exists.")
+
+    channel = TelegramChannel(
+        job_category=dto.job_category,
+        chat_id=dto.chat_id,
+        topic_thread_id=dto.topic_thread_id,
+        description=dto.description,
+        is_active=dto.is_active,
+    )
+    db.session.add(channel)
+    db.session.flush()
+    record_audit_log("telegram_channel", "create", channel.id, None, channel.to_dict())
+    db.session.commit()
+    return jsonify(channel.to_dict()), 201
+
+
+@telegram_bp.patch("/telegram/channels/<int:channel_id>")
+@require_permission("settings", "full")
+def update_telegram_channel(channel_id: int):
+    channel = db.session.get(TelegramChannel, channel_id)
+    if channel is None or channel.is_deleted:
+        abort(404, description="Telegram channel not found.")
+
+    dto = TelegramChannelUpdateDTO.from_request()
+    diff = apply_dto_updates(
+        channel, dto, {"job_category", "chat_id", "topic_thread_id", "description", "is_active"}
+    )
+    if not diff["after"]:
+        abort(400, description="No valid fields provided for update.")
+
+    record_audit_log("telegram_channel", "update", channel.id, diff["before"], diff["after"])
+    db.session.commit()
+    return jsonify(channel.to_dict()), 200
+
+
+# --- Telegram CV Delivery Logs & Retry ---
+
+
+@telegram_bp.get("/telegram/deliveries")
+@require_permission("applications", "view")
+def list_telegram_deliveries():
+    query = TelegramDelivery.query
+    for arg, col in (
+        ("status", TelegramDelivery.status),
+        ("job_category", TelegramDelivery.job_category),
+        ("application_id", TelegramDelivery.application_id),
+    ):
+        val = request.args.get(arg)
+        if val:
+            query = query.filter(col == val)
+    items = query.order_by(TelegramDelivery.id.desc()).limit(100).all()
+    return jsonify({"items": [d.to_dict() for d in items]}), 200
+
+
+@telegram_bp.post("/telegram/deliveries/<int:delivery_id>/retry")
+@require_permission("applications", "manage")
+def retry_telegram_delivery_route(delivery_id: int):
+    delivery = db.session.get(TelegramDelivery, delivery_id)
+    if delivery is None:
+        abort(404, description="Telegram delivery log not found.")
+    updated = retry_telegram_delivery(delivery)
+    db.session.commit()
+    return jsonify(updated.to_dict()), 200

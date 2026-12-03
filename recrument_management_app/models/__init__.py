@@ -50,6 +50,10 @@ from recrument_management_app.models.selection import (
     Offer,
     Placement,
 )
+from recrument_management_app.models.telegram import (
+    TelegramChannel,
+    TelegramDelivery,
+)
 
 __all__ = [
     "Agreement",
@@ -89,5 +93,7 @@ __all__ = [
     "RolePermission",
     "Task",
     "Team",
+    "TelegramChannel",
+    "TelegramDelivery",
     "User",
 ]

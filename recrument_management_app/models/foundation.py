@@ -213,6 +213,10 @@ class User(TimestampMixin, SoftDeleteMixin, db.Model):
     portal_type: Mapped[str] = mapped_column(String(20), default="staff", nullable=False)
     client_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     candidate_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    telegram_user_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True, index=True
+    )
+    telegram_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     role: Mapped[Role] = relationship()
@@ -237,6 +241,8 @@ class User(TimestampMixin, SoftDeleteMixin, db.Model):
             "portal_type": self.portal_type,
             "client_id": self.client_id,
             "candidate_id": self.candidate_id,
+            "telegram_user_id": self.telegram_user_id,
+            "telegram_username": self.telegram_username,
             "is_active": self.is_active,
             "created_at": self.created_at.isoformat(),
         }

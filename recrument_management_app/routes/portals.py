@@ -38,6 +38,7 @@ from recrument_management_app.routes.auth import _build_token_claims
 from recrument_management_app.security.rbac import require_portal
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code
+from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import create_guarantee_claim
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
@@ -264,6 +265,14 @@ def apply_candidate_portal():
     )
     if job.status == "open":
         job.status = "in_progress"
+
+    emit_domain_event(
+        "ApplicationCreated",
+        "application",
+        app_record.id,
+        {"assigned_to_id": app_record.assigned_recruiter_id},
+        idempotency_key=f"app-created-{app_record.id}",
+    )
 
     db.session.commit()
     return jsonify(CandidateApplicationDTO.from_model(app_record)), 201

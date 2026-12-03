@@ -18,6 +18,7 @@ from recrument_management_app.models.foundation import (
 from recrument_management_app.models.operations import Task
 from recrument_management_app.models.recruitment import Application, Candidate, Job, JobAssignment
 from recrument_management_app.models.selection import Interview, Offer
+from recrument_management_app.models.telegram import TelegramChannel
 from recrument_management_app.services.audit import record_audit_log
 
 
@@ -384,6 +385,16 @@ SOFT_DELETE_SPECS: dict[str, SoftDeleteSpec] = {
         scope_query=_scope_tasks_q,
         scope_item=_scope_tasks_item,
     ),
+    "telegram-channels": SoftDeleteSpec(
+        "telegram-channels",
+        "channel_id",
+        TelegramChannel,
+        "telegram_channel",
+        "settings",
+        "view",
+        "full",
+        "Telegram Integration",
+    ),
 }
 
 
@@ -442,11 +453,25 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted_at DATETIME"))
         if "deleted_by_id" not in cols:
             db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted_by_id INTEGER"))
-    # Also ensure client_contacts has columns if already created
+    # Also ensure client_contacts and telegram columns exist on already created tables
     if "client_contacts" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("client_contacts")}
         if "deleted_at" not in cols:
             db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_at DATETIME"))
         if "deleted_by_id" not in cols:
             db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_by_id INTEGER"))
+    if "users" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("users")}
+        if "telegram_user_id" not in cols:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN telegram_user_id VARCHAR(64)"))
+        if "telegram_username" not in cols:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN telegram_username VARCHAR(120)"))
+    if "candidates" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("candidates")}
+        if "telegram_user_id" not in cols:
+            db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_user_id VARCHAR(64)"))
+        if "telegram_username" not in cols:
+            db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_username VARCHAR(120)"))
+        if "telegram_chat_id" not in cols:
+            db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_chat_id VARCHAR(64)"))
     db.session.commit()

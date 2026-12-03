@@ -153,6 +153,11 @@ class Candidate(TimestampMixin, SoftDeleteMixin, db.Model):
     consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     retention_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False, index=True)
+    telegram_user_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True, index=True
+    )
+    telegram_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     documents: Mapped[list["CandidateDocument"]] = relationship(
@@ -194,6 +199,8 @@ class Candidate(TimestampMixin, SoftDeleteMixin, db.Model):
                     "retention_until": self.retention_until.isoformat()
                     if self.retention_until
                     else None,
+                    "telegram_user_id": self.telegram_user_id,
+                    "telegram_username": self.telegram_username,
                     "documents": [d.to_dict() for d in self.documents],
                     "created_at": self.created_at.isoformat(),
                     "updated_at": self.updated_at.isoformat(),

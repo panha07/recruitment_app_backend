@@ -9,6 +9,7 @@ from recrument_management_app.models.finance import Invoice
 from recrument_management_app.models.foundation import Role, User
 from recrument_management_app.models.operations import DomainEvent, Notification, Task
 from recrument_management_app.models.recruitment import JobAssignment
+from recrument_management_app.services.telegram_service import dispatch_application_cv_to_telegram
 
 
 def _create_auto_task(
@@ -106,6 +107,8 @@ def emit_domain_event(
             _notify(uid, "Job Approved", "An approved job is ready for sourcing.", entity_type, entity_id)
     elif event_name == "ApplicationCreated":
         _create_auto_task("Screen candidate", entity_type, entity_id, assignee_id, "medium", 1)
+        if entity_id is not None:
+            dispatch_application_cv_to_telegram(entity_id)
     elif event_name == "CandidateShortlisted":
         _create_auto_task("Review shortlisted candidate", entity_type, entity_id, assignee_id, "medium", 1)
     elif event_name == "InterviewScheduled":

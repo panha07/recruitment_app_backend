@@ -486,6 +486,47 @@ OPENAPI_SPEC: dict = {
                     "due_at": {"type": "string"},
                 },
             },
+            "TelegramLoginInput": {
+                "type": "object",
+                "required": ["id", "auth_date", "hash"],
+                "properties": {
+                    "id": {"type": "integer", "example": 123456789},
+                    "auth_date": {"type": "integer", "example": 1764770000},
+                    "hash": {"type": "string"},
+                    "first_name": {"type": "string", "example": "Sokha"},
+                    "last_name": {"type": "string", "example": "Dev"},
+                    "username": {"type": "string", "example": "sokha_dev"},
+                    "photo_url": {"type": "string"},
+                },
+            },
+            "TelegramRegisterInput": {
+                "type": "object",
+                "required": ["id", "auth_date", "hash"],
+                "properties": {
+                    "id": {"type": "integer", "example": 123456789},
+                    "auth_date": {"type": "integer", "example": 1764770000},
+                    "hash": {"type": "string"},
+                    "first_name": {"type": "string", "example": "Sokha"},
+                    "last_name": {"type": "string", "example": "Dev"},
+                    "username": {"type": "string", "example": "sokha_dev"},
+                    "email": {"type": "string", "example": "sokha@example.com"},
+                    "phone": {"type": "string", "example": "+85512998877"},
+                    "skills": {"type": "array", "items": {"type": "string"}, "example": ["Python"]},
+                    "cv_filename": {"type": "string", "example": "sokha_cv.pdf"},
+                    "cv_storage_key": {"type": "string", "example": "cvs/sokha_cv.pdf"},
+                },
+            },
+            "TelegramChannelInput": {
+                "type": "object",
+                "required": ["job_category", "chat_id"],
+                "properties": {
+                    "job_category": {"type": "string", "example": "Information Technology"},
+                    "chat_id": {"type": "string", "example": "-1001234567890"},
+                    "topic_thread_id": {"type": "integer"},
+                    "description": {"type": "string", "example": "IT Recruiters Group"},
+                    "is_active": {"type": "boolean", "default": True},
+                },
+            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -1870,6 +1911,78 @@ OPENAPI_SPEC: dict = {
                     {"name": "entity_type", "in": "query", "schema": {"type": "string"}}
                 ],
                 "responses": {"200": {"description": "Trash items"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/auth/telegram/register": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Register Candidate + Portal User using Telegram Login Widget signature",
+                "requestBody": _json_body("TelegramRegisterInput"),
+                "responses": {"201": {"description": "Registered"}, **_error_responses(400, 401, 409)},
+            }
+        },
+        "/api/v1/auth/telegram/login": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Login with Telegram Login Widget signature",
+                "requestBody": _json_body("TelegramLoginInput"),
+                "responses": {"200": {"description": "JWT tokens issued"}, **_error_responses(400, 401, 403)},
+            }
+        },
+        "/api/v1/auth/telegram/link": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Link Telegram account to currently authenticated user",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("TelegramLoginInput"),
+                "responses": {"200": {"description": "Telegram linked"}, **_error_responses(400, 401, 409)},
+            }
+        },
+        "/api/v1/telegram/channels": {
+            "get": {
+                "tags": ["Telegram Integration"],
+                "summary": "List job-category to Telegram chat mappings",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Channel list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Create job-category Telegram channel routing",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("TelegramChannelInput"),
+                "responses": {"201": {"description": "Channel created"}, **_error_responses(400, 401, 403, 409)},
+            },
+        },
+        "/api/v1/telegram/channels/{channel_id}": {
+            "patch": {
+                "tags": ["Telegram Integration"],
+                "summary": "Update Telegram channel mapping",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("channel_id")],
+                "requestBody": _json_body("TelegramChannelInput", required=False),
+                "responses": {"200": {"description": "Channel updated"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/telegram/deliveries": {
+            "get": {
+                "tags": ["Telegram Integration"],
+                "summary": "List automated Telegram CV dispatch logs",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "job_category", "in": "query", "schema": {"type": "string"}},
+                    {"name": "application_id", "in": "query", "schema": {"type": "integer"}},
+                ],
+                "responses": {"200": {"description": "Deliveries"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/telegram/deliveries/{delivery_id}/retry": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Retry a failed or skipped Telegram CV delivery",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("delivery_id")],
+                "responses": {"200": {"description": "Retry result"}, **_error_responses(400, 401, 403, 404)},
             }
         },
     },
