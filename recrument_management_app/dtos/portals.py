@@ -55,6 +55,10 @@ class ClientPortalJobCreateDTO(RequestDTO):
     salary_min: float | None = dto_field(default=None, min_value=0.0)
     salary_max: float | None = dto_field(default=None, min_value=0.0)
     currency: str | None = dto_field(default=None)
+    location_id: int | None = dto_field(default=None)
+    province_city: str = dto_field(default="", strip=True)
+    district: str = dto_field(default="", strip=True)
+    address_detail: str = dto_field(default="", strip=True)
     location: str = dto_field(default="")
     experience_years: int = dto_field(default=0, min_value=0)
     required_skills: list[str] = dto_field(default_factory=list)
@@ -94,6 +98,10 @@ class PublicJobDTO:
             "title": job.title,
             "department": job.department,
             "employment_type": job.employment_type,
+            "location_id": job.location_id,
+            "province_city": job.province_city,
+            "district": job.district,
+            "address_detail": job.address_detail,
             "location": job.location,
             "experience_years": job.experience_years,
             "required_skills": job.required_skills_json,

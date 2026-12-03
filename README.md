@@ -69,7 +69,8 @@ python -m unittest discover -s tests -v
 
 ## Phase 3 Endpoints (`/api/v1` Core Recruitment & ATS)
 
-- `GET/POST/PATCH /api/v1/jobs`, `/submit`, `/approve`, `/request-changes` — Job requests & approval workflow
+- `GET/POST/PATCH /api/v1/locations` — Manage job locations (`province_city`, `district`, `address_detail`)
+- `GET/POST/PATCH /api/v1/jobs`, `/submit`, `/approve`, `/request-changes` — Job requests & approval workflow (with structured location support)
 - `POST/DELETE /api/v1/jobs/<id>/assignments` — Assign managers/recruiters to jobs
 - `GET /api/v1/jobs/<id>/matches` — Candidate matching against job requirements
 - `GET/POST/PATCH /api/v1/candidates`, `/merge`, `/<id>/documents` — Talent pool, duplicate detection, profile merge & CV metadata

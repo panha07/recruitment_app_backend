@@ -9,6 +9,22 @@ from recrument_management_app.services.state_machine import CANDIDATE_STATUSES, 
 
 
 @dataclass
+class LocationCreateDTO(RequestDTO):
+    province_city: str = dto_field(required=True, strip=True, non_empty=True)
+    district: str = dto_field(default="", strip=True)
+    address_detail: str = dto_field(default="", strip=True)
+    is_active: bool = dto_field(default=True)
+
+
+@dataclass
+class LocationUpdateDTO(RequestDTO):
+    province_city: str | None = dto_field(default=None, strip=True, non_empty=True)
+    district: str | None = dto_field(default=None, strip=True)
+    address_detail: str | None = dto_field(default=None, strip=True)
+    is_active: bool | None = dto_field(default=None)
+
+
+@dataclass
 class JobCreateDTO(RequestDTO):
     client_id: int = dto_field(required=True)
     agreement_id: int = dto_field(required=True)
@@ -20,6 +36,10 @@ class JobCreateDTO(RequestDTO):
     salary_min: float | None = dto_field(default=None, min_value=0.0)
     salary_max: float | None = dto_field(default=None, min_value=0.0)
     currency: str | None = dto_field(default=None)
+    location_id: int | None = dto_field(default=None)
+    province_city: str = dto_field(default="", strip=True)
+    district: str = dto_field(default="", strip=True)
+    address_detail: str = dto_field(default="", strip=True)
     location: str = dto_field(default="")
     experience_years: int = dto_field(default=0, min_value=0)
     required_skills: list[str] = dto_field(default_factory=list)
@@ -37,6 +57,10 @@ class JobUpdateDTO(RequestDTO):
     title: str | None = dto_field(default=None, strip=True, non_empty=True)
     department: str | None = dto_field(default=None)
     employment_type: str | None = dto_field(default=None)
+    location_id: int | None = dto_field(default=None)
+    province_city: str | None = dto_field(default=None, strip=True)
+    district: str | None = dto_field(default=None, strip=True)
+    address_detail: str | None = dto_field(default=None, strip=True)
     location: str | None = dto_field(default=None)
     priority: str | None = dto_field(default=None)
     description: str | None = dto_field(default=None)

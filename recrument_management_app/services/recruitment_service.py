@@ -14,6 +14,7 @@ from recrument_management_app.models.recruitment import (
     Candidate,
     CandidateDocument,
     Job,
+    Location,
 )
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.events import emit_domain_event
@@ -121,7 +122,10 @@ def match_candidates_for_job(job: Job) -> list[dict[str, Any]]:
         elif job.experience_years > 0:
             score += int((cand.experience_years / job.experience_years) * 20)
 
-        if job.location and cand.location and job.location.lower() in cand.location.lower():
+        loc_target = (job.province_city or job.location or "").lower()
+        if loc_target and cand.location and (
+            loc_target in cand.location.lower() or cand.location.lower() in loc_target
+        ):
             score += 10
         if (
             job.salary_max is not None
@@ -209,3 +213,49 @@ def transition_job_status(job: Job, target_status: str, actor: User) -> Job:
         actor_user_id=actor.id,
     )
     return job
+
+
+def resolve_job_location(dto: Any, existing_job: Job | None = None) -> dict[str, Any]:
+    """Resolve location_id, province_city, district, address_detail, and formatted location."""
+    loc_id = dto.location_id if dto.has_field("location_id") else (
+        existing_job.location_id if existing_job else None
+    )
+    province_city = existing_job.province_city if existing_job else ""
+    district = existing_job.district if existing_job else ""
+    address_detail = existing_job.address_detail if existing_job else ""
+
+    if dto.has_field("location_id"):
+        if loc_id is not None:
+            loc = db.session.get(Location, loc_id)
+            if loc is None or loc.is_deleted:
+                abort(404, description="Location not found.")
+            if not loc.is_active:
+                abort(400, description="Selected location is inactive.")
+            province_city = loc.province_city
+            district = loc.district
+            address_detail = loc.address_detail
+        else:
+            province_city = ""
+            district = ""
+            address_detail = ""
+
+    if dto.has_field("province_city"):
+        province_city = dto.province_city or ""
+    if dto.has_field("district"):
+        district = dto.district or ""
+    if dto.has_field("address_detail"):
+        address_detail = dto.address_detail or ""
+
+    if dto.has_field("location") and dto.location:
+        formatted = dto.location
+    else:
+        parts = [p for p in (address_detail, district, province_city) if p]
+        formatted = ", ".join(parts) if parts else (existing_job.location if existing_job else "")
+
+    return {
+        "location_id": loc_id,
+        "province_city": province_city,
+        "district": district,
+        "address_detail": address_detail,
+        "location": formatted,
+    }

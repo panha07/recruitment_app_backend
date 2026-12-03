@@ -189,6 +189,16 @@ OPENAPI_SPEC: dict = {
                     "is_active": {"type": "boolean"},
                 },
             },
+            "LocationInput": {
+                "type": "object",
+                "required": ["province_city"],
+                "properties": {
+                    "province_city": {"type": "string", "example": "Phnom Penh"},
+                    "district": {"type": "string", "example": "Chamkar Mon"},
+                    "address_detail": {"type": "string", "example": "#12, Street 310, BKK 1"},
+                    "is_active": {"type": "boolean", "default": True},
+                },
+            },
             "JobInput": {
                 "type": "object",
                 "required": ["client_id", "agreement_id", "title"],
@@ -201,6 +211,10 @@ OPENAPI_SPEC: dict = {
                     "headcount": {"type": "integer", "example": 2},
                     "salary_min": {"type": "number", "example": 1000},
                     "salary_max": {"type": "number", "example": 1500},
+                    "location_id": {"type": "integer", "example": 1},
+                    "province_city": {"type": "string", "example": "Phnom Penh"},
+                    "district": {"type": "string", "example": "Chamkar Mon"},
+                    "address_detail": {"type": "string", "example": "#12, Street 310, BKK 1"},
                     "location": {"type": "string", "example": "Phnom Penh"},
                     "experience_years": {"type": "integer", "example": 3},
                     "required_skills": {"type": "array", "items": {"type": "string"}, "example": ["Python", "Flask"]},
@@ -440,6 +454,10 @@ OPENAPI_SPEC: dict = {
                     "title": {"type": "string", "example": "QA Engineer"},
                     "department": {"type": "string", "example": "QA"},
                     "headcount": {"type": "integer", "example": 1},
+                    "location_id": {"type": "integer", "example": 1},
+                    "province_city": {"type": "string", "example": "Phnom Penh"},
+                    "district": {"type": "string", "example": "Daun Penh"},
+                    "address_detail": {"type": "string", "example": "Street 19"},
                     "location": {"type": "string", "example": "Phnom Penh"},
                     "description": {"type": "string"},
                 },
@@ -1082,6 +1100,37 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "Agreement rejected to draft"}, **_error_responses(400, 401, 403, 404)},
             }
         },
+        "/api/v1/locations": {
+            "get": {
+                "tags": ["Recruitment - Locations"],
+                "summary": "List managed job locations (province/city, district, address detail)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "province_city", "in": "query", "schema": {"type": "string"}},
+                    {"name": "district", "in": "query", "schema": {"type": "string"}},
+                    {"name": "q", "in": "query", "schema": {"type": "string"}},
+                    {"name": "active_only", "in": "query", "schema": {"type": "boolean"}},
+                ],
+                "responses": {"200": {"description": "Location list"}, **_error_responses(401)},
+            },
+            "post": {
+                "tags": ["Recruitment - Locations"],
+                "summary": "Create job location entry",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("LocationInput"),
+                "responses": {"201": {"description": "Location created"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/locations/{location_id}": {
+            "patch": {
+                "tags": ["Recruitment - Locations"],
+                "summary": "Update job location entry",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("location_id")],
+                "requestBody": _json_body("LocationInput", required=False),
+                "responses": {"200": {"description": "Location updated"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
         "/api/v1/jobs": {
             "get": {
                 "tags": ["Recruitment - Jobs"],
@@ -1091,6 +1140,8 @@ OPENAPI_SPEC: dict = {
                     {"name": "status", "in": "query", "schema": {"type": "string"}},
                     {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
                     {"name": "priority", "in": "query", "schema": {"type": "string"}},
+                    {"name": "province_city", "in": "query", "schema": {"type": "string"}},
+                    {"name": "district", "in": "query", "schema": {"type": "string"}},
                 ],
                 "responses": {"200": {"description": "Jobs list"}, **_error_responses(401, 403)},
             },
@@ -1639,7 +1690,11 @@ OPENAPI_SPEC: dict = {
             "get": {
                 "tags": ["Public Jobs"],
                 "summary": "Browse public open job listings",
-                "parameters": [{"name": "location", "in": "query", "schema": {"type": "string"}}],
+                "parameters": [
+                    {"name": "location", "in": "query", "schema": {"type": "string"}},
+                    {"name": "province_city", "in": "query", "schema": {"type": "string"}},
+                    {"name": "district", "in": "query", "schema": {"type": "string"}},
+                ],
                 "responses": {"200": {"description": "Public jobs"}},
             }
         },

@@ -21,6 +21,35 @@ from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import SoftDeleteMixin, TimestampMixin, utcnow
 
 
+class Location(TimestampMixin, SoftDeleteMixin, db.Model):
+    """Reusable job location master record (province/city, district, address detail)."""
+
+    __tablename__ = "locations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    province_city: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    district: Mapped[str] = mapped_column(String(120), default="", nullable=False, index=True)
+    address_detail: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    @property
+    def full_address(self) -> str:
+        parts = [p for p in (self.address_detail, self.district, self.province_city) if p]
+        return ", ".join(parts)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "province_city": self.province_city,
+            "district": self.district,
+            "address_detail": self.address_detail,
+            "full_address": self.full_address,
+            "is_active": self.is_active,
+            "created_at": self.created_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
+        }
+
+
 class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     """Client job request / vacancy."""
 
@@ -39,7 +68,11 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     salary_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     salary_max: Mapped[float | None] = mapped_column(Float, nullable=True)
     currency: Mapped[str] = mapped_column(String(10), default="USD", nullable=False)
-    location: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
+    province_city: Mapped[str] = mapped_column(String(120), default="", nullable=False, index=True)
+    district: Mapped[str] = mapped_column(String(120), default="", nullable=False, index=True)
+    address_detail: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    location: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     experience_years: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     required_skills_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="medium", nullable=False)
@@ -76,6 +109,10 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
             "salary_min": self.salary_min,
             "salary_max": self.salary_max,
             "currency": self.currency,
+            "location_id": self.location_id,
+            "province_city": self.province_city,
+            "district": self.district,
+            "address_detail": self.address_detail,
             "location": self.location,
             "experience_years": self.experience_years,
             "required_skills": self.required_skills_json,

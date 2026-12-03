@@ -16,6 +16,8 @@ from recrument_management_app.dtos.recruitment import (
     JobAssignmentCreateDTO,
     JobCreateDTO,
     JobUpdateDTO,
+    LocationCreateDTO,
+    LocationUpdateDTO,
 )
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement, Client
@@ -27,10 +29,12 @@ from recrument_management_app.models.recruitment import (
     CandidateDocument,
     Job,
     JobAssignment,
+    Location,
 )
 from recrument_management_app.routes.helpers import get_json_object
 from recrument_management_app.security.rbac import (
     is_limited_only,
+    require_auth,
     require_permission,
     resolve_user_scope,
 )
@@ -48,6 +52,7 @@ from recrument_management_app.services.recruitment_service import (
     merge_candidates,
     normalize_email,
     normalize_phone,
+    resolve_job_location,
     transition_application_stage,
     transition_job_status,
 )
@@ -63,6 +68,71 @@ def _get_job_or_404(job_id: int) -> Job:
         abort(404, description="Job not found.")
     check_job_access(job)
     return job
+
+
+# --- Locations (Province/City, District, Address Detail) ---
+
+
+@recruitment_bp.get("/locations")
+@require_auth
+def list_locations():
+    query = apply_deleted_filter(Location.query, Location)
+    for arg, col in (
+        ("province_city", Location.province_city),
+        ("district", Location.district),
+    ):
+        val = request.args.get(arg)
+        if val:
+            query = query.filter(col.ilike(f"%{val.strip()}%"))
+    q = request.args.get("q")
+    if q:
+        pat = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                Location.province_city.ilike(pat),
+                Location.district.ilike(pat),
+                Location.address_detail.ilike(pat),
+            )
+        )
+    if request.args.get("active_only") in ("true", "1"):
+        query = query.filter(Location.is_active.is_(True))
+
+    items = query.order_by(Location.province_city.asc(), Location.district.asc(), Location.id.asc()).all()
+    return jsonify({"items": [loc.to_dict() for loc in items]}), 200
+
+
+@recruitment_bp.post("/locations")
+@require_permission("settings", "full")
+def create_location():
+    dto = LocationCreateDTO.from_request()
+    loc = Location(
+        province_city=dto.province_city,
+        district=dto.district,
+        address_detail=dto.address_detail,
+        is_active=dto.is_active,
+    )
+    db.session.add(loc)
+    db.session.flush()
+    record_audit_log("location", "create", loc.id, None, loc.to_dict())
+    db.session.commit()
+    return jsonify(loc.to_dict()), 201
+
+
+@recruitment_bp.patch("/locations/<int:location_id>")
+@require_permission("settings", "full")
+def update_location(location_id: int):
+    loc = db.session.get(Location, location_id)
+    if loc is None or loc.is_deleted:
+        abort(404, description="Location not found.")
+
+    dto = LocationUpdateDTO.from_request()
+    diff = apply_dto_updates(loc, dto, {"province_city", "district", "address_detail", "is_active"})
+    if not diff["after"]:
+        abort(400, description="No valid fields provided for update.")
+
+    record_audit_log("location", "update", loc.id, diff["before"], diff["after"])
+    db.session.commit()
+    return jsonify(loc.to_dict()), 200
 
 
 # --- Jobs & Assignments ---
@@ -83,6 +153,10 @@ def list_jobs():
         val = request.args.get(arg)
         if val:
             query = query.filter(col == val)
+    for arg, col in (("province_city", Job.province_city), ("district", Job.district)):
+        val = request.args.get(arg)
+        if val:
+            query = query.filter(col.ilike(f"%{val.strip()}%"))
 
     jobs = query.order_by(Job.id.desc()).all()
     return jsonify({"items": [j.to_dict(include_assignments=True) for j in jobs]}), 200
@@ -112,6 +186,8 @@ def create_job():
     if dto.fee_override_type is not None and fee_override_value is None:
         fee_override_value = 0.0
 
+    loc_fields = resolve_job_location(dto)
+
     job = Job(
         job_code=generate_code(Job, "JOB"),
         client_id=client.id,
@@ -124,7 +200,11 @@ def create_job():
         salary_min=dto.salary_min,
         salary_max=dto.salary_max,
         currency=dto.currency or agreement.currency,
-        location=dto.location,
+        location_id=loc_fields["location_id"],
+        province_city=loc_fields["province_city"],
+        district=loc_fields["district"],
+        address_detail=loc_fields["address_detail"],
+        location=loc_fields["location"],
         experience_years=dto.experience_years,
         required_skills_json=dto.required_skills,
         priority=dto.priority,
@@ -183,7 +263,6 @@ def update_job(job_id: int):
             "title": "title",
             "department": "department",
             "employment_type": "employment_type",
-            "location": "location",
             "priority": "priority",
             "description": "description",
             "is_public": "is_public",
@@ -192,6 +271,13 @@ def update_job(job_id: int):
             "experience_years": "experience_years",
         },
     )
+    if any(
+        dto.has_field(k)
+        for k in ("location_id", "province_city", "district", "address_detail", "location")
+    ):
+        loc_fields = resolve_job_location(dto, existing_job=job)
+        for k, v in loc_fields.items():
+            setattr(job, k, v)
 
     after = job.to_dict()
     record_audit_log("job", "update", job.id, before, after)

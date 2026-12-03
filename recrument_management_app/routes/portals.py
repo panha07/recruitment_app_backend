@@ -43,6 +43,7 @@ from recrument_management_app.services.finance_service import create_guarantee_c
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
     normalize_phone,
+    resolve_job_location,
     transition_application_stage,
 )
 from recrument_management_app.services.selection_service import respond_to_offer
@@ -63,6 +64,10 @@ def list_public_jobs():
     location = request.args.get("location")
     if location:
         query = query.filter(Job.location.ilike(f"%{location.strip()}%"))
+    for arg, col in (("province_city", Job.province_city), ("district", Job.district)):
+        val = request.args.get(arg)
+        if val:
+            query = query.filter(col.ilike(f"%{val.strip()}%"))
     jobs = query.order_by(Job.id.desc()).all()
     return jsonify({"items": [PublicJobDTO.from_model(j) for j in jobs]}), 200
 
@@ -422,6 +427,7 @@ def create_client_portal_job():
     if agreement is None:
         abort(400, description="No active current agreement found for this client.")
 
+    loc_fields = resolve_job_location(dto)
     job = Job(
         job_code=generate_code(Job, "JOB"),
         client_id=client.id,
@@ -433,7 +439,11 @@ def create_client_portal_job():
         salary_min=dto.salary_min,
         salary_max=dto.salary_max,
         currency=dto.currency or agreement.currency,
-        location=dto.location,
+        location_id=loc_fields["location_id"],
+        province_city=loc_fields["province_city"],
+        district=loc_fields["district"],
+        address_detail=loc_fields["address_detail"],
+        location=loc_fields["location"],
         experience_years=dto.experience_years,
         required_skills_json=dto.required_skills,
         priority=dto.priority,

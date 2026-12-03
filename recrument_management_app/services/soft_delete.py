@@ -16,7 +16,13 @@ from recrument_management_app.models.foundation import (
     User,
 )
 from recrument_management_app.models.operations import Task
-from recrument_management_app.models.recruitment import Application, Candidate, Job, JobAssignment
+from recrument_management_app.models.recruitment import (
+    Application,
+    Candidate,
+    Job,
+    JobAssignment,
+    Location,
+)
 from recrument_management_app.models.selection import Interview, Offer
 from recrument_management_app.models.telegram import TelegramChannel
 from recrument_management_app.services.audit import record_audit_log
@@ -395,6 +401,16 @@ SOFT_DELETE_SPECS: dict[str, SoftDeleteSpec] = {
         "full",
         "Telegram Integration",
     ),
+    "locations": SoftDeleteSpec(
+        "locations",
+        "location_id",
+        Location,
+        "location",
+        "settings",
+        "view",
+        "full",
+        "Recruitment - Locations",
+    ),
 }
 
 
@@ -474,4 +490,14 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_username VARCHAR(120)"))
         if "telegram_chat_id" not in cols:
             db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_chat_id VARCHAR(64)"))
+    if "jobs" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("jobs")}
+        if "location_id" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN location_id INTEGER"))
+        if "province_city" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN province_city VARCHAR(120) DEFAULT '' NOT NULL"))
+        if "district" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN district VARCHAR(120) DEFAULT '' NOT NULL"))
+        if "address_detail" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN address_detail VARCHAR(255) DEFAULT '' NOT NULL"))
     db.session.commit()

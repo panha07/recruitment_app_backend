@@ -431,6 +431,147 @@ class Phase3RecruitmentTestCase(unittest.TestCase):
         self.assertNotIn("email", sales_cand)
         self.assertIn("full_name", sales_cand)
 
+    def test_locations_management_and_structured_job_locations(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        sales_a = self._headers("sales.a@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        rec_a = self._headers("recruiter.a@agency.local", "Recruiter123!")
+
+        cli_id, agr_id = self._create_client_and_active_agreement(sales_a, manager)
+
+        # Admin creates managed locations; recruiter can read (200) but cannot mutate (403)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/locations",
+                json={"province_city": "Phnom Penh"},
+                headers=rec_a,
+            ).status_code,
+            403,
+        )
+        loc1_res = self.client.post(
+            "/api/v1/locations",
+            json={
+                "province_city": "Phnom Penh",
+                "district": "Chamkar Mon",
+                "address_detail": "#12, Street 310, BKK 1",
+            },
+            headers=admin,
+        )
+        self.assertEqual(loc1_res.status_code, 201)
+        loc1 = loc1_res.get_json()
+        self.assertEqual(loc1["full_address"], "#12, Street 310, BKK 1, Chamkar Mon, Phnom Penh")
+
+        loc2 = self.client.post(
+            "/api/v1/locations",
+            json={
+                "province_city": "Siem Reap",
+                "district": "Svay Dangkum",
+                "address_detail": "Pub Street Area",
+                "is_active": False,
+            },
+            headers=admin,
+        ).get_json()
+
+        # Filtering locations
+        self.assertEqual(
+            len(
+                self.client.get(
+                    "/api/v1/locations?province_city=Phnom&district=Chamkar", headers=rec_a
+                ).get_json()["items"]
+            ),
+            1,
+        )
+
+        # Inactive location_id rejected on job creation
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/jobs",
+                json={
+                    "client_id": cli_id,
+                    "agreement_id": agr_id,
+                    "title": "Blocked Loc Job",
+                    "location_id": loc2["id"],
+                },
+                headers=sales_a,
+            ).status_code,
+            400,
+        )
+
+        # Job created via location_id + custom address_detail override
+        job1_res = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli_id,
+                "agreement_id": agr_id,
+                "title": "Backend Engineer",
+                "location_id": loc1["id"],
+                "address_detail": "#99, Street 310, BKK 1",
+                "is_public": True,
+            },
+            headers=sales_a,
+        )
+        self.assertEqual(job1_res.status_code, 201)
+        job1 = job1_res.get_json()
+        self.assertEqual(job1["province_city"], "Phnom Penh")
+        self.assertEqual(job1["district"], "Chamkar Mon")
+        self.assertEqual(job1["address_detail"], "#99, Street 310, BKK 1")
+        self.assertIn("Chamkar Mon", job1["location"])
+
+        # Job created directly with province_city, district, address_detail
+        job2 = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli_id,
+                "agreement_id": agr_id,
+                "title": "Sales Executive",
+                "province_city": "Phnom Penh",
+                "district": "Daun Penh",
+                "address_detail": "Riverside Tower",
+                "is_public": True,
+            },
+            headers=sales_a,
+        ).get_json()
+        self.assertEqual(job2["location"], "Riverside Tower, Daun Penh, Phnom Penh")
+
+        # Approve both jobs -> filter internal & public jobs by province_city and district
+        for j in (job1, job2):
+            self.client.post(f"/api/v1/jobs/{j['id']}/submit", headers=sales_a)
+            self.client.post(f"/api/v1/jobs/{j['id']}/approve", headers=manager)
+
+        self.assertEqual(
+            len(self.client.get("/api/v1/jobs?province_city=Phnom Penh", headers=sales_a).get_json()["items"]),
+            2,
+        )
+        self.assertEqual(
+            len(self.client.get("/api/v1/jobs?district=Daun Penh", headers=sales_a).get_json()["items"]),
+            1,
+        )
+        pub_filtered = self.client.get(
+            "/api/v1/public/jobs?province_city=Phnom Penh&district=Chamkar Mon"
+        ).get_json()["items"]
+        self.assertEqual(len(pub_filtered), 1)
+        self.assertEqual(pub_filtered[0]["id"], job1["id"])
+        self.assertEqual(pub_filtered[0]["district"], "Chamkar Mon")
+
+        # Update job structured location and soft-delete/restore Location
+        patched = self.client.patch(
+            f"/api/v1/jobs/{job2['id']}",
+            json={"district": "Toul Kork", "address_detail": "TK Avenue"},
+            headers=manager,
+        ).get_json()
+        self.assertEqual(patched["district"], "Toul Kork")
+        self.assertEqual(patched["location"], "TK Avenue, Toul Kork, Phnom Penh")
+
+        self.assertEqual(
+            self.client.delete(f"/api/v1/locations/{loc1['id']}", headers=admin).status_code, 200
+        )
+        self.assertEqual(
+            len(self.client.get("/api/v1/locations/deleted", headers=admin).get_json()["items"]), 1
+        )
+        self.assertEqual(
+            self.client.post(f"/api/v1/locations/{loc1['id']}/restore", headers=admin).status_code, 200
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

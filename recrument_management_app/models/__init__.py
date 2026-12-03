@@ -43,6 +43,7 @@ from recrument_management_app.models.recruitment import (
     CandidateDocument,
     Job,
     JobAssignment,
+    Location,
 )
 from recrument_management_app.models.selection import (
     Interview,
@@ -81,6 +82,7 @@ __all__ = [
     "JobAssignment",
     "Lead",
     "LeadActivity",
+    "Location",
     "MasterData",
     "Notification",
     "Offer",
