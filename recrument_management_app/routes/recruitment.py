@@ -62,6 +62,21 @@ from recrument_management_app.services.state_machine import KANBAN_STAGES
 recruitment_bp = Blueprint("recruitment", __name__)
 
 
+def _normalize_language_skills(items: list[dict] | None) -> list[dict[str, str]]:
+    """Normalize language skill entries into [{language, level}] pairs."""
+    if not items:
+        return []
+    cleaned: list[dict[str, str]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        lang = str(entry.get("language") or "").strip()
+        level = str(entry.get("level") or "").strip()
+        if lang:
+            cleaned.append({"language": lang, "level": level or "Conversational"})
+    return cleaned
+
+
 def _get_job_or_404(job_id: int) -> Job:
     job = db.session.get(Job, job_id)
     if job is None or job.is_deleted:
@@ -206,6 +221,8 @@ def create_job():
         address_detail=loc_fields["address_detail"],
         location=loc_fields["location"],
         experience_years=dto.experience_years,
+        education_level=dto.education_level,
+        language_skills_json=_normalize_language_skills(dto.language_skills),
         required_skills_json=dto.required_skills,
         priority=dto.priority,
         expected_joining_date=dto.expected_joining_date,
@@ -267,10 +284,13 @@ def update_job(job_id: int):
             "description": "description",
             "is_public": "is_public",
             "required_skills": "required_skills_json",
+            "education_level": "education_level",
             "headcount": "headcount",
             "experience_years": "experience_years",
         },
     )
+    if dto.has_field("language_skills"):
+        job.language_skills_json = _normalize_language_skills(dto.language_skills)
     if any(
         dto.has_field(k)
         for k in ("location_id", "province_city", "district", "address_detail", "location")
