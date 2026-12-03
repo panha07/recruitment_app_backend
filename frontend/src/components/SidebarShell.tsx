@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Bell,
   Briefcase,
+  Building2,
   Kanban,
   LayoutDashboard,
   LogOut,
@@ -26,8 +27,9 @@ export interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "clients", label: "Clients" },
   { id: "candidates", label: "Candidates" },
-  { id: "jobs", label: "Clients & Jobs" },
+  { id: "jobs", label: "Jobs" },
   { id: "pipeline", label: "Pipeline", count: 8 },
   { id: "finance", label: "Finance" },
   { id: "settings", label: "Settings" },
@@ -118,6 +120,8 @@ export function SidebarShell({
         return <LayoutDashboard size={size} strokeWidth={1.7} />;
       case "candidates":
         return <Users size={size} strokeWidth={1.7} />;
+      case "clients":
+        return <Building2 size={size} strokeWidth={1.7} />;
       case "jobs":
         return <Briefcase size={size} strokeWidth={1.7} />;
       case "pipeline":

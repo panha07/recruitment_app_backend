@@ -19,8 +19,6 @@ import {
   Send,
   Sparkles,
   Trash2,
-  UserCheck,
-  Users,
   Wifi,
   WifiOff,
   X,

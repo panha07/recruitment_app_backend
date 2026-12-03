@@ -68,7 +68,45 @@ export interface AuthUser {
   id: number;
   email: string;
   full_name: string;
+  portal_type?: "staff" | "client" | "candidate";
+  role?: string | null;
   role_name?: string;
+}
+
+export interface TelegramAuthPayload {
+  id: number;
+  auth_date: number;
+  hash: string;
+  first_name?: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+}
+
+export interface CandidatePortalJob {
+  id: number;
+  job_code: string;
+  title: string;
+  department: string;
+  employment_type: string;
+  province_city: string;
+  district: string;
+  location: string;
+  experience_years: number;
+  required_skills: string[];
+  salary_min: number | null;
+  salary_max: number | null;
+  currency: string;
+  description: string;
+  deadline: string | null;
+}
+
+export interface CandidatePortalApplication {
+  id: number;
+  job_id: number;
+  job_title: string | null;
+  stage: string;
+  created_at: string;
 }
 
 const TOKEN_KEY = "kindro:token";
@@ -167,6 +205,17 @@ export interface ClientItem {
   name: string;
   industry: string;
   status: string;
+  company_reg?: string;
+  address?: string;
+  account_manager_id?: number | null;
+}
+
+export interface ClientCreatePayload {
+  name: string;
+  industry?: string;
+  company_reg?: string;
+  address?: string;
+  status?: string;
 }
 
 export interface AgreementItem {
@@ -248,12 +297,14 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    let message = text;
     try {
       const parsed = JSON.parse(text) as { message?: string; description?: string; error?: string };
-      throw new Error(parsed.description || parsed.message || parsed.error || `HTTP ${res.status}`);
+      message = parsed.description || parsed.message || parsed.error || message;
     } catch {
-      throw new Error(text || `HTTP ${res.status}`);
+      // Keep the response body when the API doesn't return JSON.
     }
+    throw new Error(message || `HTTP ${res.status}`);
   }
   if (res.status === 204) return {} as T;
   return (await res.json()) as T;
@@ -273,6 +324,65 @@ export async function loginAccount(
   });
   setAuthSession(data.access_token, data.user);
   return { access_token: data.access_token, user: data.user };
+}
+
+export async function registerCandidate(payload: {
+  full_name: string;
+  email: string;
+  password: string;
+  phone?: string;
+}): Promise<{ user: AuthUser }> {
+  const data = await apiFetch<{
+    access_token: string;
+    refresh_token: string;
+    user: AuthUser;
+  }>("/api/v1/portal/candidate/register", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, consent_given: true }),
+  });
+  setAuthSession(data.access_token, data.user);
+  return { user: data.user };
+}
+
+async function storeTelegramAuthResponse(path: string, payload: object): Promise<{ user: AuthUser }> {
+  const data = await apiFetch<{
+    access_token: string;
+    refresh_token: string;
+    user: AuthUser;
+  }>(path, { method: "POST", body: JSON.stringify(payload) });
+  setAuthSession(data.access_token, data.user);
+  return { user: data.user };
+}
+
+export function loginWithTelegram(payload: TelegramAuthPayload): Promise<{ user: AuthUser }> {
+  return storeTelegramAuthResponse("/api/v1/auth/telegram/login", payload);
+}
+
+export function registerWithTelegram(
+  payload: TelegramAuthPayload & {
+    email?: string;
+    phone?: string;
+    consent_given: boolean;
+  }
+): Promise<{ user: AuthUser }> {
+  return storeTelegramAuthResponse("/api/v1/auth/telegram/register", payload);
+}
+
+export async function fetchCandidateJobs(): Promise<{ items: CandidatePortalJob[] }> {
+  return apiFetch<{ items: CandidatePortalJob[] }>("/api/v1/portal/candidate/jobs");
+}
+
+export async function fetchCandidateApplications(): Promise<{
+  items: CandidatePortalApplication[];
+}> {
+  return apiFetch<{ items: CandidatePortalApplication[] }>("/api/v1/portal/candidate/applications");
+}
+
+export async function applyToCandidateJob(jobId: number): Promise<CandidatePortalApplication> {
+  return apiFetch<CandidatePortalApplication>("/api/v1/portal/candidate/applications", {
+    method: "POST",
+    body: JSON.stringify({ job_id: jobId }),
+  });
 }
 
 export async function fetchDashboardKpis(params?: {
@@ -393,6 +503,23 @@ export async function restoreJob(jobId: number) {
 
 export async function fetchClients(): Promise<{ items: ClientItem[] }> {
   return apiFetch<{ items: ClientItem[] }>("/api/v1/clients");
+}
+
+export async function createClient(payload: ClientCreatePayload): Promise<ClientItem> {
+  return apiFetch<ClientItem>("/api/v1/clients", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateClient(
+  clientId: number,
+  payload: Partial<ClientCreatePayload>
+): Promise<ClientItem> {
+  return apiFetch<ClientItem>(`/api/v1/clients/${clientId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchAgreements(): Promise<{ items: AgreementItem[] }> {

@@ -96,25 +96,34 @@ function syncDocumentAppearance(a: AppearanceState) {
 }
 
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
-  const [appearance, setAppearance] = useState<AppearanceState>(() => {
-    if (typeof window === "undefined") return DEFAULT_APPEARANCE;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return DEFAULT_APPEARANCE;
-      return { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) };
-    } catch {
-      return DEFAULT_APPEARANCE;
-    }
-  });
+  const [appearance, setAppearance] = useState<AppearanceState>(DEFAULT_APPEARANCE);
+  const [appearanceLoaded, setAppearanceLoaded] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw && active) {
+          setAppearance({ ...DEFAULT_APPEARANCE, ...JSON.parse(raw) });
+        }
+      } catch {
+        // Ignore unavailable or invalid saved appearance data.
+      }
+      if (active) setAppearanceLoaded(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!appearanceLoaded) return;
     syncDocumentAppearance(appearance);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
     } catch {
       // ignore storage errors
     }
-  }, [appearance]);
+  }, [appearance, appearanceLoaded]);
 
   const applyPreset = (presetId: string) => {
     const found = APPEARANCE_PRESETS.find((p) => p.id === presetId);

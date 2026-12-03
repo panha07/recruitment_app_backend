@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Briefcase, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
+import { ClientsView } from "@/components/ClientsView";
+import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { AppearanceProvider } from "@/components/AppearanceContext";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
@@ -265,7 +267,9 @@ function WorkspaceApp() {
 
   return (
     <>
-      <SidebarShell
+      {user?.portal_type === "candidate" ? (
+        <CandidatePortalView user={user} onSignOut={handleSignOut} />
+      ) : <SidebarShell
         activeSection={activeSection}
         onNavigate={setActiveSection}
         onOpenFinder={() => setFinderOpen(true)}
@@ -277,7 +281,13 @@ function WorkspaceApp() {
         isLiveConnected={isLiveConnected}
         notifications={notifications}
       >
-        {activeSection === "dashboard" ? (
+        {activeSection === "clients" ? (
+          <ClientsView
+            isLiveConnected={isLiveConnected}
+            onOpenAuth={() => setAuthOpen(true)}
+            onShowToast={showToast}
+          />
+        ) : activeSection === "dashboard" ? (
           <DashboardView
             data={dashboardData}
             tasks={tasks}
@@ -312,7 +322,7 @@ function WorkspaceApp() {
             onBack={() => setActiveSection("dashboard")}
           />
         )}
-      </SidebarShell>
+      </SidebarShell>}
 
       <AppearanceDrawer
         open={appearanceOpen}
