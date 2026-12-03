@@ -22,6 +22,11 @@ from recrument_management_app.security.rbac import (
     require_permission,
     resolve_user_scope,
 )
+from recrument_management_app.security.scopes import (
+    check_application_access,
+    check_job_access,
+    scope_applications_query,
+)
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import (
     generate_code,
@@ -47,48 +52,12 @@ from recrument_management_app.services.state_machine import (
 recruitment_bp = Blueprint("recruitment", __name__)
 
 
-def _check_job_access(job: Job) -> None:
-    if g.permission_scope == "all":
-        return
-    role_name = g.current_user.role.name if g.current_user.role else ""
-    if role_name == "sales":
-        client = db.session.get(Client, job.client_id)
-        if client is None or client.account_manager_id != g.current_user.id:
-            abort(403, description="Job is outside your assigned client scope.")
-        return
-    if g.permission_scope in ("assigned", "own"):
-        assigned = JobAssignment.query.filter_by(
-            job_id=job.id, user_id=g.current_user.id
-        ).first()
-        if assigned is None:
-            abort(403, description="Job is not assigned to you.")
-
-
 def _get_job_or_404(job_id: int) -> Job:
     job = db.session.get(Job, job_id)
     if job is None:
         abort(404, description="Job not found.")
-    _check_job_access(job)
+    check_job_access(job)
     return job
-
-
-def _check_application_access(app_record: Application) -> None:
-    if g.permission_scope == "all":
-        return
-    role_name = g.current_user.role.name if g.current_user.role else ""
-    if role_name == "sales":
-        client = db.session.get(Client, app_record.job.client_id)
-        if client is None or client.account_manager_id != g.current_user.id:
-            abort(403, description="Application is outside your assigned client scope.")
-        return
-    if g.permission_scope in ("assigned", "own"):
-        if app_record.assigned_recruiter_id == g.current_user.id:
-            return
-        assigned = JobAssignment.query.filter_by(
-            job_id=app_record.job_id, user_id=g.current_user.id
-        ).first()
-        if assigned is None:
-            abort(403, description="Application is outside your assigned job scope.")
 
 
 # --- Jobs & Assignments ---
@@ -554,25 +523,7 @@ def add_candidate_document(candidate_id: int):
 
 
 def _build_application_query():
-    query = Application.query
-    if g.permission_scope in ("assigned", "own"):
-        role_name = g.current_user.role.name if g.current_user.role else ""
-        if role_name == "sales":
-            query = (
-                query.join(Job)
-                .join(Client)
-                .filter(Client.account_manager_id == g.current_user.id)
-            )
-        else:
-            assigned_job_ids = db.session.query(JobAssignment.job_id).filter_by(
-                user_id=g.current_user.id
-            )
-            query = query.filter(
-                or_(
-                    Application.assigned_recruiter_id == g.current_user.id,
-                    Application.job_id.in_(assigned_job_ids),
-                )
-            )
+    query = scope_applications_query(Application.query)
 
     for arg, col in (
         ("job_id", Application.job_id),
@@ -674,7 +625,7 @@ def get_application(application_id: int):
     app_record = db.session.get(Application, application_id)
     if app_record is None:
         abort(404, description="Application not found.")
-    _check_application_access(app_record)
+    check_application_access(app_record)
     return jsonify(app_record.to_dict(include_history=True)), 200
 
 
@@ -684,7 +635,7 @@ def transition_application(application_id: int):
     app_record = db.session.get(Application, application_id)
     if app_record is None:
         abort(404, description="Application not found.")
-    _check_application_access(app_record)
+    check_application_access(app_record)
 
     payload = get_json_object()
     require_fields(payload, ("stage",))

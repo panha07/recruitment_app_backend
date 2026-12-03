@@ -268,6 +268,61 @@ OPENAPI_SPEC: dict = {
                     "internal_notes": {"type": "string"},
                 },
             },
+            "InterviewCreateInput": {
+                "type": "object",
+                "required": ["application_id", "scheduled_at"],
+                "properties": {
+                    "application_id": {"type": "integer", "example": 1},
+                    "round_name": {"type": "string", "example": "technical"},
+                    "interview_type": {"type": "string", "example": "online"},
+                    "scheduled_at": {"type": "string", "example": "2026-12-15T10:00:00+00:00"},
+                    "timezone": {"type": "string", "example": "Asia/Phnom_Penh"},
+                    "location_or_link": {"type": "string", "example": "https://meet.example.com/abc"},
+                    "interviewer_names": {"type": "array", "items": {"type": "string"}, "example": ["Tech Lead"]},
+                },
+            },
+            "InterviewFeedbackInput": {
+                "type": "object",
+                "required": ["recommendation"],
+                "properties": {
+                    "score": {"type": "number", "example": 8.5},
+                    "recommendation": {"type": "string", "example": "pass"},
+                    "comments": {"type": "string", "example": "Strong Python and SQL skills."},
+                    "is_internal": {"type": "boolean", "default": True},
+                },
+            },
+            "OfferCreateInput": {
+                "type": "object",
+                "required": ["application_id", "offered_salary"],
+                "properties": {
+                    "application_id": {"type": "integer", "example": 1},
+                    "offered_salary": {"type": "number", "example": 1500},
+                    "currency": {"type": "string", "example": "USD"},
+                    "benefits": {"type": "object", "example": {"health_insurance": True}},
+                    "proposed_joining_date": {"type": "string", "example": "2027-01-15"},
+                    "expiry_date": {"type": "string", "example": "2026-12-25"},
+                },
+            },
+            "OfferRespondInput": {
+                "type": "object",
+                "required": ["response"],
+                "properties": {
+                    "response": {"type": "string", "example": "accept"},
+                    "decline_reason": {"type": "string"},
+                    "evidence_doc_key": {"type": "string", "example": "offers/signed_offer_1.pdf"},
+                    "proposed_joining_date": {"type": "string", "example": "2027-01-15"},
+                },
+            },
+            "PlacementCreateInput": {
+                "type": "object",
+                "required": ["application_id", "joining_evidence"],
+                "properties": {
+                    "application_id": {"type": "integer", "example": 1},
+                    "joining_date": {"type": "string", "example": "2027-01-15"},
+                    "joining_evidence": {"type": "string", "example": "Signed employment confirmation letter"},
+                    "agreed_salary": {"type": "number", "example": 1500},
+                },
+            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -1023,6 +1078,146 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("ApplicationTransitionInput"),
                 "responses": {"200": {"description": "Stage transitioned"}, **_error_responses(400, 401, 403, 404)},
             }
+        },
+        "/api/v1/interviews": {
+            "get": {
+                "tags": ["Selection - Interviews"],
+                "summary": "List interviews",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "application_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "result", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Interview list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Selection - Interviews"],
+                "summary": "Schedule interview round",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("InterviewCreateInput"),
+                "responses": {"201": {"description": "Interview scheduled"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/interviews/{interview_id}": {
+            "get": {
+                "tags": ["Selection - Interviews"],
+                "summary": "Get interview and feedback",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("interview_id")],
+                "responses": {"200": {"description": "Interview detail"}, **_error_responses(401, 403, 404)},
+            },
+            "patch": {
+                "tags": ["Selection - Interviews"],
+                "summary": "Reschedule or update interview status/result",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("interview_id")],
+                "requestBody": _json_body("InterviewCreateInput", required=False),
+                "responses": {"200": {"description": "Interview updated"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/interviews/{interview_id}/feedback": {
+            "post": {
+                "tags": ["Selection - Interviews"],
+                "summary": "Submit interview scorecard feedback",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("interview_id")],
+                "requestBody": _json_body("InterviewFeedbackInput"),
+                "responses": {"201": {"description": "Feedback recorded"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/offers": {
+            "get": {
+                "tags": ["Selection - Offers"],
+                "summary": "List offers",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "application_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "is_current", "in": "query", "schema": {"type": "boolean"}},
+                ],
+                "responses": {"200": {"description": "Offer list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Selection - Offers"],
+                "summary": "Create versioned draft job offer",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("OfferCreateInput"),
+                "responses": {"201": {"description": "Offer created"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/offers/{offer_id}": {
+            "get": {
+                "tags": ["Selection - Offers"],
+                "summary": "Get offer detail",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("offer_id")],
+                "responses": {"200": {"description": "Offer detail"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/offers/{offer_id}/approve": {
+            "post": {
+                "tags": ["Selection - Offers"],
+                "summary": "Approve draft offer (Manager/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("offer_id")],
+                "responses": {"200": {"description": "Offer approved"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/offers/{offer_id}/send": {
+            "post": {
+                "tags": ["Selection - Offers"],
+                "summary": "Send approved offer to candidate",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("offer_id")],
+                "responses": {"200": {"description": "Offer sent"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/offers/{offer_id}/respond": {
+            "post": {
+                "tags": ["Selection - Offers"],
+                "summary": "Record candidate response (accept, decline, negotiate)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("offer_id")],
+                "requestBody": _json_body("OfferRespondInput"),
+                "responses": {"200": {"description": "Offer response recorded"}, **_error_responses(400, 401, 403, 404, 409)},
+            }
+        },
+        "/api/v1/placements": {
+            "get": {
+                "tags": ["Placements"],
+                "summary": "List confirmed placements",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "job_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Placement list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["Placements"],
+                "summary": "Confirm candidate joining and create placement",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("PlacementCreateInput"),
+                "responses": {"201": {"description": "Placement created"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/placements/{placement_id}": {
+            "get": {
+                "tags": ["Placements"],
+                "summary": "Get placement detail",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("placement_id")],
+                "responses": {"200": {"description": "Placement detail"}, **_error_responses(401, 403, 404)},
+            },
+            "patch": {
+                "tags": ["Placements"],
+                "summary": "Update placement status",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("placement_id")],
+                "responses": {"200": {"description": "Placement updated"}, **_error_responses(400, 401, 403, 404)},
+            },
         },
     },
 }

@@ -28,6 +28,12 @@ from recrument_management_app.models.recruitment import (
     Job,
     JobAssignment,
 )
+from recrument_management_app.models.selection import (
+    Interview,
+    InterviewFeedback,
+    Offer,
+    Placement,
+)
 
 __all__ = [
     "Agreement",
@@ -40,13 +46,17 @@ __all__ = [
     "Client",
     "ClientContact",
     "Department",
+    "Interview",
+    "InterviewFeedback",
     "Job",
     "JobAssignment",
     "Lead",
     "LeadActivity",
     "MasterData",
+    "Offer",
     "Organization",
     "Permission",
+    "Placement",
     "Proposal",
     "Role",
     "RolePermission",

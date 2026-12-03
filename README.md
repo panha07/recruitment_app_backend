@@ -74,3 +74,9 @@ python -m unittest discover -s tests -v
 - `GET /api/v1/jobs/<id>/matches` — Candidate matching against job requirements
 - `GET/POST/PATCH /api/v1/candidates`, `/merge`, `/<id>/documents` — Talent pool, duplicate detection, profile merge & CV metadata
 - `GET/POST /api/v1/applications`, `/kanban`, `/<id>`, `/<id>/transition` — ATS pipeline, stage history & Kanban board
+
+## Phase 4 Endpoints (`/api/v1` Selection & Placement)
+
+- `GET/POST/PATCH /api/v1/interviews`, `/<id>/feedback` — Interview scheduling, rescheduling & scorecards
+- `GET/POST /api/v1/offers`, `/<id>/approve`, `/<id>/send`, `/<id>/respond` — Versioned job offers & acceptance
+- `GET/POST/PATCH /api/v1/placements` — Joining confirmation, headcount tracking & placement fee calculation

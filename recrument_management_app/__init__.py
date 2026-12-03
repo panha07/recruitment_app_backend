@@ -16,6 +16,7 @@ from recrument_management_app.routes.auth import auth_bp
 from recrument_management_app.routes.crm import crm_bp
 from recrument_management_app.routes.health import health_bp
 from recrument_management_app.routes.recruitment import recruitment_bp
+from recrument_management_app.routes.selection import selection_bp
 from recrument_management_app.seed import seed_defaults
 
 
@@ -86,6 +87,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(admin_bp, url_prefix="/api/v1")
     app.register_blueprint(crm_bp, url_prefix="/api/v1")
     app.register_blueprint(recruitment_bp, url_prefix="/api/v1")
+    app.register_blueprint(selection_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 

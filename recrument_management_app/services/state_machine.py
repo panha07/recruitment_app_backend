@@ -74,6 +74,34 @@ KANBAN_STAGES = (
     "placed",
 )
 
+INTERVIEW_ROUNDS = {"hr", "technical", "management", "final"}
+INTERVIEW_TYPES = {"online", "phone", "onsite"}
+INTERVIEW_RESULTS = {"pending", "passed", "failed", "no_show"}
+INTERVIEW_TRANSITIONS: dict[str, set[str]] = {
+    "pending": {"scheduled", "cancelled"},
+    "scheduled": {"completed", "rescheduled", "cancelled", "no_show"},
+    "rescheduled": {"scheduled", "completed", "cancelled", "no_show"},
+    "completed": set(),
+    "cancelled": set(),
+    "no_show": set(),
+}
+
+OFFER_TRANSITIONS: dict[str, set[str]] = {
+    "draft": {"sent", "expired"},
+    "sent": {"negotiating", "accepted", "declined", "expired"},
+    "negotiating": {"sent", "accepted", "declined", "expired"},
+    "accepted": set(),
+    "declined": set(),
+    "expired": set(),
+}
+
+PLACEMENT_TRANSITIONS: dict[str, set[str]] = {
+    "joined": {"completed", "terminated", "cancelled"},
+    "terminated": set(),
+    "completed": set(),
+    "cancelled": set(),
+}
+
 
 def validate_transition(
     transitions: dict[str, set[str]],
