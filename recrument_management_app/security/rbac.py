@@ -63,6 +63,18 @@ def resolve_user_scope(user: User, resource: str, required_action: str) -> str |
     return best_scope
 
 
+def is_limited_only(user: User, resource: str) -> bool:
+    """Return True if the user only has 'limited' access on a resource."""
+    if user.role is None:
+        return True
+    actions = {
+        rp.permission.action
+        for rp in user.role.role_permissions
+        if rp.permission.resource == resource
+    }
+    return actions == {"limited"}
+
+
 def require_auth(fn: Callable):
     """Require an active authenticated user without specific RBAC resource checks."""
 

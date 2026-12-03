@@ -56,3 +56,13 @@ python -m unittest discover -s tests -v
 - `GET /api/v1/roles`, `PUT /api/v1/roles/<id>/permissions` — RBAC role permissions
 - `GET/POST/PATCH /api/v1/master-data` — Master lookup values
 - `GET /api/v1/audit-logs` — System audit trail
+
+## Phase 2 Endpoints (`/api/v1` CRM & Sales)
+
+- `GET/POST /api/v1/leads`, `GET/PATCH /api/v1/leads/<id>` — Lead management & status workflow
+- `POST /api/v1/leads/<id>/convert` — Convert lead into Client + primary contact
+- `GET/POST /api/v1/leads/<id>/activities` — Sales calls, meetings, and follow-up activities
+- `GET/POST /api/v1/leads/<id>/proposals` — Versioned commercial proposals
+- `GET/POST /api/v1/clients`, `GET/PATCH /api/v1/clients/<id>` — Client accounts
+- `GET/POST/PATCH /api/v1/clients/<id>/contacts` — Client contact persons
+- `GET/POST/PATCH /api/v1/agreements`, `/new-version`, `/submit`, `/approve`, `/reject` — Versioned service agreements & approval workflow

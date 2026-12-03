@@ -209,6 +209,92 @@ OPENAPI_SPEC: dict = {
                     "notes": {"type": "string"},
                 },
             },
+            "LeadCreate": {
+                "type": "object",
+                "required": ["company_name", "contact_name"],
+                "properties": {
+                    "company_name": {"type": "string", "example": "ABC Tech Co."},
+                    "contact_name": {"type": "string", "example": "Sokha Chan"},
+                    "email": {"type": "string", "example": "sokha@abctech.com"},
+                    "phone": {"type": "string", "example": "+85512345678"},
+                    "industry": {"type": "string", "example": "IT"},
+                    "source": {"type": "string", "example": "LINKEDIN"},
+                    "assigned_to_id": {"type": "integer"},
+                },
+            },
+            "LeadUpdate": {
+                "type": "object",
+                "properties": {
+                    "company_name": {"type": "string"},
+                    "contact_name": {"type": "string"},
+                    "email": {"type": "string"},
+                    "phone": {"type": "string"},
+                    "status": {"type": "string", "example": "qualified"},
+                    "lost_reason": {"type": "string"},
+                    "next_follow_up_at": {"type": "string", "example": "2026-12-10T09:00:00+00:00"},
+                },
+            },
+            "LeadActivityCreate": {
+                "type": "object",
+                "required": ["activity_type", "summary"],
+                "properties": {
+                    "activity_type": {"type": "string", "example": "call"},
+                    "summary": {"type": "string", "example": "Discussed 5 developer openings."},
+                    "scheduled_at": {"type": "string"},
+                },
+            },
+            "ProposalCreate": {
+                "type": "object",
+                "required": ["fee_type", "fee_value"],
+                "properties": {
+                    "fee_type": {"type": "string", "example": "monthly_pct"},
+                    "fee_value": {"type": "number", "example": 100.0},
+                    "currency": {"type": "string", "example": "USD"},
+                    "payment_terms_days": {"type": "integer", "example": 30},
+                    "guarantee_days": {"type": "integer", "example": 90},
+                    "terms_text": {"type": "string"},
+                    "status": {"type": "string", "example": "sent"},
+                },
+            },
+            "ClientCreate": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {"type": "string", "example": "ABC Company"},
+                    "industry": {"type": "string", "example": "IT"},
+                    "company_reg": {"type": "string", "example": "REG-2026-88"},
+                    "address": {"type": "string", "example": "Phnom Penh"},
+                    "billing_info": {"type": "object"},
+                    "status": {"type": "string", "example": "active"},
+                },
+            },
+            "ClientContactCreate": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {"type": "string", "example": "Dara Kim"},
+                    "email": {"type": "string", "example": "dara@abc.com"},
+                    "phone": {"type": "string", "example": "+85511223344"},
+                    "title": {"type": "string", "example": "HR Manager"},
+                    "is_primary": {"type": "boolean", "default": True},
+                },
+            },
+            "AgreementCreate": {
+                "type": "object",
+                "required": ["client_id", "start_date", "expiry_date", "fee_type", "fee_value"],
+                "properties": {
+                    "client_id": {"type": "integer", "example": 1},
+                    "start_date": {"type": "string", "example": "2026-12-01"},
+                    "expiry_date": {"type": "string", "example": "2027-12-01"},
+                    "fee_type": {"type": "string", "example": "monthly_pct"},
+                    "fee_value": {"type": "number", "example": 100.0},
+                    "currency": {"type": "string", "example": "USD"},
+                    "payment_terms_days": {"type": "integer", "example": 30},
+                    "guarantee_days": {"type": "integer", "example": 90},
+                    "replacement_policy": {"type": "string", "example": "1 free replacement within 90 days"},
+                    "refund_policy": {"type": "string"},
+                },
+            },
         },
     },
     "paths": {
@@ -467,6 +553,215 @@ OPENAPI_SPEC: dict = {
                     "200": {"description": "Audit log entries"},
                     **_error_responses(401, 403),
                 },
+            }
+        },
+        "/api/v1/leads": {
+            "get": {
+                "tags": ["CRM - Leads"],
+                "summary": "List leads (scoped for sales)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Lead list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["CRM - Leads"],
+                "summary": "Create lead",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("LeadCreate"),
+                "responses": {"201": {"description": "Lead created"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/leads/{lead_id}": {
+            "get": {
+                "tags": ["CRM - Leads"],
+                "summary": "Get lead by ID",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "responses": {"200": {"description": "Lead detail"}, **_error_responses(401, 403, 404)},
+            },
+            "patch": {
+                "tags": ["CRM - Leads"],
+                "summary": "Update lead and transition status",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "requestBody": _json_body("LeadUpdate"),
+                "responses": {"200": {"description": "Lead updated"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/leads/{lead_id}/convert": {
+            "post": {
+                "tags": ["CRM - Leads"],
+                "summary": "Convert lead to Client and primary contact",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "responses": {"201": {"description": "Lead converted"}, **_error_responses(400, 401, 403, 404, 409)},
+            }
+        },
+        "/api/v1/leads/{lead_id}/activities": {
+            "get": {
+                "tags": ["CRM - Leads"],
+                "summary": "List communication/follow-up activities for a lead",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "responses": {"200": {"description": "Activity list"}, **_error_responses(401, 403, 404)},
+            },
+            "post": {
+                "tags": ["CRM - Leads"],
+                "summary": "Log activity on a lead",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "requestBody": _json_body("LeadActivityCreate"),
+                "responses": {"201": {"description": "Activity logged"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/leads/{lead_id}/proposals": {
+            "get": {
+                "tags": ["CRM - Proposals"],
+                "summary": "List proposal versions for a lead",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "responses": {"200": {"description": "Proposal list"}, **_error_responses(401, 403, 404)},
+            },
+            "post": {
+                "tags": ["CRM - Proposals"],
+                "summary": "Create new proposal version for a lead",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("lead_id")],
+                "requestBody": _json_body("ProposalCreate"),
+                "responses": {"201": {"description": "Proposal created"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/clients": {
+            "get": {
+                "tags": ["CRM - Clients"],
+                "summary": "List clients",
+                "security": [{"bearerAuth": []}],
+                "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Client list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["CRM - Clients"],
+                "summary": "Create client",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("ClientCreate"),
+                "responses": {"201": {"description": "Client created"}, **_error_responses(400, 401, 403)},
+            },
+        },
+        "/api/v1/clients/{client_id}": {
+            "get": {
+                "tags": ["CRM - Clients"],
+                "summary": "Get client with contacts",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("client_id")],
+                "responses": {"200": {"description": "Client detail"}, **_error_responses(401, 403, 404)},
+            },
+            "patch": {
+                "tags": ["CRM - Clients"],
+                "summary": "Update client",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("client_id")],
+                "requestBody": _json_body("ClientCreate", required=False),
+                "responses": {"200": {"description": "Client updated"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/clients/{client_id}/contacts": {
+            "get": {
+                "tags": ["CRM - Clients"],
+                "summary": "List contacts for a client",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("client_id")],
+                "responses": {"200": {"description": "Contact list"}, **_error_responses(401, 403, 404)},
+            },
+            "post": {
+                "tags": ["CRM - Clients"],
+                "summary": "Add contact person to a client",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("client_id")],
+                "requestBody": _json_body("ClientContactCreate"),
+                "responses": {"201": {"description": "Contact created"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/clients/{client_id}/contacts/{contact_id}": {
+            "patch": {
+                "tags": ["CRM - Clients"],
+                "summary": "Update client contact person",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("client_id"), _id_param("contact_id")],
+                "requestBody": _json_body("ClientContactCreate", required=False),
+                "responses": {"200": {"description": "Contact updated"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/agreements": {
+            "get": {
+                "tags": ["CRM - Agreements"],
+                "summary": "List agreements and versions",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "is_current", "in": "query", "schema": {"type": "boolean"}},
+                ],
+                "responses": {"200": {"description": "Agreement list"}, **_error_responses(401, 403)},
+            },
+            "post": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Create draft agreement v1",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("AgreementCreate"),
+                "responses": {"201": {"description": "Agreement created"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/agreements/{agreement_id}": {
+            "get": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Get agreement version",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "responses": {"200": {"description": "Agreement detail"}, **_error_responses(401, 403, 404)},
+            },
+            "patch": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Update draft agreement",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "requestBody": _json_body("AgreementCreate", required=False),
+                "responses": {"200": {"description": "Agreement updated"}, **_error_responses(400, 401, 403, 404)},
+            },
+        },
+        "/api/v1/agreements/{agreement_id}/new-version": {
+            "post": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Clone an agreement into the next draft version",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "responses": {"201": {"description": "New version created"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/agreements/{agreement_id}/submit": {
+            "post": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Submit draft agreement for manager approval",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "responses": {"200": {"description": "Submitted for approval"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/agreements/{agreement_id}/approve": {
+            "post": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Approve pending agreement (Manager/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "responses": {"200": {"description": "Agreement approved"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/agreements/{agreement_id}/reject": {
+            "post": {
+                "tags": ["CRM - Agreements"],
+                "summary": "Return pending agreement to draft (Manager/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("agreement_id")],
+                "responses": {"200": {"description": "Agreement rejected to draft"}, **_error_responses(400, 401, 403, 404)},
             }
         },
         "/api/jobs": {

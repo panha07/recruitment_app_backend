@@ -13,6 +13,7 @@ from recrument_management_app.openapi import (
 )
 from recrument_management_app.routes.admin import admin_bp
 from recrument_management_app.routes.auth import auth_bp
+from recrument_management_app.routes.crm import crm_bp
 from recrument_management_app.routes.health import health_bp
 from recrument_management_app.routes.recruitment import candidates_bp, jobs_bp
 from recrument_management_app.seed import seed_defaults
@@ -89,6 +90,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(create_swagger_ui_blueprint(), url_prefix=SWAGGER_URL)
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/v1")
+    app.register_blueprint(crm_bp, url_prefix="/api/v1")
 
     # Starter in-memory endpoints (to be replaced by SQLAlchemy modules in Phase 3)
     app.register_blueprint(jobs_bp, url_prefix="/api/jobs")
