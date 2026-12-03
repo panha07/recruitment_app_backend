@@ -12,6 +12,7 @@ from recrument_management_app.openapi import (
     docs_bp,
 )
 from recrument_management_app.routes.admin import admin_bp
+from recrument_management_app.routes.ai import ai_bp
 from recrument_management_app.routes.auth import auth_bp
 from recrument_management_app.routes.crm import crm_bp
 from recrument_management_app.routes.finance import finance_bp
@@ -101,6 +102,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(operations_bp, url_prefix="/api/v1")
     app.register_blueprint(soft_delete_bp, url_prefix="/api/v1")
     app.register_blueprint(telegram_bp, url_prefix="/api/v1")
+    app.register_blueprint(ai_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 

@@ -20,6 +20,19 @@ class Config:
     TELEGRAM_DEFAULT_CHAT_ID = os.getenv("TELEGRAM_DEFAULT_CHAT_ID", "")
     TELEGRAM_AUTH_MAX_AGE_SECONDS = int(os.getenv("TELEGRAM_AUTH_MAX_AGE_SECONDS", "86400"))
     TELEGRAM_API_BASE_URL = os.getenv("TELEGRAM_API_BASE_URL", "https://api.telegram.org")
+    AI_PROVIDER = os.getenv("AI_PROVIDER", "gemini").lower()
+    AI_API_KEY = (
+        os.getenv("AI_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or os.getenv("OPENAI_API_KEY", "")
+    )
+    AI_MODEL = os.getenv("AI_MODEL", "gemini-2.5-flash")
+    AI_BASE_URL = os.getenv("AI_BASE_URL", "")
+    AI_FALLBACK_ENABLED = os.getenv("AI_FALLBACK_ENABLED", "true").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
 
 class DevelopmentConfig(Config):

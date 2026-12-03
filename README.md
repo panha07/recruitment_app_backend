@@ -118,3 +118,10 @@ Configure `TELEGRAM_BOT_TOKEN` (and optional `TELEGRAM_DEFAULT_CHAT_ID`) via env
 - `POST /api/v1/auth/telegram/register`, `/login`, `/link` — Telegram Login Widget HMAC-SHA256 registration, login, and account linking
 - `GET/POST/PATCH /api/v1/telegram/channels` — Map `job_category` (`job.department` or `DEFAULT`) to Telegram `chat_id` / `topic_thread_id`
 - `GET /api/v1/telegram/deliveries`, `POST /api/v1/telegram/deliveries/<id>/retry` — Automatic CV & application delivery tracking when candidates apply
+
+## AI Job Assistant (JD / JR Generation & File Parsing)
+
+Configure `AI_PROVIDER` (`gemini` or `openai`), `AI_API_KEY` (or `GEMINI_API_KEY` / `OPENAI_API_KEY`), and `AI_MODEL` (defaults to `gemini-2.5-flash`; falls back to structured template/heuristic extraction when `AI_FALLBACK_ENABLED=true`):
+
+- `POST /api/v1/ai/jobs/generate` — Generate Job Description (`description`) and/or Job Requirements (`requirements`, `required_skills`) for the Create Job form
+- `POST /api/v1/ai/jobs/parse-files` — Read uploaded `jd_file` and/or `jr_file` (`.pdf`, `.docx`, `.txt`, `.md`) and extract pre-filled Create Job form fields

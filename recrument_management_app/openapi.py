@@ -545,6 +545,20 @@ OPENAPI_SPEC: dict = {
                     "is_active": {"type": "boolean", "default": True},
                 },
             },
+            "AiJobGenerateInput": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": {"type": "string", "example": "Senior Python Developer"},
+                    "department": {"type": "string", "example": "Information Technology"},
+                    "experience_years": {"type": "integer", "example": 3},
+                    "employment_type": {"type": "string", "example": "full_time"},
+                    "province_city": {"type": "string", "example": "Phnom Penh"},
+                    "key_skills": {"type": "array", "items": {"type": "string"}, "example": ["Python", "Flask", "SQL"]},
+                    "notes": {"type": "string"},
+                    "mode": {"type": "string", "example": "both"},
+                },
+            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -2038,6 +2052,48 @@ OPENAPI_SPEC: dict = {
                 "security": [{"bearerAuth": []}],
                 "parameters": [_id_param("delivery_id")],
                 "responses": {"200": {"description": "Retry result"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/ai/jobs/generate": {
+            "post": {
+                "tags": ["AI Job Assistant"],
+                "summary": "Generate Job Description and/or Job Requirements with AI",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("AiJobGenerateInput"),
+                "responses": {"200": {"description": "Generated job form content"}, **_error_responses(400, 401, 502, 503)},
+            }
+        },
+        "/api/v1/ai/jobs/parse-files": {
+            "post": {
+                "tags": ["AI Job Assistant"],
+                "summary": "Read uploaded JD and/or JR files (.pdf, .docx, .txt, .md) into Create Job form fields",
+                "security": [{"bearerAuth": []}],
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "jd_file": {"type": "string", "format": "binary"},
+                                    "jr_file": {"type": "string", "format": "binary"},
+                                    "jd_text": {"type": "string"},
+                                    "jr_text": {"type": "string"},
+                                },
+                            }
+                        },
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "jd_text": {"type": "string"},
+                                    "jr_text": {"type": "string"},
+                                },
+                            }
+                        },
+                    },
+                },
+                "responses": {"200": {"description": "Parsed Create Job form fields"}, **_error_responses(400, 401, 502, 503)},
             }
         },
     },
