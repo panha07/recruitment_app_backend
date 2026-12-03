@@ -29,6 +29,7 @@ AGREEMENT_TRANSITIONS: dict[str, set[str]] = {
 }
 
 FEE_TYPES = {"fixed", "monthly_pct", "annual_pct", "retainer", "custom"}
+JOB_GENDERS = {"male", "female", "both"}
 PROPOSAL_STATUSES = {"draft", "sent", "negotiating", "accepted", "rejected"}
 LEAD_ACTIVITY_TYPES = {"call", "email", "meeting", "note", "follow_up"}
 

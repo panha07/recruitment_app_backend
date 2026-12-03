@@ -504,4 +504,6 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN education_level VARCHAR(80) DEFAULT '' NOT NULL"))
         if "language_skills_json" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN language_skills_json JSON DEFAULT '[]' NOT NULL"))
+        if "gender" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN gender VARCHAR(20) DEFAULT 'both' NOT NULL"))
     db.session.commit()

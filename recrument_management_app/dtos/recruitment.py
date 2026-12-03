@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any
 
 from recrument_management_app.dtos.base import RequestDTO, dto_field
-from recrument_management_app.services.state_machine import CANDIDATE_STATUSES, FEE_TYPES
+from recrument_management_app.services.state_machine import CANDIDATE_STATUSES, FEE_TYPES, JOB_GENDERS
 
 
 @dataclass
@@ -42,6 +42,7 @@ class JobCreateDTO(RequestDTO):
     address_detail: str = dto_field(default="", strip=True)
     location: str = dto_field(default="")
     experience_years: int = dto_field(default=0, min_value=0)
+    gender: str = dto_field(default="both", lower=True, choices=JOB_GENDERS)
     education_level: str = dto_field(default="", strip=True)
     language_skills: list[dict[str, Any]] = dto_field(default_factory=list)
     required_skills: list[str] = dto_field(default_factory=list)
@@ -68,6 +69,7 @@ class JobUpdateDTO(RequestDTO):
     description: str | None = dto_field(default=None)
     is_public: bool | None = dto_field(default=None)
     required_skills: list[str] | None = dto_field(default=None)
+    gender: str | None = dto_field(default=None, lower=True, choices=JOB_GENDERS)
     education_level: str | None = dto_field(default=None, strip=True)
     language_skills: list[dict[str, Any]] | None = dto_field(default=None)
     headcount: int | None = dto_field(default=None, min_value=1)
