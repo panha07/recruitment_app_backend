@@ -1,0 +1,59 @@
+"""Application configuration classes."""
+
+from datetime import timedelta
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+INSTANCE_DIR = BASE_DIR / "instance"
+
+
+class Config:
+    """Base configuration."""
+
+    TESTING = False
+    DEBUG = False
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=7)
+
+
+class DevelopmentConfig(Config):
+    """Development configuration using local SQLite by default."""
+
+    DEBUG = True
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL", f"sqlite:///{INSTANCE_DIR / 'recruitment.db'}"
+    )
+    JWT_SECRET_KEY = os.getenv(
+        "JWT_SECRET_KEY", "dev-insecure-jwt-secret-key-at-least-32-bytes"
+    )
+
+
+class TestingConfig(Config):
+    """Testing configuration using in-memory SQLite."""
+
+    TESTING = True
+    SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
+    JWT_SECRET_KEY = "test-jwt-secret-key-at-least-32-bytes"
+
+
+class ProductionConfig(Config):
+    """Production configuration."""
+
+    DEBUG = False
+    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+
+
+CONFIG_MAP = {
+    "development": DevelopmentConfig,
+    "testing": TestingConfig,
+    "production": ProductionConfig,
+}
+
+
+def get_config(config_name: str | None = None) -> type[Config]:
+    """Return the config class matching the given name or FLASK_ENV."""
+    name = (config_name or os.getenv("FLASK_ENV", "development")).lower()
+    return CONFIG_MAP.get(name, DevelopmentConfig)

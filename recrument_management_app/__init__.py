@@ -1,0 +1,92 @@
+"""Application factory for the recruitment management Flask API."""
+
+import click
+from flask import Flask, jsonify
+
+from recrument_management_app.config import INSTANCE_DIR, get_config
+from recrument_management_app.errors import register_error_handlers
+from recrument_management_app.extensions import db, jwt
+from recrument_management_app.routes.admin import admin_bp
+from recrument_management_app.routes.auth import auth_bp
+from recrument_management_app.routes.health import health_bp
+from recrument_management_app.routes.recruitment import candidates_bp, jobs_bp
+from recrument_management_app.seed import seed_defaults
+from recrument_management_app.store import InMemoryStore
+
+
+def _register_jwt_error_handlers() -> None:
+    """Return consistent JSON responses for JWT auth errors."""
+
+    @jwt.unauthorized_loader
+    def handle_missing_token(reason: str):
+        return jsonify({"error": "Unauthorized", "message": reason, "status": 401}), 401
+
+    @jwt.invalid_token_loader
+    def handle_invalid_token(reason: str):
+        return jsonify({"error": "Unauthorized", "message": reason, "status": 401}), 401
+
+    @jwt.expired_token_loader
+    def handle_expired_token(_jwt_header, _jwt_payload):
+        return (
+            jsonify(
+                {
+                    "error": "Unauthorized",
+                    "message": "Token has expired.",
+                    "status": 401,
+                }
+            ),
+            401,
+        )
+
+
+def _register_cli_commands(app: Flask) -> None:
+    """Register Flask CLI helper commands."""
+
+    @app.cli.command("init-db")
+    def init_db_command() -> None:
+        """Create all database tables."""
+        db.create_all()
+        click.echo("Initialized the database.")
+
+    @app.cli.command("seed-db")
+    def seed_db_command() -> None:
+        """Create tables and seed default roles, permissions, org, and admin user."""
+        db.create_all()
+        seed_defaults()
+        click.echo("Seeded database defaults (admin@agency.local / Admin123!).")
+
+
+def create_app(config_name: str | None = None) -> Flask:
+    """Create and configure the Flask API application."""
+    INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
+
+    app = Flask(__name__)
+    app.config.from_object(get_config(config_name))
+    app.json.sort_keys = False
+
+    db.init_app(app)
+    jwt.init_app(app)
+    _register_jwt_error_handlers()
+
+    # Ensure all models are imported before create_all()
+    from recrument_management_app import models  # noqa: F401
+
+    app.extensions["stores"] = {
+        "jobs": InMemoryStore(),
+        "candidates": InMemoryStore(),
+    }
+
+    register_error_handlers(app)
+
+    # Health & Phase 1 v1 APIs
+    app.register_blueprint(health_bp, url_prefix="/api")
+    app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
+    app.register_blueprint(admin_bp, url_prefix="/api/v1")
+
+    # Starter in-memory endpoints (to be replaced by SQLAlchemy modules in Phase 3)
+    app.register_blueprint(jobs_bp, url_prefix="/api/jobs")
+    app.register_blueprint(candidates_bp, url_prefix="/api/candidates")
+
+    _register_cli_commands(app)
+
+    return app
