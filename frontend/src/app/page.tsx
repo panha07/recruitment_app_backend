@@ -6,6 +6,7 @@ import { AppearanceProvider } from "@/components/AppearanceContext";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
@@ -148,6 +149,7 @@ function WorkspaceApp() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
@@ -269,7 +271,7 @@ function WorkspaceApp() {
         onOpenFinder={() => setFinderOpen(true)}
         onOpenAppearance={() => setAppearanceOpen(true)}
         onOpenAuth={() => setAuthOpen(true)}
-        onSignOut={handleSignOut}
+        onSignOut={() => setSignOutConfirmOpen(true)}
         onMarkNotificationRead={handleMarkNotificationRead}
         user={user}
         isLiveConnected={isLiveConnected}
@@ -331,6 +333,20 @@ function WorkspaceApp() {
           setUser(loggedInUser);
           void loadLiveDashboard(recruiterFilter);
           showToast(`Connected as ${loggedInUser.full_name}`);
+        }}
+      />
+
+      <ConfirmModal
+        open={signOutConfirmOpen}
+        title="Sign out of Kindro Talent?"
+        description="Your live Flask API session token will be cleared and the dashboard will switch back to demo preview data."
+        confirmLabel="Sign out"
+        tone="warn"
+        icon="alert"
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={() => {
+          setSignOutConfirmOpen(false);
+          handleSignOut();
         }}
       />
 

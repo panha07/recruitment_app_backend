@@ -365,6 +365,18 @@ export async function approveJob(jobId: number): Promise<JobItem> {
   });
 }
 
+export async function takeJobOffline(jobId: number): Promise<JobItem> {
+  return apiFetch<JobItem>(`/api/v1/jobs/${jobId}/offline`, {
+    method: "POST",
+  });
+}
+
+export async function reopenJob(jobId: number): Promise<JobItem> {
+  return apiFetch<JobItem>(`/api/v1/jobs/${jobId}/reopen`, {
+    method: "POST",
+  });
+}
+
 export async function softDeleteJob(jobId: number) {
   return apiFetch(`/api/v1/jobs/${jobId}`, {
     method: "DELETE",
@@ -387,6 +399,18 @@ export async function fetchAgreements(): Promise<{ items: AgreementItem[] }> {
 
 export async function fetchLocations(): Promise<{ items: LocationItem[] }> {
   return apiFetch<{ items: LocationItem[] }>("/api/v1/locations");
+}
+
+export async function fetchDepartments(): Promise<{
+  items: Array<{ id: number; name: string; code?: string; is_active?: boolean }>;
+}> {
+  return apiFetch("/api/v1/departments");
+}
+
+export async function fetchTelegramChannels(): Promise<{
+  items: Array<{ id: number; job_category: string; description?: string; is_active?: boolean }>;
+}> {
+  return apiFetch("/api/v1/telegram/channels");
 }
 
 export async function aiGenerateJobContent(payload: {

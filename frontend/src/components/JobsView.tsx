@@ -19,6 +19,8 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -40,20 +42,34 @@ import {
   fetchAgreements,
   fetchClients,
   fetchDeletedJobs,
+  fetchDepartments,
   fetchJobs,
   fetchLocations,
+  fetchTelegramChannels,
+  reopenJob,
   restoreJob,
   softDeleteJob,
   submitJobForApproval,
+  takeJobOffline,
   updateJob,
 } from "@/lib/api";
+import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { SearchableSelect } from "./SearchableSelect";
 import {
   CAMBODIA_PROVINCES,
   getDistrictsForProvince,
 } from "@/lib/cambodiaLocations";
 
-type JobTab = "all" | "open" | "pending_approval" | "draft" | "deleted";
+type JobTab = "all" | "open" | "pending_approval" | "draft" | "offline" | "deleted";
+
+interface PendingConfirmAction {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  tone: ConfirmTone;
+  icon: "alert" | "restore" | "offline" | "check";
+  run: () => Promise<void>;
+}
 
 const EDUCATION_LEVELS = [
   { value: "", label: "Any / Not specified", sub: "Open to all academic levels" },
@@ -81,6 +97,21 @@ const LANGUAGE_LEVELS = [
   { value: "Business", label: "Business", sub: "Meetings, email & reporting" },
   { value: "Fluent", label: "Fluent", sub: "Full professional working proficiency" },
   { value: "Native", label: "Native / Bilingual", sub: "Mother tongue fluency" },
+];
+
+const DEFAULT_JOB_CATEGORIES = [
+  "Tech & Engineering",
+  "Product & Design",
+  "Sales & Business Development",
+  "Marketing & Growth",
+  "Finance & Accounting",
+  "Human Resources",
+  "Operations & Supply Chain",
+  "Customer Support",
+  "Healthcare & Medical",
+  "Hospitality & F&B",
+  "Legal & Compliance",
+  "Construction & Real Estate",
 ];
 
 interface FormState {
@@ -188,6 +219,7 @@ export function JobsView({
   const [clients, setClients] = useState<ClientItem[]>(DEMO_CLIENTS);
   const [agreements, setAgreements] = useState<AgreementItem[]>(DEMO_AGREEMENTS);
   const [locations, setLocations] = useState<LocationItem[]>(DEMO_LOCATIONS);
+  const [apiCategories, setApiCategories] = useState<Array<{ label: string; badge?: string }>>([]);
   const [loading, setLoading] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -198,6 +230,8 @@ export function JobsView({
   const [submitting, setSubmitting] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
@@ -226,18 +260,29 @@ export function JobsView({
     await Promise.resolve();
     setLoading(true);
     try {
-      const [jobsRes, delRes, cliRes, agrRes, locRes] = await Promise.all([
+      const [jobsRes, delRes, cliRes, agrRes, locRes, deptRes, tgRes] = await Promise.all([
         fetchJobs(),
         fetchDeletedJobs().catch(() => ({ items: [] })),
         fetchClients().catch(() => ({ items: DEMO_CLIENTS })),
         fetchAgreements().catch(() => ({ items: DEMO_AGREEMENTS })),
         fetchLocations().catch(() => ({ items: DEMO_LOCATIONS })),
+        fetchDepartments().catch(() => ({ items: [] })),
+        fetchTelegramChannels().catch(() => ({ items: [] })),
       ]);
       setJobs(jobsRes.items);
       setDeletedJobs(delRes.items);
       if (cliRes.items?.length) setClients(cliRes.items);
       if (agrRes.items?.length) setAgreements(agrRes.items);
       if (locRes.items?.length) setLocations(locRes.items);
+      const cats: Array<{ label: string; badge?: string }> = [
+        ...(tgRes.items || [])
+          .filter((c) => c.job_category)
+          .map((c) => ({ label: c.job_category, badge: "Telegram" })),
+        ...(deptRes.items || [])
+          .filter((d) => d.name)
+          .map((d) => ({ label: d.name, badge: "Dept" })),
+      ];
+      setApiCategories(cats);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : "Failed to load jobs from API");
     } finally {
@@ -286,6 +331,29 @@ export function JobsView({
     }
     return Array.from(set);
   }, [form.district, form.province_city, locations]);
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { value: string; label: string; badge?: string }>();
+    apiCategories.forEach((c) => {
+      if (!map.has(c.label)) {
+        map.set(c.label, { value: c.label, label: c.label, badge: c.badge });
+      }
+    });
+    DEFAULT_JOB_CATEGORIES.forEach((name) => {
+      if (!map.has(name)) {
+        map.set(name, { value: name, label: name });
+      }
+    });
+    jobs.forEach((j) => {
+      if (j.department && !map.has(j.department)) {
+        map.set(j.department, { value: j.department, label: j.department });
+      }
+    });
+    if (form.department && !map.has(form.department)) {
+      map.set(form.department, { value: form.department, label: form.department, badge: "Parsed" });
+    }
+    return Array.from(map.values());
+  }, [apiCategories, form.department, jobs]);
 
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -717,9 +785,46 @@ export function JobsView({
     }
   };
 
+  const handleTakeOffline = async (job: JobItem) => {
+    try {
+      if (isLiveConnected) {
+        const updated = await takeJobOffline(job.id);
+        setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+        onJobsChanged?.();
+      } else {
+        setJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id ? { ...j, status: "offline", is_public: false } : j
+          )
+        );
+      }
+      onShowToast(`${job.job_code} taken offline`);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : "Failed to set job offline");
+    }
+  };
+
+  const handleGoOnline = async (job: JobItem) => {
+    try {
+      if (isLiveConnected) {
+        const updated = await reopenJob(job.id);
+        setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+        onJobsChanged?.();
+      } else {
+        setJobs((prev) =>
+          prev.map((j) => (j.id === job.id ? { ...j, status: "open" } : j))
+        );
+      }
+      onShowToast(`${job.job_code} is back online (Open)`);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : "Failed to reopen job");
+    }
+  };
+
   const statusPillClass = (status: string) => {
     if (status === "open") return "pill pill--good";
     if (status === "pending_approval") return "pill pill--warn";
+    if (status === "offline") return "pill pill--info";
     if (status === "closed" || status === "cancelled") return "pill pill--bad";
     return "pill";
   };
@@ -736,6 +841,7 @@ export function JobsView({
       open: jobs.filter((j) => j.status === "open").length,
       pending_approval: jobs.filter((j) => j.status === "pending_approval").length,
       draft: jobs.filter((j) => j.status === "draft").length,
+      offline: jobs.filter((j) => j.status === "offline").length,
       deleted: deletedJobs.length,
     }),
     [deletedJobs.length, jobs]
@@ -802,6 +908,7 @@ export function JobsView({
             { id: "open", label: "Open", count: counts.open },
             { id: "pending_approval", label: "Pending", count: counts.pending_approval },
             { id: "draft", label: "Drafts", count: counts.draft },
+            { id: "offline", label: "Offline", count: counts.offline },
             { id: "deleted", label: "Deleted", count: counts.deleted },
           ] as Array<{ id: JobTab; label: string; count: number }>
         ).map((item) => (
@@ -909,7 +1016,17 @@ export function JobsView({
                       <button
                         type="button"
                         className="btn btn--lime btn--sm"
-                        onClick={() => void handleRestore(item)}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: `Restore ${item.job_code || item.title}?`,
+                            description:
+                              "This returns the job record from the deleted archive back to your active jobs workspace.",
+                            confirmLabel: "Yes, Restore",
+                            tone: "lime",
+                            icon: "restore",
+                            run: () => handleRestore(item),
+                          })
+                        }
                       >
                         <RotateCcw size={14} strokeWidth={1.8} /> Restore
                       </button>
@@ -1013,12 +1130,21 @@ export function JobsView({
                       </span>
                     </td>
                     <td className="td-actions" style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                         {job.status === "draft" && (
                           <button
                             type="button"
                             className="btn btn--sm"
-                            onClick={() => void handleSubmitApproval(job)}
+                            onClick={() =>
+                              setConfirmAction({
+                                title: `Submit ${job.job_code} for approval?`,
+                                description: `"${job.title}" will move to Pending Approval so a manager can review and open it.`,
+                                confirmLabel: "Submit Job",
+                                tone: "primary",
+                                icon: "check",
+                                run: () => handleSubmitApproval(job),
+                              })
+                            }
                             title="Submit for approval"
                           >
                             <Send size={13} strokeWidth={1.8} /> Submit
@@ -1028,10 +1154,60 @@ export function JobsView({
                           <button
                             type="button"
                             className="btn btn--lime btn--sm"
-                            onClick={() => void handleApprove(job)}
+                            onClick={() =>
+                              setConfirmAction({
+                                title: `Approve & Open ${job.job_code}?`,
+                                description: `"${job.title}" will transition to Open and become active for candidate sourcing.`,
+                                confirmLabel: "Approve & Open",
+                                tone: "lime",
+                                icon: "check",
+                                run: () => handleApprove(job),
+                              })
+                            }
                             title="Approve and open vacancy"
                           >
                             <Check size={13} strokeWidth={2} /> Approve
+                          </button>
+                        )}
+                        {job.status === "offline" && (
+                          <button
+                            type="button"
+                            className="btn btn--lime btn--sm"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: `Bring ${job.job_code} back online?`,
+                                description: `"${job.title}" will switch back to Open status for active recruiting.`,
+                                confirmLabel: "Go Online",
+                                tone: "lime",
+                                icon: "check",
+                                run: () => handleGoOnline(job),
+                              })
+                            }
+                            title="Reopen job online"
+                          >
+                            <Wifi size={13} strokeWidth={2} /> Go Online
+                          </button>
+                        )}
+                        {["open", "in_progress", "partially_filled", "on_hold", "pending_approval", "draft"].includes(
+                          job.status
+                        ) && (
+                          <button
+                            type="button"
+                            className="ibtn ibtn--line ibtn--sm"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: `Take ${job.job_code} offline?`,
+                                description: `"${job.title}" will be paused as Offline and hidden from public listings and new portal applications.`,
+                                confirmLabel: "Set Offline",
+                                tone: "warn",
+                                icon: "offline",
+                                run: () => handleTakeOffline(job),
+                              })
+                            }
+                            title="Take job offline"
+                            aria-label={`Take ${job.title} offline`}
+                          >
+                            <WifiOff size={14} strokeWidth={1.8} />
                           </button>
                         )}
                         <button
@@ -1046,7 +1222,16 @@ export function JobsView({
                         <button
                           type="button"
                           className="ibtn ibtn--line ibtn--sm"
-                          onClick={() => void handleSoftDelete(job)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: `Delete ${job.job_code}?`,
+                              description: `Move "${job.title}" to the Deleted archive? You can restore it anytime from the Deleted tab.`,
+                              confirmLabel: "Yes, Delete",
+                              tone: "danger",
+                              icon: "alert",
+                              run: () => handleSoftDelete(job),
+                            })
+                          }
                           title="Move to deleted archive"
                           aria-label={`Delete ${job.title}`}
                           style={{ color: "var(--bad)" }}
@@ -1192,15 +1377,17 @@ export function JobsView({
                   />
                 </label>
 
-                <label className="field">
+                <div className="field">
                   <span>Department / Category</span>
-                  <input
-                    className="input"
+                  <SearchableSelect
+                    ariaLabel="Select Department or Category"
+                    placeholder="Select category..."
+                    searchPlaceholder="Search department or Telegram category..."
                     value={form.department}
-                    onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}
-                    placeholder="Tech & Engineering"
+                    onChange={(val) => setForm((f) => ({ ...f, department: val }))}
+                    options={categoryOptions}
                   />
-                </label>
+                </div>
 
                 <div className="field">
                   <span>Priority</span>
@@ -1634,6 +1821,29 @@ export function JobsView({
           </aside>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ""}
+        description={confirmAction?.description || ""}
+        confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+        tone={confirmAction?.tone || "primary"}
+        icon={confirmAction?.icon || "alert"}
+        loading={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmAction(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          setConfirmBusy(true);
+          try {
+            await confirmAction.run();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmAction(null);
+          }
+        }}
+      />
     </div>
   );
 }
