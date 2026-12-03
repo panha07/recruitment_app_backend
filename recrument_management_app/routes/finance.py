@@ -4,6 +4,18 @@ from datetime import date, datetime, timezone
 
 from flask import Blueprint, abort, g, jsonify, request
 
+from recrument_management_app.dtos.finance import (
+    CommissionEvaluateDTO,
+    CommissionRuleCreateDTO,
+    CreditNoteCreateDTO,
+    ExpenseCreateDTO,
+    GuaranteeClaimCreateDTO,
+    GuaranteeClaimResolveDTO,
+    InvoiceApproveDTO,
+    InvoiceCreateDTO,
+    InvoiceVoidDTO,
+    PaymentCreateDTO,
+)
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Client
 from recrument_management_app.models.finance import (
@@ -17,10 +29,8 @@ from recrument_management_app.models.finance import (
 )
 from recrument_management_app.models.recruitment import JobAssignment
 from recrument_management_app.models.selection import Placement
-from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import require_permission, resolve_user_scope
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.crm_service import parse_iso_date
 from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import (
     approve_invoice,
@@ -36,7 +46,6 @@ from recrument_management_app.services.finance_service import (
 )
 from recrument_management_app.services.state_machine import (
     COMMISSION_TRANSITIONS,
-    COMMISSION_TRIGGERS,
     GUARANTEE_TRANSITIONS,
     validate_transition,
 )
@@ -127,9 +136,8 @@ def submit_guarantee_claim(guarantee_id: int):
     if guarantee.placement_id not in {pid[0] for pid in _scoped_placement_ids().all()}:
         abort(403, description="Guarantee is outside your assigned scope.")
 
-    payload = get_json_object()
-    require_fields(payload, ("claim_type", "reason"))
-    claim = create_guarantee_claim(guarantee, payload, g.current_user)
+    dto = GuaranteeClaimCreateDTO.from_request()
+    claim = create_guarantee_claim(guarantee, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(claim.to_dict()), 201
 
@@ -163,10 +171,9 @@ def resolve_claim(claim_id: int):
     if claim is None:
         abort(404, description="Guarantee claim not found.")
 
-    payload = get_json_object()
-    require_fields(payload, ("decision",))
-    resolved = resolve_guarantee_claim(claim, payload, g.current_user)
-    if payload["decision"] == "approve":
+    dto = GuaranteeClaimResolveDTO.from_request()
+    resolved = resolve_guarantee_claim(claim, dto.provided_dict(), g.current_user)
+    if dto.decision == "approve":
         emit_domain_event(
             "GuaranteeClaimApproved",
             "guarantee_claim",
@@ -202,9 +209,8 @@ def list_invoices():
 @finance_bp.post("/invoices")
 @require_permission("invoices", "manage")
 def create_invoice():
-    payload = get_json_object()
-    require_fields(payload, ("client_id", "agreement_id", "items"))
-    invoice, created = create_manual_invoice(payload, g.current_user)
+    dto = InvoiceCreateDTO.from_request()
+    invoice, created = create_manual_invoice(dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(invoice.to_dict(include_details=True)), 201 if created else 200
 
@@ -238,8 +244,8 @@ def approve_invoice_route(invoice_id: int):
     invoice = db.session.get(Invoice, invoice_id)
     if invoice is None:
         abort(404, description="Invoice not found.")
-    payload = get_json_object() if request.data else {}
-    approved = approve_invoice(invoice, payload, g.current_user)
+    dto = InvoiceApproveDTO.from_request(allow_empty_body=True)
+    approved = approve_invoice(invoice, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(approved.to_dict(include_details=True)), 200
 
@@ -250,9 +256,8 @@ def record_payment_route(invoice_id: int):
     invoice = db.session.get(Invoice, invoice_id)
     if invoice is None:
         abort(404, description="Invoice not found.")
-    payload = get_json_object()
-    require_fields(payload, ("amount",))
-    payment = record_invoice_payment(invoice, payload, g.current_user)
+    dto = PaymentCreateDTO.from_request()
+    payment = record_invoice_payment(invoice, dto.provided_dict(), g.current_user)
     if invoice.status == "paid":
         emit_domain_event(
             "PaymentCompleted",
@@ -271,9 +276,8 @@ def void_invoice_route(invoice_id: int):
     invoice = db.session.get(Invoice, invoice_id)
     if invoice is None:
         abort(404, description="Invoice not found.")
-    payload = get_json_object()
-    require_fields(payload, ("reason",))
-    voided = void_invoice(invoice, payload["reason"], g.current_user)
+    dto = InvoiceVoidDTO.from_request()
+    voided = void_invoice(invoice, dto.reason, g.current_user)
     db.session.commit()
     return jsonify(voided.to_dict()), 200
 
@@ -288,15 +292,14 @@ def list_credit_notes():
 @finance_bp.post("/credit-notes")
 @require_permission("invoices", "manage")
 def create_credit_note():
-    payload = get_json_object()
-    require_fields(payload, ("invoice_id", "amount", "reason"))
-    invoice = db.session.get(Invoice, payload["invoice_id"])
+    dto = CreditNoteCreateDTO.from_request()
+    invoice = db.session.get(Invoice, dto.invoice_id)
     if invoice is None:
         abort(404, description="Invoice not found.")
     cn = issue_credit_note(
         invoice,
-        amount=float(payload["amount"]),
-        reason=payload["reason"],
+        amount=dto.amount,
+        reason=dto.reason,
         actor=g.current_user,
     )
     db.session.commit()
@@ -316,22 +319,13 @@ def list_expenses():
 @finance_bp.post("/expenses")
 @require_permission("invoices", "manage")
 def create_expense():
-    payload = get_json_object()
-    require_fields(payload, ("category", "amount"))
-    amount = round(float(payload["amount"]), 2)
-    if amount <= 0:
-        abort(400, description="Expense amount must be greater than zero.")
-    incurred_on = (
-        parse_iso_date(payload["incurred_on"], "incurred_on")
-        if payload.get("incurred_on")
-        else date.today()
-    )
+    dto = ExpenseCreateDTO.from_request()
     expense = Expense(
-        category=payload["category"],
-        amount=amount,
-        currency=payload.get("currency", "USD"),
-        incurred_on=incurred_on,
-        description=payload.get("description", ""),
+        category=dto.category,
+        amount=round(dto.amount, 2),
+        currency=dto.currency,
+        incurred_on=dto.incurred_on or date.today(),
+        description=dto.description,
         recorded_by_id=g.current_user.id,
     )
     db.session.add(expense)
@@ -354,20 +348,16 @@ def list_commission_rules():
 @finance_bp.post("/commission-rules")
 @require_permission("commissions", "manage")
 def create_commission_rule():
-    payload = get_json_object()
-    require_fields(payload, ("name", "rate_pct"))
-    trigger_event = payload.get("trigger_event", "paid")
-    if trigger_event not in COMMISSION_TRIGGERS:
-        abort(400, description=f"Invalid trigger_event '{trigger_event}'.")
-    if CommissionRule.query.filter_by(name=payload["name"]).first():
+    dto = CommissionRuleCreateDTO.from_request()
+    if CommissionRule.query.filter_by(name=dto.name).first():
         abort(409, description="Commission rule name already exists.")
 
     rule = CommissionRule(
-        name=payload["name"],
-        role_type=payload.get("role_type", "recruiter"),
-        rate_pct=float(payload["rate_pct"]),
-        trigger_event=trigger_event,
-        is_active=bool(payload.get("is_active", True)),
+        name=dto.name,
+        role_type=dto.role_type,
+        rate_pct=dto.rate_pct,
+        trigger_event=dto.trigger_event,
+        is_active=dto.is_active,
     )
     db.session.add(rule)
     db.session.commit()
@@ -390,12 +380,11 @@ def list_commissions():
 @finance_bp.post("/commissions/evaluate")
 @require_permission("commissions", "manage")
 def evaluate_commission_route():
-    payload = get_json_object()
-    require_fields(payload, ("placement_id",))
-    placement = db.session.get(Placement, payload["placement_id"])
+    dto = CommissionEvaluateDTO.from_request()
+    placement = db.session.get(Placement, dto.placement_id)
     if placement is None:
         abort(404, description="Placement not found.")
-    commission = evaluate_commission(placement, payload, g.current_user)
+    commission = evaluate_commission(placement, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(commission.to_dict()), 201
 

@@ -5,6 +5,18 @@ from datetime import datetime, timezone
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import or_
 
+from recrument_management_app.dtos.base import apply_dto_updates, parse_iso_datetime
+from recrument_management_app.dtos.recruitment import (
+    ApplicationCreateDTO,
+    ApplicationTransitionDTO,
+    CandidateCreateDTO,
+    CandidateDocumentCreateDTO,
+    CandidateMergeDTO,
+    CandidateUpdateDTO,
+    JobAssignmentCreateDTO,
+    JobCreateDTO,
+    JobUpdateDTO,
+)
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement, Client
 from recrument_management_app.models.foundation import User
@@ -16,7 +28,7 @@ from recrument_management_app.models.recruitment import (
     Job,
     JobAssignment,
 )
-from recrument_management_app.routes.helpers import get_json_object, require_fields
+from recrument_management_app.routes.helpers import get_json_object
 from recrument_management_app.security.rbac import (
     is_limited_only,
     require_permission,
@@ -28,14 +40,8 @@ from recrument_management_app.security.scopes import (
     scope_applications_query,
 )
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.events import emit_domain_event
-from recrument_management_app.services.soft_delete import apply_deleted_filter
-from recrument_management_app.services.crm_service import (
-    generate_code,
-    parse_iso_date,
-    parse_iso_datetime,
-    validate_fee,
-)
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
     match_candidates_for_job,
@@ -45,11 +51,8 @@ from recrument_management_app.services.recruitment_service import (
     transition_application_stage,
     transition_job_status,
 )
-from recrument_management_app.services.state_machine import (
-    CANDIDATE_STATUSES,
-    JOB_TRANSITIONS,
-    KANBAN_STAGES,
-)
+from recrument_management_app.services.soft_delete import apply_deleted_filter
+from recrument_management_app.services.state_machine import KANBAN_STAGES
 
 recruitment_bp = Blueprint("recruitment", __name__)
 
@@ -88,64 +91,50 @@ def list_jobs():
 @recruitment_bp.post("/jobs")
 @require_permission("jobs", "create")
 def create_job():
-    payload = get_json_object()
-    require_fields(payload, ("client_id", "agreement_id", "title"))
+    dto = JobCreateDTO.from_request()
 
-    client = db.session.get(Client, payload["client_id"])
+    client = db.session.get(Client, dto.client_id)
     if client is None or client.is_deleted:
         abort(404, description="Client not found.")
     if g.permission_scope in ("assigned", "own") and client.account_manager_id != g.current_user.id:
         abort(403, description="Client is outside your assigned scope.")
 
-    agreement = db.session.get(Agreement, payload["agreement_id"])
+    agreement = db.session.get(Agreement, dto.agreement_id)
     if agreement is None or agreement.is_deleted or agreement.client_id != client.id:
         abort(400, description="Agreement does not belong to the specified client.")
     if agreement.status != "active":
         abort(400, description="Job requests must reference an active agreement.")
 
-    headcount = int(payload.get("headcount", 1))
-    if headcount < 1:
-        abort(400, description="headcount must be at least 1.")
-
-    salary_min = payload.get("salary_min")
-    salary_max = payload.get("salary_max")
-    if salary_min is not None and salary_max is not None and float(salary_max) < float(salary_min):
+    if dto.salary_min is not None and dto.salary_max is not None and dto.salary_max < dto.salary_min:
         abort(400, description="salary_max cannot be less than salary_min.")
 
-    fee_override_type = payload.get("fee_override_type")
-    fee_override_value = payload.get("fee_override_value")
-    if fee_override_type is not None:
-        fee_override_value = validate_fee(fee_override_type, fee_override_value or 0)
+    fee_override_value = dto.fee_override_value
+    if dto.fee_override_type is not None and fee_override_value is None:
+        fee_override_value = 0.0
 
     job = Job(
         job_code=generate_code(Job, "JOB"),
         client_id=client.id,
         agreement_id=agreement.id,
-        title=payload["title"],
-        department=payload.get("department", ""),
-        employment_type=payload.get("employment_type", "full_time"),
-        headcount=headcount,
-        allow_overfill=bool(payload.get("allow_overfill", False)),
-        salary_min=float(salary_min) if salary_min is not None else None,
-        salary_max=float(salary_max) if salary_max is not None else None,
-        currency=payload.get("currency", agreement.currency),
-        location=payload.get("location", ""),
-        experience_years=int(payload.get("experience_years", 0)),
-        required_skills_json=payload.get("required_skills", []),
-        priority=payload.get("priority", "medium"),
-        expected_joining_date=parse_iso_date(
-            payload["expected_joining_date"], "expected_joining_date"
-        )
-        if payload.get("expected_joining_date")
-        else None,
-        deadline=parse_iso_date(payload["deadline"], "deadline")
-        if payload.get("deadline")
-        else None,
-        description=payload.get("description", ""),
-        fee_override_type=fee_override_type,
+        title=dto.title,
+        department=dto.department,
+        employment_type=dto.employment_type,
+        headcount=dto.headcount,
+        allow_overfill=dto.allow_overfill,
+        salary_min=dto.salary_min,
+        salary_max=dto.salary_max,
+        currency=dto.currency or agreement.currency,
+        location=dto.location,
+        experience_years=dto.experience_years,
+        required_skills_json=dto.required_skills,
+        priority=dto.priority,
+        expected_joining_date=dto.expected_joining_date,
+        deadline=dto.deadline,
+        description=dto.description,
+        fee_override_type=dto.fee_override_type,
         fee_override_value=fee_override_value,
         status="draft",
-        is_public=bool(payload.get("is_public", False)),
+        is_public=dto.is_public,
         created_by_id=g.current_user.id,
     )
     db.session.add(job)
@@ -176,35 +165,33 @@ def update_job(job_id: int):
     if not (can_manage or can_approve or is_creator_draft):
         abort(403, description="Permission denied to update this job.")
 
-    payload = get_json_object()
+    dto = JobUpdateDTO.from_request()
     before = job.to_dict()
 
-    if "status" in payload and payload["status"] != job.status:
-        target_status = payload["status"]
-        if target_status == "open" and not can_approve:
+    if dto.has_field("status") and dto.status != job.status:
+        if dto.status == "open" and not can_approve:
             abort(403, description="Only managers or admins can approve jobs to open.")
-        transition_job_status(job, target_status, g.current_user)
+        transition_job_status(job, dto.status, g.current_user)
 
-    for field in (
-        "title",
-        "department",
-        "employment_type",
-        "location",
-        "priority",
-        "description",
-        "is_public",
-    ):
-        if field in payload:
-            setattr(job, field, payload[field])
-    if "required_skills" in payload:
-        job.required_skills_json = payload["required_skills"]
-    if "headcount" in payload:
-        hc = int(payload["headcount"])
-        if hc < job.filled_count and not job.allow_overfill:
-            abort(400, description="headcount cannot be less than already filled_count.")
-        job.headcount = hc
-    if "experience_years" in payload:
-        job.experience_years = int(payload["experience_years"])
+    if dto.has_field("headcount") and dto.headcount < job.filled_count and not job.allow_overfill:
+        abort(400, description="headcount cannot be less than already filled_count.")
+
+    apply_dto_updates(
+        job,
+        dto,
+        {
+            "title": "title",
+            "department": "department",
+            "employment_type": "employment_type",
+            "location": "location",
+            "priority": "priority",
+            "description": "description",
+            "is_public": "is_public",
+            "required_skills": "required_skills_json",
+            "headcount": "headcount",
+            "experience_years": "experience_years",
+        },
+    )
 
     after = job.to_dict()
     record_audit_log("job", "update", job.id, before, after)
@@ -259,25 +246,19 @@ def request_job_changes(job_id: int):
 @require_permission("jobs", "approve")
 def assign_job_recruiter(job_id: int):
     job = _get_job_or_404(job_id)
-    payload = get_json_object()
-    require_fields(payload, ("user_id",))
+    dto = JobAssignmentCreateDTO.from_request()
 
-    user = db.session.get(User, payload["user_id"])
+    user = db.session.get(User, dto.user_id)
     if user is None or not user.is_active:
         abort(404, description="Target staff user not found or inactive.")
 
-    assignment_role = payload.get("assignment_role", "recruiter")
-    if assignment_role not in ("manager", "recruiter"):
-        abort(400, description="assignment_role must be 'manager' or 'recruiter'.")
-
-    existing = JobAssignment.query.filter_by(job_id=job.id, user_id=user.id).first()
-    if existing is not None:
+    if JobAssignment.query.filter_by(job_id=job.id, user_id=user.id).first() is not None:
         abort(409, description="User is already assigned to this job.")
 
     assignment = JobAssignment(
         job_id=job.id,
         user_id=user.id,
-        assignment_role=assignment_role,
+        assignment_role=dto.assignment_role,
         assigned_by_id=g.current_user.id,
     )
     db.session.add(assignment)
@@ -304,7 +285,7 @@ def remove_job_assignment(job_id: int, user_id: int):
 @require_permission("candidates", "view")
 def match_job_candidates(job_id: int):
     job = db.session.get(Job, job_id)
-    if job is None:
+    if job is None or job.is_deleted:
         abort(404, description="Job not found.")
     matches = match_candidates_for_job(job)
     return jsonify({"items": matches, "count": len(matches)}), 200
@@ -319,7 +300,6 @@ def list_candidates():
     query = apply_deleted_filter(Candidate.query, Candidate)
     limited = is_limited_only(g.current_user, "candidates")
     if g.permission_scope in ("assigned", "own"):
-        # Sales sees only candidates who have applications on their assigned clients' jobs
         query = (
             query.join(Application)
             .join(Job)
@@ -349,11 +329,9 @@ def list_candidates():
 @recruitment_bp.post("/candidates")
 @require_permission("candidates", "manage")
 def create_candidate():
-    payload = get_json_object()
-    require_fields(payload, ("full_name", "email"))
-
-    norm_email = normalize_email(payload["email"])
-    norm_phone = normalize_phone(payload.get("phone", ""))
+    dto = CandidateCreateDTO.from_request()
+    norm_email = normalize_email(dto.email)
+    norm_phone = normalize_phone(dto.phone)
     duplicates = find_duplicate_candidates(norm_email, norm_phone)
     if duplicates:
         return (
@@ -371,32 +349,27 @@ def create_candidate():
             409,
         )
 
-    consent_given = bool(payload.get("consent_given", False))
     candidate = Candidate(
         code=generate_code(Candidate, "CAN"),
-        full_name=payload["full_name"],
+        full_name=dto.full_name,
         email=norm_email,
         phone=norm_phone,
-        location=payload.get("location", ""),
-        current_position=payload.get("current_position", ""),
-        current_company=payload.get("current_company", ""),
-        experience_years=int(payload.get("experience_years", 0)),
-        skills_json=payload.get("skills", []),
-        education_json=payload.get("education", []),
-        languages_json=payload.get("languages", []),
-        preferences_json=payload.get("preferences", {}),
-        current_salary=payload.get("current_salary"),
-        expected_salary=payload.get("expected_salary"),
-        notice_period_days=int(payload.get("notice_period_days", 0)),
-        availability_date=parse_iso_date(payload["availability_date"], "availability_date")
-        if payload.get("availability_date")
-        else None,
-        source=payload.get("source", ""),
-        consent_given=consent_given,
-        consent_at=datetime.now(timezone.utc) if consent_given else None,
-        retention_until=parse_iso_date(payload["retention_until"], "retention_until")
-        if payload.get("retention_until")
-        else None,
+        location=dto.location,
+        current_position=dto.current_position,
+        current_company=dto.current_company,
+        experience_years=dto.experience_years,
+        skills_json=dto.skills,
+        education_json=dto.education,
+        languages_json=dto.languages,
+        preferences_json=dto.preferences,
+        current_salary=dto.current_salary,
+        expected_salary=dto.expected_salary,
+        notice_period_days=dto.notice_period_days,
+        availability_date=dto.availability_date,
+        source=dto.source,
+        consent_given=dto.consent_given,
+        consent_at=datetime.now(timezone.utc) if dto.consent_given else None,
+        retention_until=dto.retention_until,
         status="active",
         created_by_id=g.current_user.id,
     )
@@ -437,47 +410,39 @@ def update_candidate(candidate_id: int):
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
 
-    payload = get_json_object()
+    dto = CandidateUpdateDTO.from_request()
     before = candidate.to_dict()
 
-    if "status" in payload and payload["status"] not in CANDIDATE_STATUSES:
-        abort(400, description=f"Invalid candidate status '{payload['status']}'.")
-
-    new_email = normalize_email(payload["email"]) if "email" in payload else candidate.email
-    new_phone = normalize_phone(payload["phone"]) if "phone" in payload else candidate.phone
+    new_email = normalize_email(dto.email) if dto.has_field("email") else candidate.email
+    new_phone = normalize_phone(dto.phone) if dto.has_field("phone") else candidate.phone
     if new_email != candidate.email or (new_phone and new_phone != candidate.phone):
-        dups = find_duplicate_candidates(new_email, new_phone, exclude_id=candidate.id)
-        if dups:
+        if find_duplicate_candidates(new_email, new_phone, exclude_id=candidate.id):
             abort(409, description="Another candidate already uses that email or phone.")
     candidate.email = new_email
     candidate.phone = new_phone
 
-    for field in (
-        "full_name",
-        "location",
-        "current_position",
-        "current_company",
-        "current_salary",
-        "expected_salary",
-        "source",
-        "status",
-    ):
-        if field in payload:
-            setattr(candidate, field, payload[field])
-    for json_field, model_attr in (
-        ("skills", "skills_json"),
-        ("education", "education_json"),
-        ("languages", "languages_json"),
-        ("preferences", "preferences_json"),
-    ):
-        if json_field in payload:
-            setattr(candidate, model_attr, payload[json_field])
-    if "experience_years" in payload:
-        candidate.experience_years = int(payload["experience_years"])
-    if "notice_period_days" in payload:
-        candidate.notice_period_days = int(payload["notice_period_days"])
-    if "consent_given" in payload:
-        candidate.consent_given = bool(payload["consent_given"])
+    apply_dto_updates(
+        candidate,
+        dto,
+        {
+            "full_name": "full_name",
+            "location": "location",
+            "current_position": "current_position",
+            "current_company": "current_company",
+            "current_salary": "current_salary",
+            "expected_salary": "expected_salary",
+            "source": "source",
+            "status": "status",
+            "experience_years": "experience_years",
+            "notice_period_days": "notice_period_days",
+            "skills": "skills_json",
+            "education": "education_json",
+            "languages": "languages_json",
+            "preferences": "preferences_json",
+        },
+    )
+    if dto.has_field("consent_given"):
+        candidate.consent_given = bool(dto.consent_given)
         if candidate.consent_given and candidate.consent_at is None:
             candidate.consent_at = datetime.now(timezone.utc)
 
@@ -490,11 +455,10 @@ def update_candidate(candidate_id: int):
 @recruitment_bp.post("/candidates/merge")
 @require_permission("candidates", "manage")
 def merge_candidate_profiles():
-    payload = get_json_object()
-    require_fields(payload, ("source_candidate_id", "target_candidate_id"))
-    source = db.session.get(Candidate, payload["source_candidate_id"])
-    target = db.session.get(Candidate, payload["target_candidate_id"])
-    if source is None or target is None:
+    dto = CandidateMergeDTO.from_request()
+    source = db.session.get(Candidate, dto.source_candidate_id)
+    target = db.session.get(Candidate, dto.target_candidate_id)
+    if source is None or target is None or source.is_deleted or target.is_deleted:
         abort(404, description="Source or target candidate not found.")
 
     merged = merge_candidates(source, target, g.current_user)
@@ -508,17 +472,13 @@ def add_candidate_document(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
-    payload = get_json_object()
-    require_fields(payload, ("filename", "storage_key"))
-    doc_type = payload.get("doc_type", "cv")
-    if doc_type not in ("cv", "certificate", "portfolio"):
-        abort(400, description="doc_type must be cv, certificate, or portfolio.")
+    dto = CandidateDocumentCreateDTO.from_request()
 
     doc = CandidateDocument(
         candidate_id=candidate.id,
-        doc_type=doc_type,
-        filename=payload["filename"],
-        storage_key=payload["storage_key"],
+        doc_type=dto.doc_type,
+        filename=dto.filename,
+        storage_key=dto.storage_key,
         uploaded_by_id=g.current_user.id,
     )
     db.session.add(doc)
@@ -579,33 +539,30 @@ def get_applications_kanban():
 @recruitment_bp.post("/applications")
 @require_permission("applications", "manage")
 def create_application():
-    payload = get_json_object()
-    require_fields(payload, ("job_id", "candidate_id"))
+    dto = ApplicationCreateDTO.from_request()
 
-    job = _get_job_or_404(payload["job_id"])
+    job = _get_job_or_404(dto.job_id)
     if job.status not in ("open", "in_progress", "partially_filled"):
         abort(400, description=f"Cannot apply to a job in '{job.status}' status.")
     if job.filled_count >= job.headcount and not job.allow_overfill:
         abort(400, description="Job headcount is already filled.")
 
-    candidate = db.session.get(Candidate, payload["candidate_id"])
+    candidate = db.session.get(Candidate, dto.candidate_id)
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     if candidate.status != "active":
         abort(400, description=f"Cannot create application for '{candidate.status}' candidate.")
 
-    existing = Application.query.filter_by(job_id=job.id, candidate_id=candidate.id).first()
-    if existing is not None:
+    if Application.query.filter_by(job_id=job.id, candidate_id=candidate.id).first() is not None:
         abort(409, description="Candidate already has an application for this job.")
 
-    assigned_recruiter_id = payload.get("assigned_recruiter_id") or g.current_user.id
     app_record = Application(
         job_id=job.id,
         candidate_id=candidate.id,
-        assigned_recruiter_id=assigned_recruiter_id,
+        assigned_recruiter_id=dto.assigned_recruiter_id or g.current_user.id,
         stage="applied",
-        evaluation_notes=payload.get("evaluation_notes", ""),
-        internal_notes=payload.get("internal_notes", ""),
+        evaluation_notes=dto.evaluation_notes,
+        internal_notes=dto.internal_notes,
         created_by_id=g.current_user.id,
     )
     db.session.add(app_record)
@@ -653,20 +610,18 @@ def transition_application(application_id: int):
         abort(404, description="Application not found.")
     check_application_access(app_record)
 
-    payload = get_json_object()
-    require_fields(payload, ("stage",))
-
+    dto = ApplicationTransitionDTO.from_request()
     updated = transition_application_stage(
         app_record,
-        target_stage=payload["stage"],
+        target_stage=dto.stage,
         actor=g.current_user,
-        reason=payload.get("reason", ""),
-        notes=payload.get("notes", ""),
+        reason=dto.reason,
+        notes=dto.notes,
     )
-    if "evaluation_notes" in payload:
-        updated.evaluation_notes = payload["evaluation_notes"]
-    if "internal_notes" in payload:
-        updated.internal_notes = payload["internal_notes"]
+    if dto.has_field("evaluation_notes"):
+        updated.evaluation_notes = dto.evaluation_notes or ""
+    if dto.has_field("internal_notes"):
+        updated.internal_notes = dto.internal_notes or ""
 
     db.session.commit()
     return jsonify(updated.to_dict(include_history=True)), 200

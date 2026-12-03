@@ -3,9 +3,9 @@
 from flask import Blueprint, abort, g, jsonify
 from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
 
+from recrument_management_app.dtos.auth_admin import LoginDTO
 from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import User
-from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import load_authenticated_user, require_auth
 from recrument_management_app.services.audit import record_audit_log
 
@@ -27,14 +27,10 @@ def _build_token_claims(user: User) -> dict:
 @auth_bp.post("/login")
 def login():
     """Authenticate a user and issue JWT access and refresh tokens."""
-    payload = get_json_object()
-    require_fields(payload, ("email", "password"))
+    dto = LoginDTO.from_request()
 
-    email = str(payload["email"]).strip().lower()
-    password = str(payload["password"])
-
-    user = User.query.filter_by(email=email).first()
-    if user is None or not user.check_password(password):
+    user = User.query.filter_by(email=dto.email).first()
+    if user is None or not user.check_password(dto.password):
         abort(401, description="Invalid email or password.")
     if not user.is_active:
         abort(403, description="User account is inactive.")

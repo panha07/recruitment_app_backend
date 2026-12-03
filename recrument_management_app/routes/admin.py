@@ -2,6 +2,19 @@
 
 from flask import Blueprint, abort, g, jsonify, request
 
+from recrument_management_app.dtos.auth_admin import (
+    BranchCreateDTO,
+    BranchUpdateDTO,
+    DepartmentCreateDTO,
+    MasterDataCreateDTO,
+    MasterDataUpdateDTO,
+    OrganizationUpdateDTO,
+    RolePermissionsUpdateDTO,
+    TeamCreateDTO,
+    UserCreateDTO,
+    UserUpdateDTO,
+)
+from recrument_management_app.dtos.base import apply_dto_updates
 from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import (
     AuditLog,
@@ -15,22 +28,11 @@ from recrument_management_app.models.foundation import (
     Team,
     User,
 )
-from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.soft_delete import apply_deleted_filter
 
 admin_bp = Blueprint("admin", __name__)
-
-
-def _apply_model_updates(instance, payload: dict, allowed_fields: set[str]) -> dict:
-    """Update allowed attributes on a model and return before/after dicts."""
-    before = {field: getattr(instance, field) for field in allowed_fields if field in payload}
-    for field in allowed_fields:
-        if field in payload:
-            setattr(instance, field, payload[field])
-    after = {field: getattr(instance, field) for field in allowed_fields if field in payload}
-    return {"before": before, "after": after}
 
 
 # --- Organization ---
@@ -50,12 +52,8 @@ def update_organization(org_id: int):
     if org is None:
         abort(404, description="Organization not found.")
 
-    payload = get_json_object()
-    allowed = {"name", "currency", "default_tax_rate", "settings_json"}
-    if "settings" in payload and "settings_json" not in payload:
-        payload["settings_json"] = payload["settings"]
-
-    diff = _apply_model_updates(org, payload, allowed)
+    dto = OrganizationUpdateDTO.from_request()
+    diff = apply_dto_updates(org, dto, {"name", "currency", "default_tax_rate", "settings_json"})
     if not diff["after"]:
         abort(400, description="No valid fields provided for update.")
 
@@ -77,19 +75,18 @@ def list_branches():
 @admin_bp.post("/branches")
 @require_permission("settings", "full")
 def create_branch():
-    payload = get_json_object()
-    require_fields(payload, ("name", "code"))
-    org_id = payload.get("organization_id") or Organization.query.first().id
+    dto = BranchCreateDTO.from_request()
+    org_id = dto.organization_id or Organization.query.first().id
 
-    if Branch.query.filter_by(organization_id=org_id, code=payload["code"]).first():
+    if Branch.query.filter_by(organization_id=org_id, code=dto.code).first():
         abort(409, description="Branch code already exists.")
 
     branch = Branch(
         organization_id=org_id,
-        name=payload["name"],
-        code=payload["code"],
-        location=payload.get("location", ""),
-        is_active=bool(payload.get("is_active", True)),
+        name=dto.name,
+        code=dto.code,
+        location=dto.location,
+        is_active=dto.is_active,
     )
     db.session.add(branch)
     db.session.flush()
@@ -105,8 +102,8 @@ def update_branch(branch_id: int):
     if branch is None or branch.is_deleted:
         abort(404, description="Branch not found.")
 
-    payload = get_json_object()
-    diff = _apply_model_updates(branch, payload, {"name", "location", "is_active"})
+    dto = BranchUpdateDTO.from_request()
+    diff = apply_dto_updates(branch, dto, {"name", "location", "is_active"})
     if not diff["after"]:
         abort(400, description="No valid fields provided for update.")
 
@@ -128,18 +125,17 @@ def list_departments():
 @admin_bp.post("/departments")
 @require_permission("settings", "full")
 def create_department():
-    payload = get_json_object()
-    require_fields(payload, ("name", "code"))
-    org_id = payload.get("organization_id") or Organization.query.first().id
+    dto = DepartmentCreateDTO.from_request()
+    org_id = dto.organization_id or Organization.query.first().id
 
-    if Department.query.filter_by(organization_id=org_id, code=payload["code"]).first():
+    if Department.query.filter_by(organization_id=org_id, code=dto.code).first():
         abort(409, description="Department code already exists.")
 
     dept = Department(
         organization_id=org_id,
-        name=payload["name"],
-        code=payload["code"],
-        is_active=bool(payload.get("is_active", True)),
+        name=dto.name,
+        code=dto.code,
+        is_active=dto.is_active,
     )
     db.session.add(dept)
     db.session.flush()
@@ -169,16 +165,15 @@ def create_team():
     if g.permission_scope != "all":
         abort(403, description="Only organization-wide admins can create teams.")
 
-    payload = get_json_object()
-    require_fields(payload, ("name",))
-    org_id = payload.get("organization_id") or Organization.query.first().id
+    dto = TeamCreateDTO.from_request()
+    org_id = dto.organization_id or Organization.query.first().id
 
     team = Team(
         organization_id=org_id,
-        branch_id=payload.get("branch_id"),
-        name=payload["name"],
-        manager_id=payload.get("manager_id"),
-        is_active=bool(payload.get("is_active", True)),
+        branch_id=dto.branch_id,
+        name=dto.name,
+        manager_id=dto.manager_id,
+        is_active=dto.is_active,
     )
     db.session.add(team)
     db.session.flush()
@@ -229,18 +224,15 @@ def get_user(user_id: int):
 @admin_bp.post("/users")
 @require_permission("staff", "manage")
 def create_user():
-    payload = get_json_object()
-    require_fields(payload, ("email", "password", "full_name", "role_id"))
-
-    email = str(payload["email"]).strip().lower()
-    if User.query.filter_by(email=email).first():
+    dto = UserCreateDTO.from_request()
+    if User.query.filter_by(email=dto.email).first():
         abort(409, description="Email is already registered.")
 
-    role = db.session.get(Role, payload["role_id"])
+    role = db.session.get(Role, dto.role_id)
     if role is None:
         abort(400, description="Invalid role_id.")
 
-    target_team_id = payload.get("team_id")
+    target_team_id = dto.team_id
     if g.permission_scope == "team":
         if role.name == "admin":
             abort(403, description="Team managers cannot create admin users.")
@@ -248,21 +240,20 @@ def create_user():
             abort(403, description="Team managers can only create users in their own team.")
         target_team_id = g.current_user.team_id
 
-    org_id = payload.get("organization_id") or g.current_user.organization_id
     user = User(
-        organization_id=org_id,
-        branch_id=payload.get("branch_id", g.current_user.branch_id),
-        department_id=payload.get("department_id"),
+        organization_id=dto.organization_id or g.current_user.organization_id,
+        branch_id=dto.branch_id if dto.has_field("branch_id") else g.current_user.branch_id,
+        department_id=dto.department_id,
         team_id=target_team_id,
         role_id=role.id,
-        email=email,
-        full_name=payload["full_name"],
-        portal_type=payload.get("portal_type", "staff"),
-        client_id=payload.get("client_id"),
-        candidate_id=payload.get("candidate_id"),
-        is_active=bool(payload.get("is_active", True)),
+        email=dto.email,
+        full_name=dto.full_name,
+        portal_type=dto.portal_type,
+        client_id=dto.client_id,
+        candidate_id=dto.candidate_id,
+        is_active=dto.is_active,
     )
-    user.set_password(str(payload["password"]))
+    user.set_password(dto.password)
     db.session.add(user)
     db.session.flush()
 
@@ -280,21 +271,22 @@ def update_user(user_id: int):
     if not _can_access_user(g.current_user, target, g.permission_scope):
         abort(403, description="Cannot modify user outside your record scope.")
 
-    payload = get_json_object()
+    dto = UserUpdateDTO.from_request()
     if g.permission_scope == "team":
-        if "role_id" in payload:
-            new_role = db.session.get(Role, payload["role_id"])
+        if dto.has_field("role_id"):
+            new_role = db.session.get(Role, dto.role_id)
             if new_role is None:
                 abort(400, description="Invalid role_id.")
             if new_role.name == "admin":
                 abort(403, description="Team managers cannot assign admin role.")
-        if "team_id" in payload and payload["team_id"] != g.current_user.team_id:
+        if dto.has_field("team_id") and dto.team_id != g.current_user.team_id:
             abort(403, description="Team managers cannot reassign users to another team.")
 
-    allowed = {"full_name", "branch_id", "department_id", "team_id", "role_id", "is_active"}
-    diff = _apply_model_updates(target, payload, allowed)
-    if "password" in payload and payload["password"]:
-        target.set_password(str(payload["password"]))
+    diff = apply_dto_updates(
+        target, dto, {"full_name", "branch_id", "department_id", "team_id", "role_id", "is_active"}
+    )
+    if dto.has_field("password") and dto.password:
+        target.set_password(dto.password)
         diff["after"]["password"] = "***updated***"
 
     if not diff["after"]:
@@ -322,15 +314,11 @@ def set_role_permissions(role_id: int):
     if role is None:
         abort(404, description="Role not found.")
 
-    payload = get_json_object()
-    items = payload.get("permissions")
-    if not isinstance(items, list):
-        abort(400, description="'permissions' must be a list of {resource, action, scope} objects.")
-
+    dto = RolePermissionsUpdateDTO.from_request()
     before = role.to_dict(include_permissions=True)["permissions"]
     RolePermission.query.filter_by(role_id=role.id).delete()
 
-    for entry in items:
+    for entry in dto.permissions:
         if not isinstance(entry, dict) or not {"resource", "action", "scope"}.issubset(entry):
             abort(400, description="Each permission must include resource, action, and scope.")
         perm = Permission.query.filter_by(
@@ -366,17 +354,15 @@ def list_master_data():
 @admin_bp.post("/master-data")
 @require_permission("settings", "full")
 def create_master_data():
-    payload = get_json_object()
-    require_fields(payload, ("category", "code", "label"))
-
-    if MasterData.query.filter_by(category=payload["category"], code=payload["code"]).first():
+    dto = MasterDataCreateDTO.from_request()
+    if MasterData.query.filter_by(category=dto.category, code=dto.code).first():
         abort(409, description="Master data code already exists in this category.")
 
     item = MasterData(
-        category=payload["category"],
-        code=payload["code"],
-        label=payload["label"],
-        is_active=bool(payload.get("is_active", True)),
+        category=dto.category,
+        code=dto.code,
+        label=dto.label,
+        is_active=dto.is_active,
     )
     db.session.add(item)
     db.session.flush()
@@ -392,8 +378,8 @@ def update_master_data(item_id: int):
     if item is None or item.is_deleted:
         abort(404, description="Master data item not found.")
 
-    payload = get_json_object()
-    diff = _apply_model_updates(item, payload, {"label", "is_active"})
+    dto = MasterDataUpdateDTO.from_request()
+    diff = apply_dto_updates(item, dto, {"label", "is_active"})
     if not diff["after"]:
         abort(400, description="No valid fields provided for update.")
 

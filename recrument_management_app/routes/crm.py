@@ -3,6 +3,20 @@
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import func
 
+from recrument_management_app.dtos.base import apply_dto_updates
+from recrument_management_app.dtos.crm import (
+    AgreementCreateDTO,
+    AgreementUpdateDTO,
+    ClientContactCreateDTO,
+    ClientContactUpdateDTO,
+    ClientCreateDTO,
+    ClientUpdateDTO,
+    LeadActivityCreateDTO,
+    LeadConvertDTO,
+    LeadCreateDTO,
+    LeadUpdateDTO,
+    ProposalCreateDTO,
+)
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import (
     Agreement,
@@ -12,26 +26,21 @@ from recrument_management_app.models.crm import (
     LeadActivity,
     Proposal,
 )
-from recrument_management_app.routes.helpers import get_json_object, require_fields
+from recrument_management_app.routes.helpers import get_json_object
 from recrument_management_app.security.rbac import is_limited_only, require_permission
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.events import emit_domain_event
-from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.crm_service import (
     approve_agreement,
     convert_lead_to_client,
     create_agreement_version,
     generate_code,
-    parse_iso_date,
-    parse_iso_datetime,
-    validate_fee,
 )
+from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.state_machine import (
     AGREEMENT_TRANSITIONS,
     CLIENT_TRANSITIONS,
-    LEAD_ACTIVITY_TYPES,
     LEAD_TRANSITIONS,
-    PROPOSAL_STATUSES,
     validate_transition,
 )
 
@@ -98,33 +107,25 @@ def list_leads():
 @crm_bp.post("/leads")
 @require_permission("leads", "create")
 def create_lead():
-    payload = get_json_object()
-    require_fields(payload, ("company_name", "contact_name"))
-
-    assigned_to_id = payload.get("assigned_to_id")
+    dto = LeadCreateDTO.from_request()
+    assigned_to_id = dto.assigned_to_id
     if g.permission_scope in ("assigned", "own") or assigned_to_id is None:
         assigned_to_id = g.current_user.id
 
-    next_follow_up = (
-        parse_iso_datetime(payload["next_follow_up_at"], "next_follow_up_at")
-        if payload.get("next_follow_up_at")
-        else None
-    )
-
-    initial_status = payload.get("status", "assigned" if assigned_to_id else "new")
+    initial_status = dto.status or ("assigned" if assigned_to_id else "new")
     if initial_status not in LEAD_TRANSITIONS:
         abort(400, description=f"Invalid lead status '{initial_status}'.")
 
     lead = Lead(
         code=generate_code(Lead, "LEAD"),
-        company_name=payload["company_name"],
-        contact_name=payload["contact_name"],
-        email=payload.get("email", ""),
-        phone=payload.get("phone", ""),
-        industry=payload.get("industry", ""),
-        source=payload.get("source", ""),
+        company_name=dto.company_name,
+        contact_name=dto.contact_name,
+        email=dto.email,
+        phone=dto.phone,
+        industry=dto.industry,
+        source=dto.source,
         status=initial_status,
-        next_follow_up_at=next_follow_up,
+        next_follow_up_at=dto.next_follow_up_at,
         assigned_to_id=assigned_to_id,
         created_by_id=g.current_user.id,
     )
@@ -154,31 +155,22 @@ def get_lead(lead_id: int):
 @require_permission("leads", "manage")
 def update_lead(lead_id: int):
     lead = _get_lead_or_404(lead_id)
-    payload = get_json_object()
+    dto = LeadUpdateDTO.from_request()
     before = lead.to_dict()
 
-    if "status" in payload and payload["status"] != lead.status:
-        target_status = payload["status"]
-        validate_transition(LEAD_TRANSITIONS, lead.status, target_status, "lead")
-        if target_status == "lost" and not (
-            payload.get("lost_reason") or lead.lost_reason
-        ):
+    if dto.has_field("status") and dto.status != lead.status:
+        validate_transition(LEAD_TRANSITIONS, lead.status, dto.status, "lead")
+        if dto.status == "lost" and not (dto.lost_reason or lead.lost_reason):
             abort(400, description="lost_reason is required when marking a lead as lost.")
-        lead.status = target_status
+        lead.status = dto.status
 
-    for field in ("company_name", "contact_name", "email", "phone", "industry", "source", "lost_reason"):
-        if field in payload:
-            setattr(lead, field, payload[field])
-
-    if "next_follow_up_at" in payload:
-        lead.next_follow_up_at = (
-            parse_iso_datetime(payload["next_follow_up_at"], "next_follow_up_at")
-            if payload["next_follow_up_at"]
-            else None
-        )
-
-    if "assigned_to_id" in payload and g.permission_scope == "all":
-        lead.assigned_to_id = payload["assigned_to_id"]
+    apply_dto_updates(
+        lead,
+        dto,
+        {"company_name", "contact_name", "email", "phone", "industry", "source", "lost_reason", "next_follow_up_at"},
+    )
+    if dto.has_field("assigned_to_id") and g.permission_scope == "all":
+        lead.assigned_to_id = dto.assigned_to_id
 
     after = lead.to_dict()
     record_audit_log("lead", "update", lead.id, before, after)
@@ -190,8 +182,8 @@ def update_lead(lead_id: int):
 @require_permission("leads", "manage")
 def convert_lead(lead_id: int):
     lead = _get_lead_or_404(lead_id)
-    payload = get_json_object() if request.data else {}
-    client = convert_lead_to_client(lead, g.current_user, payload)
+    dto = LeadConvertDTO.from_request(allow_empty_body=True)
+    client = convert_lead_to_client(lead, g.current_user, dto.provided_dict())
     db.session.commit()
     return jsonify({"lead": lead.to_dict(), "client": client.to_dict(include_contacts=True)}), 201
 
@@ -210,27 +202,14 @@ def list_lead_activities(lead_id: int):
 @require_permission("leads", "manage")
 def create_lead_activity(lead_id: int):
     lead = _get_lead_or_404(lead_id)
-    payload = get_json_object()
-    require_fields(payload, ("activity_type", "summary"))
+    dto = LeadActivityCreateDTO.from_request()
 
-    activity_type = payload["activity_type"]
-    if activity_type not in LEAD_ACTIVITY_TYPES:
-        abort(
-            400,
-            description=f"Invalid activity_type '{activity_type}'. Allowed: {', '.join(sorted(LEAD_ACTIVITY_TYPES))}.",
-        )
-
-    scheduled_at = (
-        parse_iso_datetime(payload["scheduled_at"], "scheduled_at")
-        if payload.get("scheduled_at")
-        else None
-    )
     activity = LeadActivity(
         lead_id=lead.id,
         user_id=g.current_user.id,
-        activity_type=activity_type,
-        summary=payload["summary"],
-        scheduled_at=scheduled_at,
+        activity_type=dto.activity_type,
+        summary=dto.summary,
+        scheduled_at=dto.scheduled_at,
     )
     db.session.add(activity)
     db.session.commit()
@@ -251,13 +230,7 @@ def list_proposals(lead_id: int):
 @require_permission("leads", "manage")
 def create_proposal(lead_id: int):
     lead = _get_lead_or_404(lead_id)
-    payload = get_json_object()
-    require_fields(payload, ("fee_type", "fee_value"))
-
-    fee_value = validate_fee(payload["fee_type"], payload["fee_value"])
-    status = payload.get("status", "draft")
-    if status not in PROPOSAL_STATUSES:
-        abort(400, description=f"Invalid proposal status '{status}'.")
+    dto = ProposalCreateDTO.from_request()
 
     max_ver = (
         db.session.query(func.max(Proposal.version)).filter_by(lead_id=lead.id).scalar() or 0
@@ -265,13 +238,13 @@ def create_proposal(lead_id: int):
     proposal = Proposal(
         lead_id=lead.id,
         version=max_ver + 1,
-        fee_type=payload["fee_type"],
-        fee_value=fee_value,
-        currency=payload.get("currency", "USD"),
-        payment_terms_days=int(payload.get("payment_terms_days", 30)),
-        guarantee_days=int(payload.get("guarantee_days", 90)),
-        terms_text=payload.get("terms_text", ""),
-        status=status,
+        fee_type=dto.fee_type,
+        fee_value=dto.fee_value,
+        currency=dto.currency,
+        payment_terms_days=dto.payment_terms_days,
+        guarantee_days=dto.guarantee_days,
+        terms_text=dto.terms_text,
+        status=dto.status,
         created_by_id=g.current_user.id,
     )
     db.session.add(proposal)
@@ -302,26 +275,23 @@ def list_clients():
 @crm_bp.post("/clients")
 @require_permission("clients", "manage")
 def create_client():
-    payload = get_json_object()
-    require_fields(payload, ("name",))
-
-    account_manager_id = payload.get("account_manager_id")
+    dto = ClientCreateDTO.from_request()
+    account_manager_id = dto.account_manager_id
     if g.permission_scope in ("assigned", "own") or account_manager_id is None:
         account_manager_id = g.current_user.id
 
-    status = payload.get("status", "draft")
-    if status not in CLIENT_TRANSITIONS:
-        abort(400, description=f"Invalid client status '{status}'.")
+    if dto.status not in CLIENT_TRANSITIONS:
+        abort(400, description=f"Invalid client status '{dto.status}'.")
 
     client = Client(
         code=generate_code(Client, "CLI"),
-        name=payload["name"],
-        industry=payload.get("industry", ""),
-        company_reg=payload.get("company_reg", ""),
-        address=payload.get("address", ""),
-        billing_info_json=payload.get("billing_info", {}),
+        name=dto.name,
+        industry=dto.industry,
+        company_reg=dto.company_reg,
+        address=dto.address,
+        billing_info_json=dto.billing_info,
         account_manager_id=account_manager_id,
-        status=status,
+        status=dto.status,
     )
     db.session.add(client)
     db.session.flush()
@@ -341,20 +311,26 @@ def get_client(client_id: int):
 @require_permission("clients", "manage")
 def update_client(client_id: int):
     client = _get_client_or_404(client_id)
-    payload = get_json_object()
+    dto = ClientUpdateDTO.from_request()
     before = client.to_dict()
 
-    if "status" in payload and payload["status"] != client.status:
-        validate_transition(CLIENT_TRANSITIONS, client.status, payload["status"], "client")
-        client.status = payload["status"]
+    if dto.has_field("status") and dto.status != client.status:
+        validate_transition(CLIENT_TRANSITIONS, client.status, dto.status, "client")
+        client.status = dto.status
 
-    for field in ("name", "industry", "company_reg", "address"):
-        if field in payload:
-            setattr(client, field, payload[field])
-    if "billing_info" in payload:
-        client.billing_info_json = payload["billing_info"]
-    if "account_manager_id" in payload and g.permission_scope == "all":
-        client.account_manager_id = payload["account_manager_id"]
+    apply_dto_updates(
+        client,
+        dto,
+        {
+            "name": "name",
+            "industry": "industry",
+            "company_reg": "company_reg",
+            "address": "address",
+            "billing_info": "billing_info_json",
+        },
+    )
+    if dto.has_field("account_manager_id") and g.permission_scope == "all":
+        client.account_manager_id = dto.account_manager_id
 
     after = client.to_dict()
     record_audit_log("client", "update", client.id, before, after)
@@ -366,29 +342,27 @@ def update_client(client_id: int):
 @require_permission("clients", "view")
 def list_client_contacts(client_id: int):
     client = _get_client_or_404(client_id)
-    return jsonify({"items": [c.to_dict() for c in client.contacts]}), 200
+    return jsonify({"items": [c.to_dict() for c in client.contacts if not c.is_deleted]}), 200
 
 
 @crm_bp.post("/clients/<int:client_id>/contacts")
 @require_permission("clients", "manage")
 def create_client_contact(client_id: int):
     client = _get_client_or_404(client_id)
-    payload = get_json_object()
-    require_fields(payload, ("name",))
+    dto = ClientContactCreateDTO.from_request()
 
-    is_primary = bool(payload.get("is_primary", False))
-    if is_primary:
+    if dto.is_primary:
         for existing in client.contacts:
             existing.is_primary = False
 
     contact = ClientContact(
         client_id=client.id,
-        name=payload["name"],
-        email=payload.get("email", ""),
-        phone=payload.get("phone", ""),
-        title=payload.get("title", ""),
-        is_primary=is_primary,
-        is_active=bool(payload.get("is_active", True)),
+        name=dto.name,
+        email=dto.email,
+        phone=dto.phone,
+        title=dto.title,
+        is_primary=dto.is_primary,
+        is_active=dto.is_active,
     )
     db.session.add(contact)
     db.session.commit()
@@ -400,18 +374,15 @@ def create_client_contact(client_id: int):
 def update_client_contact(client_id: int, contact_id: int):
     client = _get_client_or_404(client_id)
     contact = ClientContact.query.filter_by(id=contact_id, client_id=client.id).first()
-    if contact is None:
+    if contact is None or contact.is_deleted:
         abort(404, description="Client contact not found.")
 
-    payload = get_json_object()
-    if payload.get("is_primary"):
+    dto = ClientContactUpdateDTO.from_request()
+    if dto.is_primary:
         for existing in client.contacts:
             existing.is_primary = existing.id == contact.id
 
-    for field in ("name", "email", "phone", "title", "is_active"):
-        if field in payload:
-            setattr(contact, field, payload[field])
-
+    apply_dto_updates(contact, dto, {"name", "email", "phone", "title", "is_active"})
     db.session.commit()
     return jsonify(contact.to_dict()), 200
 
@@ -426,10 +397,7 @@ def list_agreements():
     if g.permission_scope in ("assigned", "own"):
         query = query.join(Client).filter(Client.account_manager_id == g.current_user.id)
 
-    for arg, col in (
-        ("client_id", Agreement.client_id),
-        ("status", Agreement.status),
-    ):
+    for arg, col in (("client_id", Agreement.client_id), ("status", Agreement.status)):
         val = request.args.get(arg)
         if val:
             query = query.filter(col == val)
@@ -445,22 +413,17 @@ def list_agreements():
 @crm_bp.post("/agreements")
 @require_permission("agreements", "manage")
 def create_agreement():
-    payload = get_json_object()
-    require_fields(payload, ("client_id", "start_date", "expiry_date", "fee_type", "fee_value"))
+    dto = AgreementCreateDTO.from_request()
 
-    client = db.session.get(Client, payload["client_id"])
+    client = db.session.get(Client, dto.client_id)
     if client is None or client.is_deleted:
         abort(404, description="Client not found.")
     _check_client_access(client)
 
-    start_date = parse_iso_date(payload["start_date"], "start_date")
-    expiry_date = parse_iso_date(payload["expiry_date"], "expiry_date")
-    if expiry_date < start_date:
+    if dto.expiry_date < dto.start_date:
         abort(400, description="expiry_date cannot be before start_date.")
 
-    fee_value = validate_fee(payload["fee_type"], payload["fee_value"])
-    agreement_number = payload.get("agreement_number") or generate_code(Agreement, "AGR")
-
+    agreement_number = dto.agreement_number or generate_code(Agreement, "AGR")
     if Agreement.query.filter_by(agreement_number=agreement_number).first():
         abort(409, description="agreement_number already exists. Use /new-version to add a version.")
 
@@ -468,16 +431,16 @@ def create_agreement():
         client_id=client.id,
         agreement_number=agreement_number,
         version=1,
-        start_date=start_date,
-        expiry_date=expiry_date,
-        fee_type=payload["fee_type"],
-        fee_value=fee_value,
-        currency=payload.get("currency", "USD"),
-        payment_terms_days=int(payload.get("payment_terms_days", 30)),
-        guarantee_days=int(payload.get("guarantee_days", 90)),
-        replacement_policy=payload.get("replacement_policy", ""),
-        refund_policy=payload.get("refund_policy", ""),
-        signed_document_ref=payload.get("signed_document_ref", ""),
+        start_date=dto.start_date,
+        expiry_date=dto.expiry_date,
+        fee_type=dto.fee_type,
+        fee_value=dto.fee_value,
+        currency=dto.currency,
+        payment_terms_days=dto.payment_terms_days,
+        guarantee_days=dto.guarantee_days,
+        replacement_policy=dto.replacement_policy,
+        refund_policy=dto.refund_policy,
+        signed_document_ref=dto.signed_document_ref,
         status="draft",
         is_current=False,
         created_by_id=g.current_user.id,
@@ -504,31 +467,27 @@ def update_agreement(agreement_id: int):
     if agreement.status != "draft":
         abort(400, description="Only draft agreements can be edited directly; create a new version instead.")
 
-    payload = get_json_object()
+    dto = AgreementUpdateDTO.from_request()
     before = agreement.to_dict()
 
-    if "start_date" in payload:
-        agreement.start_date = parse_iso_date(payload["start_date"], "start_date")
-    if "expiry_date" in payload:
-        agreement.expiry_date = parse_iso_date(payload["expiry_date"], "expiry_date")
+    apply_dto_updates(
+        agreement,
+        dto,
+        {
+            "start_date",
+            "expiry_date",
+            "fee_type",
+            "fee_value",
+            "currency",
+            "payment_terms_days",
+            "guarantee_days",
+            "replacement_policy",
+            "refund_policy",
+            "signed_document_ref",
+        },
+    )
     if agreement.expiry_date < agreement.start_date:
         abort(400, description="expiry_date cannot be before start_date.")
-
-    if "fee_type" in payload or "fee_value" in payload:
-        fee_type = payload.get("fee_type", agreement.fee_type)
-        agreement.fee_value = validate_fee(fee_type, payload.get("fee_value", agreement.fee_value))
-        agreement.fee_type = fee_type
-
-    for field in (
-        "currency",
-        "payment_terms_days",
-        "guarantee_days",
-        "replacement_policy",
-        "refund_policy",
-        "signed_document_ref",
-    ):
-        if field in payload:
-            setattr(agreement, field, payload[field])
 
     after = agreement.to_dict()
     record_audit_log("agreement", "update", agreement.id, before, after)

@@ -4,36 +4,41 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, g, jsonify, request
 
+from recrument_management_app.dtos.base import apply_dto_updates
+from recrument_management_app.dtos.selection import (
+    InterviewCreateDTO,
+    InterviewFeedbackCreateDTO,
+    InterviewUpdateDTO,
+    OfferCreateDTO,
+    OfferRespondDTO,
+    PlacementCreateDTO,
+    PlacementUpdateDTO,
+)
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Client
-from recrument_management_app.models.recruitment import Application, Job, JobAssignment
+from recrument_management_app.models.recruitment import Application, JobAssignment
 from recrument_management_app.models.selection import (
     Interview,
     InterviewFeedback,
     Offer,
     Placement,
 )
-from recrument_management_app.routes.helpers import get_json_object, require_fields
 from recrument_management_app.security.rbac import is_limited_only, require_permission
 from recrument_management_app.security.scopes import (
     check_application_access,
     scope_applications_query,
 )
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.crm_service import parse_iso_datetime
 from recrument_management_app.services.events import emit_domain_event
-from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.recruitment_service import transition_application_stage
 from recrument_management_app.services.selection_service import (
     confirm_placement,
     create_offer_version,
     respond_to_offer,
 )
+from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.state_machine import (
-    INTERVIEW_RESULTS,
-    INTERVIEW_ROUNDS,
     INTERVIEW_TRANSITIONS,
-    INTERVIEW_TYPES,
     OFFER_TRANSITIONS,
     PLACEMENT_TRANSITIONS,
     validate_transition,
@@ -79,10 +84,8 @@ def list_interviews():
 @selection_bp.post("/interviews")
 @require_permission("interviews", "manage")
 def create_interview():
-    payload = get_json_object()
-    require_fields(payload, ("application_id", "scheduled_at"))
-
-    app_record = _get_scoped_application(payload["application_id"])
+    dto = InterviewCreateDTO.from_request()
+    app_record = _get_scoped_application(dto.application_id)
     if app_record.stage not in ("submitted", "interviewing"):
         abort(
             400,
@@ -92,23 +95,14 @@ def create_interview():
             ),
         )
 
-    round_name = payload.get("round_name", "hr")
-    if round_name not in INTERVIEW_ROUNDS:
-        abort(400, description=f"Invalid round_name '{round_name}'.")
-    interview_type = payload.get("interview_type", "online")
-    if interview_type not in INTERVIEW_TYPES:
-        abort(400, description=f"Invalid interview_type '{interview_type}'.")
-
-    scheduled_at = parse_iso_datetime(payload["scheduled_at"], "scheduled_at")
-
     interview = Interview(
         application_id=app_record.id,
-        round_name=round_name,
-        interview_type=interview_type,
-        scheduled_at=scheduled_at,
-        timezone=payload.get("timezone", "UTC"),
-        location_or_link=payload.get("location_or_link", ""),
-        interviewer_names_json=payload.get("interviewer_names", []),
+        round_name=dto.round_name,
+        interview_type=dto.interview_type,
+        scheduled_at=dto.scheduled_at,
+        timezone=dto.timezone,
+        location_or_link=dto.location_or_link,
+        interviewer_names_json=dto.interviewer_names,
         status="scheduled",
         result="pending",
         created_by_id=g.current_user.id,
@@ -118,7 +112,7 @@ def create_interview():
 
     if app_record.stage == "submitted":
         transition_application_stage(
-            app_record, "interviewing", g.current_user, notes=f"Scheduled {round_name} interview"
+            app_record, "interviewing", g.current_user, notes=f"Scheduled {dto.round_name} interview"
         )
 
     record_audit_log("interview", "create", interview.id, None, interview.to_dict())
@@ -151,28 +145,29 @@ def update_interview(interview_id: int):
         abort(404, description="Interview not found.")
     _get_scoped_application(interview.application_id)
 
-    payload = get_json_object()
+    dto = InterviewUpdateDTO.from_request()
     before = interview.to_dict()
 
-    if "status" in payload and payload["status"] != interview.status:
-        validate_transition(INTERVIEW_TRANSITIONS, interview.status, payload["status"], "interview")
-        interview.status = payload["status"]
+    if dto.has_field("status") and dto.status != interview.status:
+        validate_transition(INTERVIEW_TRANSITIONS, interview.status, dto.status, "interview")
+        interview.status = dto.status
 
-    if "result" in payload:
-        if payload["result"] not in INTERVIEW_RESULTS:
-            abort(400, description=f"Invalid interview result '{payload['result']}'.")
-        interview.result = payload["result"]
+    if dto.has_field("scheduled_at") and not dto.has_field("status") and interview.status == "scheduled":
+        interview.status = "rescheduled"
 
-    if "scheduled_at" in payload:
-        interview.scheduled_at = parse_iso_datetime(payload["scheduled_at"], "scheduled_at")
-        if "status" not in payload and interview.status == "scheduled":
-            interview.status = "rescheduled"
-
-    for field in ("timezone", "location_or_link", "round_name", "interview_type"):
-        if field in payload:
-            setattr(interview, field, payload[field])
-    if "interviewer_names" in payload:
-        interview.interviewer_names_json = payload["interviewer_names"]
+    apply_dto_updates(
+        interview,
+        dto,
+        {
+            "scheduled_at": "scheduled_at",
+            "result": "result",
+            "timezone": "timezone",
+            "location_or_link": "location_or_link",
+            "round_name": "round_name",
+            "interview_type": "interview_type",
+            "interviewer_names": "interviewer_names_json",
+        },
+    )
 
     after = interview.to_dict()
     record_audit_log("interview", "update", interview.id, before, after)
@@ -188,31 +183,24 @@ def add_interview_feedback(interview_id: int):
         abort(404, description="Interview not found.")
     _get_scoped_application(interview.application_id)
 
-    payload = get_json_object()
-    require_fields(payload, ("recommendation",))
-    recommendation = payload["recommendation"]
-    if recommendation not in ("pass", "fail", "hold"):
-        abort(400, description="recommendation must be 'pass', 'fail', or 'hold'.")
-
+    dto = InterviewFeedbackCreateDTO.from_request()
     feedback = InterviewFeedback(
         interview_id=interview.id,
         reviewer_user_id=g.current_user.id,
-        score=payload.get("score"),
-        recommendation=recommendation,
-        comments=payload.get("comments", ""),
-        is_internal=bool(payload.get("is_internal", True)),
+        score=dto.score,
+        recommendation=dto.recommendation,
+        comments=dto.comments,
+        is_internal=dto.is_internal,
     )
     db.session.add(feedback)
 
     if interview.status in ("scheduled", "rescheduled"):
         interview.status = "completed"
-    if "result" in payload:
-        if payload["result"] not in INTERVIEW_RESULTS:
-            abort(400, description=f"Invalid interview result '{payload['result']}'.")
-        interview.result = payload["result"]
-    elif recommendation == "pass":
+    if dto.has_field("result") and dto.result:
+        interview.result = dto.result
+    elif dto.recommendation == "pass":
         interview.result = "passed"
-    elif recommendation == "fail":
+    elif dto.recommendation == "fail":
         interview.result = "failed"
 
     db.session.flush()
@@ -256,10 +244,9 @@ def list_offers():
 @selection_bp.post("/offers")
 @require_permission("offers", "manage")
 def create_offer():
-    payload = get_json_object()
-    require_fields(payload, ("application_id", "offered_salary"))
-    app_record = _get_scoped_application(payload["application_id"])
-    offer = create_offer_version(app_record, payload, g.current_user)
+    dto = OfferCreateDTO.from_request()
+    app_record = _get_scoped_application(dto.application_id)
+    offer = create_offer_version(app_record, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(offer.to_dict()), 201
 
@@ -332,9 +319,8 @@ def respond_offer(offer_id: int):
         abort(404, description="Offer not found.")
     app_record = _get_scoped_application(offer.application_id)
 
-    payload = get_json_object()
-    require_fields(payload, ("response",))
-    updated = respond_to_offer(offer, app_record, payload, g.current_user)
+    dto = OfferRespondDTO.from_request()
+    updated = respond_to_offer(offer, app_record, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(updated.to_dict()), 200
 
@@ -375,10 +361,9 @@ def list_placements():
 @selection_bp.post("/placements")
 @require_permission("placements", "manage")
 def create_placement():
-    payload = get_json_object()
-    require_fields(payload, ("application_id", "joining_evidence"))
-    app_record = _get_scoped_application(payload["application_id"])
-    placement = confirm_placement(app_record, payload, g.current_user)
+    dto = PlacementCreateDTO.from_request()
+    app_record = _get_scoped_application(dto.application_id)
+    placement = confirm_placement(app_record, dto.provided_dict(), g.current_user)
     db.session.commit()
     return jsonify(placement.to_dict()), 201
 
@@ -401,13 +386,11 @@ def update_placement(placement_id: int):
         abort(404, description="Placement not found.")
     _get_scoped_application(placement.application_id)
 
-    payload = get_json_object()
+    dto = PlacementUpdateDTO.from_request()
     before = placement.to_dict()
-    if "status" in payload and payload["status"] != placement.status:
-        validate_transition(PLACEMENT_TRANSITIONS, placement.status, payload["status"], "placement")
-        placement.status = payload["status"]
-    else:
-        abort(400, description="No valid fields provided for update.")
+    if dto.status != placement.status:
+        validate_transition(PLACEMENT_TRANSITIONS, placement.status, dto.status, "placement")
+        placement.status = dto.status
 
     record_audit_log("placement", "update", placement.id, before, placement.to_dict())
     db.session.commit()
