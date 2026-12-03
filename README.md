@@ -29,6 +29,13 @@ python app.py
 
 The API listens on `http://127.0.0.1:5000`.
 
+## Swagger UI & OpenAPI Spec
+
+- Swagger UI: `http://127.0.0.1:5000/api/docs`
+- OpenAPI 3.0.3 JSON: `http://127.0.0.1:5000/api/openapi.json`
+
+Use `POST /api/v1/auth/login` with `admin@agency.local` / `Admin123!`, copy `access_token`, and click **Authorize** in Swagger UI to test protected endpoints.
+
 ## Run Tests
 
 ```bash

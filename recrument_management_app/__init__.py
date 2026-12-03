@@ -6,6 +6,11 @@ from flask import Flask, jsonify
 from recrument_management_app.config import INSTANCE_DIR, get_config
 from recrument_management_app.errors import register_error_handlers
 from recrument_management_app.extensions import db, jwt
+from recrument_management_app.openapi import (
+    SWAGGER_URL,
+    create_swagger_ui_blueprint,
+    docs_bp,
+)
 from recrument_management_app.routes.admin import admin_bp
 from recrument_management_app.routes.auth import auth_bp
 from recrument_management_app.routes.health import health_bp
@@ -78,8 +83,10 @@ def create_app(config_name: str | None = None) -> Flask:
 
     register_error_handlers(app)
 
-    # Health & Phase 1 v1 APIs
+    # Health, Swagger/OpenAPI Docs & Phase 1 v1 APIs
     app.register_blueprint(health_bp, url_prefix="/api")
+    app.register_blueprint(docs_bp, url_prefix="/api")
+    app.register_blueprint(create_swagger_ui_blueprint(), url_prefix=SWAGGER_URL)
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/v1")
 
