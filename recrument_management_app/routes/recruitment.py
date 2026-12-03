@@ -348,6 +348,35 @@ def request_job_changes(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
+@recruitment_bp.post("/jobs/<int:job_id>/offline")
+@require_permission("jobs", "view")
+def take_job_offline(job_id: int):
+    job = _get_job_or_404(job_id)
+    can_manage = resolve_user_scope(g.current_user, "jobs", "manage") is not None
+    can_approve = resolve_user_scope(g.current_user, "jobs", "approve") is not None
+    is_creator = (
+        resolve_user_scope(g.current_user, "jobs", "create") is not None
+        and job.created_by_id == g.current_user.id
+    )
+    if not (can_manage or can_approve or is_creator):
+        abort(403, description="Permission denied to take this job offline.")
+    transition_job_status(job, "offline", g.current_user)
+    job.is_public = False
+    db.session.commit()
+    return jsonify(job.to_dict(include_assignments=True)), 200
+
+
+@recruitment_bp.post("/jobs/<int:job_id>/reopen")
+@require_permission("jobs", "approve")
+def reopen_job(job_id: int):
+    job = _get_job_or_404(job_id)
+    if job.status not in ("offline", "on_hold"):
+        abort(400, description="Only 'offline' or 'on_hold' jobs can be reopened to open.")
+    transition_job_status(job, "open", g.current_user)
+    db.session.commit()
+    return jsonify(job.to_dict(include_assignments=True)), 200
+
+
 @recruitment_bp.post("/jobs/<int:job_id>/assignments")
 @require_permission("jobs", "approve")
 def assign_job_recruiter(job_id: int):

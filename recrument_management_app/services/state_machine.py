@@ -33,13 +33,14 @@ PROPOSAL_STATUSES = {"draft", "sent", "negotiating", "accepted", "rejected"}
 LEAD_ACTIVITY_TYPES = {"call", "email", "meeting", "note", "follow_up"}
 
 JOB_TRANSITIONS: dict[str, set[str]] = {
-    "draft": {"pending_approval", "cancelled"},
-    "pending_approval": {"open", "draft", "cancelled"},
-    "open": {"in_progress", "on_hold", "closed", "cancelled", "expired"},
-    "in_progress": {"partially_filled", "filled", "on_hold", "closed", "cancelled", "expired"},
-    "partially_filled": {"filled", "on_hold", "closed", "cancelled"},
+    "draft": {"pending_approval", "offline", "cancelled"},
+    "pending_approval": {"open", "draft", "offline", "cancelled"},
+    "open": {"in_progress", "on_hold", "offline", "closed", "cancelled", "expired"},
+    "in_progress": {"partially_filled", "filled", "on_hold", "offline", "closed", "cancelled", "expired"},
+    "partially_filled": {"filled", "on_hold", "offline", "closed", "cancelled"},
     "filled": {"closed"},
-    "on_hold": {"open", "in_progress", "partially_filled", "closed", "cancelled"},
+    "on_hold": {"open", "in_progress", "partially_filled", "offline", "closed", "cancelled"},
+    "offline": {"open", "draft", "in_progress", "partially_filled", "on_hold", "closed", "cancelled"},
     "closed": set(),
     "cancelled": set(),
     "expired": set(),

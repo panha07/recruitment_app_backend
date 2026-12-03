@@ -1211,6 +1211,24 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "Job returned to draft"}, **_error_responses(400, 401, 403, 404)},
             }
         },
+        "/api/v1/jobs/{job_id}/offline": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Take job offline and hide from public listings",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job marked offline"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/reopen": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Reopen an offline or on-hold job to open",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job reopened"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
         "/api/v1/jobs/{job_id}/assignments": {
             "post": {
                 "tags": ["Recruitment - Jobs"],
