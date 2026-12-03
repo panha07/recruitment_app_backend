@@ -1496,6 +1496,20 @@ export function JobsView({
                   />
                 </label>
 
+                <div className="field">
+                  <span>Gender</span>
+                  <SearchableSelect
+                    ariaLabel="Select preferred gender"
+                    value={form.gender}
+                    onChange={(val) => setForm((f) => ({ ...f, gender: val }))}
+                    options={[
+                      { value: "both", label: "Both" },
+                      { value: "male", label: "Male" },
+                      { value: "female", label: "Female" },
+                    ]}
+                  />
+                </div>
+
                 <label className="field">
                   <span>Min Salary ({form.currency})</span>
                   <input
