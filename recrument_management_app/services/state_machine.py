@@ -32,6 +32,48 @@ FEE_TYPES = {"fixed", "monthly_pct", "annual_pct", "retainer", "custom"}
 PROPOSAL_STATUSES = {"draft", "sent", "negotiating", "accepted", "rejected"}
 LEAD_ACTIVITY_TYPES = {"call", "email", "meeting", "note", "follow_up"}
 
+JOB_TRANSITIONS: dict[str, set[str]] = {
+    "draft": {"pending_approval", "cancelled"},
+    "pending_approval": {"open", "draft", "cancelled"},
+    "open": {"in_progress", "on_hold", "closed", "cancelled", "expired"},
+    "in_progress": {"partially_filled", "filled", "on_hold", "closed", "cancelled", "expired"},
+    "partially_filled": {"filled", "on_hold", "closed", "cancelled"},
+    "filled": {"closed"},
+    "on_hold": {"open", "in_progress", "partially_filled", "closed", "cancelled"},
+    "closed": set(),
+    "cancelled": set(),
+    "expired": set(),
+}
+
+CANDIDATE_STATUSES = {"active", "unavailable", "archived"}
+
+APPLICATION_TRANSITIONS: dict[str, set[str]] = {
+    "applied": {"screening", "shortlisted", "rejected", "withdrawn"},
+    "screening": {"shortlisted", "rejected", "withdrawn"},
+    "shortlisted": {"submitted", "rejected", "withdrawn"},
+    "submitted": {"interviewing", "offered", "rejected", "withdrawn"},
+    "interviewing": {"offered", "rejected", "withdrawn"},
+    "offered": {"accepted", "offer_declined", "withdrawn", "rejected"},
+    "accepted": {"placed", "no_show", "withdrawn"},
+    "placed": set(),
+    "rejected": set(),
+    "withdrawn": set(),
+    "offer_declined": set(),
+    "no_show": set(),
+}
+
+APPLICATION_OUTCOME_STAGES = {"rejected", "withdrawn", "offer_declined", "no_show"}
+KANBAN_STAGES = (
+    "applied",
+    "screening",
+    "shortlisted",
+    "submitted",
+    "interviewing",
+    "offered",
+    "accepted",
+    "placed",
+)
+
 
 def validate_transition(
     transitions: dict[str, set[str]],

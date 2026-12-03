@@ -15,9 +15,8 @@ from recrument_management_app.routes.admin import admin_bp
 from recrument_management_app.routes.auth import auth_bp
 from recrument_management_app.routes.crm import crm_bp
 from recrument_management_app.routes.health import health_bp
-from recrument_management_app.routes.recruitment import candidates_bp, jobs_bp
+from recrument_management_app.routes.recruitment import recruitment_bp
 from recrument_management_app.seed import seed_defaults
-from recrument_management_app.store import InMemoryStore
 
 
 def _register_jwt_error_handlers() -> None:
@@ -77,24 +76,16 @@ def create_app(config_name: str | None = None) -> Flask:
     # Ensure all models are imported before create_all()
     from recrument_management_app import models  # noqa: F401
 
-    app.extensions["stores"] = {
-        "jobs": InMemoryStore(),
-        "candidates": InMemoryStore(),
-    }
-
     register_error_handlers(app)
 
-    # Health, Swagger/OpenAPI Docs & Phase 1 v1 APIs
+    # Health, Swagger/OpenAPI Docs & v1 APIs
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(docs_bp, url_prefix="/api")
     app.register_blueprint(create_swagger_ui_blueprint(), url_prefix=SWAGGER_URL)
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/v1")
     app.register_blueprint(crm_bp, url_prefix="/api/v1")
-
-    # Starter in-memory endpoints (to be replaced by SQLAlchemy modules in Phase 3)
-    app.register_blueprint(jobs_bp, url_prefix="/api/jobs")
-    app.register_blueprint(candidates_bp, url_prefix="/api/candidates")
+    app.register_blueprint(recruitment_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 

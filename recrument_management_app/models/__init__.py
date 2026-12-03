@@ -20,14 +20,28 @@ from recrument_management_app.models.foundation import (
     Team,
     User,
 )
+from recrument_management_app.models.recruitment import (
+    Application,
+    ApplicationHistory,
+    Candidate,
+    CandidateDocument,
+    Job,
+    JobAssignment,
+)
 
 __all__ = [
     "Agreement",
+    "Application",
+    "ApplicationHistory",
     "AuditLog",
     "Branch",
+    "Candidate",
+    "CandidateDocument",
     "Client",
     "ClientContact",
     "Department",
+    "Job",
+    "JobAssignment",
     "Lead",
     "LeadActivity",
     "MasterData",

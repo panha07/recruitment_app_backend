@@ -1,0 +1,196 @@
+"""Core recruitment services: duplicate detection, candidate merge, job matching, ATS transitions."""
+
+import re
+from typing import Any
+
+from flask import abort
+from sqlalchemy import or_
+
+from recrument_management_app.extensions import db
+from recrument_management_app.models.foundation import User
+from recrument_management_app.models.recruitment import (
+    Application,
+    ApplicationHistory,
+    Candidate,
+    CandidateDocument,
+    Job,
+)
+from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.state_machine import (
+    APPLICATION_OUTCOME_STAGES,
+    APPLICATION_TRANSITIONS,
+    JOB_TRANSITIONS,
+    validate_transition,
+)
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def normalize_phone(phone: str) -> str:
+    return re.sub(r"[\s\-().]", "", phone.strip())
+
+
+def find_duplicate_candidates(
+    email: str, phone: str = "", exclude_id: int | None = None
+) -> list[Candidate]:
+    """Find existing non-archived candidates matching email or phone."""
+    norm_email = normalize_email(email)
+    norm_phone = normalize_phone(phone) if phone else ""
+
+    conditions = [Candidate.email == norm_email]
+    if norm_phone:
+        conditions.append(Candidate.phone == norm_phone)
+
+    query = Candidate.query.filter(Candidate.status != "archived").filter(or_(*conditions))
+    if exclude_id is not None:
+        query = query.filter(Candidate.id != exclude_id)
+    return query.all()
+
+
+def merge_candidates(source: Candidate, target: Candidate, actor: User) -> Candidate:
+    """Merge duplicate source candidate into target candidate and archive source."""
+    if source.id == target.id:
+        abort(400, description="source_candidate_id and target_candidate_id must differ.")
+    if source.status == "archived":
+        abort(400, description="Source candidate is already archived.")
+
+    before_target = target.to_dict()
+
+    # Merge unique skills preserving order
+    existing_skills = {s.lower(): s for s in target.skills_json}
+    merged_skills = list(target.skills_json)
+    for skill in source.skills_json:
+        if skill.lower() not in existing_skills:
+            existing_skills[skill.lower()] = skill
+            merged_skills.append(skill)
+    target.skills_json = merged_skills
+
+    # Move documents
+    for doc in list(source.documents):
+        doc.candidate_id = target.id
+
+    # Move non-conflicting applications
+    target_job_ids = {app.job_id for app in target.applications}
+    moved_app_ids = []
+    for app in list(source.applications):
+        if app.job_id not in target_job_ids:
+            app.candidate_id = target.id
+            moved_app_ids.append(app.id)
+
+    source.status = "archived"
+    db.session.flush()
+
+    record_audit_log(
+        "candidate",
+        "merge",
+        target.id,
+        before_target,
+        target.to_dict(),
+        actor_user_id=actor.id,
+        notes=f"Merged candidate {source.id} into {target.id}; moved applications {moved_app_ids}",
+    )
+    return target
+
+
+def match_candidates_for_job(job: Job) -> list[dict[str, Any]]:
+    """Score and rank active talent-pool candidates against a Job's requirements."""
+    job_skills = {s.strip().lower() for s in job.required_skills_json if s.strip()}
+    candidates = Candidate.query.filter_by(status="active").order_by(Candidate.id.desc()).all()
+
+    results = []
+    for cand in candidates:
+        cand_skills = {s.strip().lower() for s in cand.skills_json if s.strip()}
+        matched_skills = sorted(job_skills & cand_skills)
+        score = 0
+        if job_skills:
+            score += int((len(matched_skills) / len(job_skills)) * 60)
+        else:
+            score += 40
+
+        if cand.experience_years >= job.experience_years:
+            score += 20
+        elif job.experience_years > 0:
+            score += int((cand.experience_years / job.experience_years) * 20)
+
+        if job.location and cand.location and job.location.lower() in cand.location.lower():
+            score += 10
+        if (
+            job.salary_max is not None
+            and cand.expected_salary is not None
+            and cand.expected_salary <= job.salary_max
+        ):
+            score += 10
+
+        results.append(
+            {
+                "candidate": cand.to_dict(),
+                "match_score": min(score, 100),
+                "matched_skills": matched_skills,
+            }
+        )
+
+    results.sort(key=lambda r: r["match_score"], reverse=True)
+    return results
+
+
+def transition_application_stage(
+    application: Application,
+    target_stage: str,
+    actor: User,
+    reason: str = "",
+    notes: str = "",
+) -> Application:
+    """Validate and apply an ATS stage transition, recording immutable ApplicationHistory."""
+    validate_transition(APPLICATION_TRANSITIONS, application.stage, target_stage, "application")
+    if target_stage == application.stage:
+        abort(400, description=f"Application is already in stage '{target_stage}'.")
+
+    if target_stage in APPLICATION_OUTCOME_STAGES and not reason.strip():
+        abort(400, description=f"reason is required when transitioning to '{target_stage}'.")
+
+    from_stage = application.stage
+    application.stage = target_stage
+    if target_stage in APPLICATION_OUTCOME_STAGES:
+        application.rejection_reason = reason.strip()
+    if target_stage in {"submitted", "interviewing", "offered", "accepted", "placed"}:
+        application.is_client_visible = True
+
+    history = ApplicationHistory(
+        application_id=application.id,
+        from_stage=from_stage,
+        to_stage=target_stage,
+        changed_by_id=actor.id,
+        reason=reason.strip(),
+        notes=notes,
+    )
+    db.session.add(history)
+    db.session.flush()
+
+    record_audit_log(
+        "application",
+        "transition",
+        application.id,
+        {"stage": from_stage},
+        {"stage": target_stage, "reason": reason.strip()},
+        actor_user_id=actor.id,
+    )
+    return application
+
+
+def transition_job_status(job: Job, target_status: str, actor: User) -> Job:
+    """Validate and apply a Job status transition with audit logging."""
+    validate_transition(JOB_TRANSITIONS, job.status, target_status, "job")
+    before = {"status": job.status}
+    job.status = target_status
+    db.session.flush()
+    record_audit_log(
+        "job",
+        "status_change",
+        job.id,
+        before,
+        {"status": job.status},
+        actor_user_id=actor.id,
+    )
+    return job

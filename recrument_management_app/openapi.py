@@ -189,24 +189,83 @@ OPENAPI_SPEC: dict = {
             },
             "JobInput": {
                 "type": "object",
-                "required": ["title", "department"],
+                "required": ["client_id", "agreement_id", "title"],
                 "properties": {
+                    "client_id": {"type": "integer", "example": 1},
+                    "agreement_id": {"type": "integer", "example": 1},
                     "title": {"type": "string", "example": "Senior Python Developer"},
-                    "department": {"type": "string", "example": "Engineering"},
-                    "status": {"type": "string", "example": "open"},
-                    "location": {"type": "string", "example": "remote"},
+                    "department": {"type": "string", "example": "Information Technology"},
+                    "employment_type": {"type": "string", "example": "full_time"},
+                    "headcount": {"type": "integer", "example": 2},
+                    "salary_min": {"type": "number", "example": 1000},
+                    "salary_max": {"type": "number", "example": 1500},
+                    "location": {"type": "string", "example": "Phnom Penh"},
+                    "experience_years": {"type": "integer", "example": 3},
+                    "required_skills": {"type": "array", "items": {"type": "string"}, "example": ["Python", "Flask"]},
+                    "priority": {"type": "string", "example": "high"},
                     "description": {"type": "string"},
+                },
+            },
+            "JobAssignmentInput": {
+                "type": "object",
+                "required": ["user_id"],
+                "properties": {
+                    "user_id": {"type": "integer", "example": 3},
+                    "assignment_role": {"type": "string", "example": "recruiter"},
                 },
             },
             "CandidateInput": {
                 "type": "object",
-                "required": ["name", "email"],
+                "required": ["full_name", "email"],
                 "properties": {
-                    "name": {"type": "string", "example": "Alice Doe"},
+                    "full_name": {"type": "string", "example": "Alice Doe"},
                     "email": {"type": "string", "example": "alice@example.com"},
-                    "stage": {"type": "string", "example": "applied"},
+                    "phone": {"type": "string", "example": "+85512999888"},
+                    "location": {"type": "string", "example": "Phnom Penh"},
+                    "current_position": {"type": "string", "example": "Backend Developer"},
+                    "experience_years": {"type": "integer", "example": 4},
+                    "skills": {"type": "array", "items": {"type": "string"}, "example": ["Python", "SQL"]},
+                    "expected_salary": {"type": "number", "example": 1400},
+                    "source": {"type": "string", "example": "LINKEDIN"},
+                    "consent_given": {"type": "boolean", "example": True},
+                },
+            },
+            "CandidateMergeInput": {
+                "type": "object",
+                "required": ["source_candidate_id", "target_candidate_id"],
+                "properties": {
+                    "source_candidate_id": {"type": "integer"},
+                    "target_candidate_id": {"type": "integer"},
+                },
+            },
+            "CandidateDocumentInput": {
+                "type": "object",
+                "required": ["filename", "storage_key"],
+                "properties": {
+                    "doc_type": {"type": "string", "example": "cv"},
+                    "filename": {"type": "string", "example": "alice_cv.pdf"},
+                    "storage_key": {"type": "string", "example": "private/cvs/alice_cv.pdf"},
+                },
+            },
+            "ApplicationCreateInput": {
+                "type": "object",
+                "required": ["job_id", "candidate_id"],
+                "properties": {
                     "job_id": {"type": "integer", "example": 1},
+                    "candidate_id": {"type": "integer", "example": 1},
+                    "assigned_recruiter_id": {"type": "integer"},
+                    "evaluation_notes": {"type": "string"},
+                },
+            },
+            "ApplicationTransitionInput": {
+                "type": "object",
+                "required": ["stage"],
+                "properties": {
+                    "stage": {"type": "string", "example": "screening"},
+                    "reason": {"type": "string"},
                     "notes": {"type": "string"},
+                    "evaluation_notes": {"type": "string"},
+                    "internal_notes": {"type": "string"},
                 },
             },
             "LeadCreate": {
@@ -764,82 +823,206 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "Agreement rejected to draft"}, **_error_responses(400, 401, 403, 404)},
             }
         },
-        "/api/jobs": {
+        "/api/v1/jobs": {
             "get": {
-                "tags": ["Starter Recruitment"],
-                "summary": "List starter jobs (in-memory)",
-                "responses": {"200": {"description": "Jobs list"}},
+                "tags": ["Recruitment - Jobs"],
+                "summary": "List jobs (scoped by RBAC)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "priority", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Jobs list"}, **_error_responses(401, 403)},
             },
             "post": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Create starter job (in-memory)",
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Create draft job request against active agreement",
+                "security": [{"bearerAuth": []}],
                 "requestBody": _json_body("JobInput"),
-                "responses": {"201": {"description": "Job created"}, **_error_responses(400)},
+                "responses": {"201": {"description": "Job created"}, **_error_responses(400, 401, 403, 404)},
             },
         },
-        "/api/jobs/{item_id}": {
+        "/api/v1/jobs/{job_id}": {
             "get": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Get starter job",
-                "parameters": [_id_param("item_id")],
-                "responses": {"200": {"description": "Job detail"}, **_error_responses(404)},
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Get job detail with assignments",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job detail"}, **_error_responses(401, 403, 404)},
             },
             "patch": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Update starter job",
-                "parameters": [_id_param("item_id")],
-                "requestBody": _json_body("JobInput"),
-                "responses": {"200": {"description": "Job updated"}, **_error_responses(400, 404)},
-            },
-            "delete": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Delete starter job",
-                "parameters": [_id_param("item_id")],
-                "responses": {"204": {"description": "Job deleted"}, **_error_responses(404)},
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Update job",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "requestBody": _json_body("JobInput", required=False),
+                "responses": {"200": {"description": "Job updated"}, **_error_responses(400, 401, 403, 404)},
             },
         },
-        "/api/candidates": {
+        "/api/v1/jobs/{job_id}/submit": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Submit draft job for approval",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job pending approval"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/approve": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Approve job request to open (Manager/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job approved"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/request-changes": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Return pending job to draft (Manager/Admin)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Job returned to draft"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/assignments": {
+            "post": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Assign manager or recruiter to job",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "requestBody": _json_body("JobAssignmentInput"),
+                "responses": {"201": {"description": "Assigned"}, **_error_responses(400, 401, 403, 404, 409)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/assignments/{user_id}": {
+            "delete": {
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Remove recruiter assignment from job",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id"), _id_param("user_id")],
+                "responses": {"204": {"description": "Assignment removed"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/jobs/{job_id}/matches": {
             "get": {
-                "tags": ["Starter Recruitment"],
-                "summary": "List starter candidates (in-memory)",
-                "responses": {"200": {"description": "Candidates list"}},
+                "tags": ["Recruitment - Jobs"],
+                "summary": "Match talent-pool candidates against job requirements",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("job_id")],
+                "responses": {"200": {"description": "Ranked candidate matches"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/candidates": {
+            "get": {
+                "tags": ["Recruitment - Candidates"],
+                "summary": "List talent-pool candidates",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    {"name": "q", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Candidate list"}, **_error_responses(401, 403)},
             },
             "post": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Create starter candidate (in-memory)",
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Create candidate profile (with duplicate detection)",
+                "security": [{"bearerAuth": []}],
                 "requestBody": _json_body("CandidateInput"),
-                "responses": {"201": {"description": "Candidate created"}, **_error_responses(400)},
+                "responses": {"201": {"description": "Candidate created"}, **_error_responses(400, 401, 403, 409)},
             },
         },
-        "/api/candidates/{item_id}": {
+        "/api/v1/candidates/{candidate_id}": {
             "get": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Get starter candidate",
-                "parameters": [_id_param("item_id")],
-                "responses": {
-                    "200": {"description": "Candidate detail"},
-                    **_error_responses(404),
-                },
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Get candidate profile",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("candidate_id")],
+                "responses": {"200": {"description": "Candidate profile"}, **_error_responses(401, 403, 404)},
             },
             "patch": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Update starter candidate",
-                "parameters": [_id_param("item_id")],
-                "requestBody": _json_body("CandidateInput"),
-                "responses": {
-                    "200": {"description": "Candidate updated"},
-                    **_error_responses(400, 404),
-                },
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Update candidate profile",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("candidate_id")],
+                "requestBody": _json_body("CandidateInput", required=False),
+                "responses": {"200": {"description": "Candidate updated"}, **_error_responses(400, 401, 403, 404, 409)},
             },
-            "delete": {
-                "tags": ["Starter Recruitment"],
-                "summary": "Delete starter candidate",
-                "parameters": [_id_param("item_id")],
-                "responses": {
-                    "204": {"description": "Candidate deleted"},
-                    **_error_responses(404),
-                },
+        },
+        "/api/v1/candidates/merge": {
+            "post": {
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Merge duplicate source candidate into target profile",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("CandidateMergeInput"),
+                "responses": {"200": {"description": "Merged candidate"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/candidates/{candidate_id}/documents": {
+            "post": {
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Attach protected CV/document metadata to candidate",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("candidate_id")],
+                "requestBody": _json_body("CandidateDocumentInput"),
+                "responses": {"201": {"description": "Document attached"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/applications": {
+            "get": {
+                "tags": ["Recruitment - ATS"],
+                "summary": "List applications with filters",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "job_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "candidate_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "recruiter_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "stage", "in": "query", "schema": {"type": "string"}},
+                ],
+                "responses": {"200": {"description": "Application list"}, **_error_responses(401, 403)},
             },
+            "post": {
+                "tags": ["Recruitment - ATS"],
+                "summary": "Create job application for candidate",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("ApplicationCreateInput"),
+                "responses": {"201": {"description": "Application created"}, **_error_responses(400, 401, 403, 404, 409)},
+            },
+        },
+        "/api/v1/applications/kanban": {
+            "get": {
+                "tags": ["Recruitment - ATS"],
+                "summary": "Get ATS Kanban board grouped by stage",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {"name": "job_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "client_id", "in": "query", "schema": {"type": "integer"}},
+                    {"name": "recruiter_id", "in": "query", "schema": {"type": "integer"}},
+                ],
+                "responses": {"200": {"description": "Kanban columns"}, **_error_responses(401, 403)},
+            }
+        },
+        "/api/v1/applications/{application_id}": {
+            "get": {
+                "tags": ["Recruitment - ATS"],
+                "summary": "Get application detail with stage history",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("application_id")],
+                "responses": {"200": {"description": "Application detail"}, **_error_responses(401, 403, 404)},
+            }
+        },
+        "/api/v1/applications/{application_id}/transition": {
+            "post": {
+                "tags": ["Recruitment - ATS"],
+                "summary": "Transition application ATS stage (server-enforced)",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("application_id")],
+                "requestBody": _json_body("ApplicationTransitionInput"),
+                "responses": {"200": {"description": "Stage transitioned"}, **_error_responses(400, 401, 403, 404)},
+            }
         },
     },
 }

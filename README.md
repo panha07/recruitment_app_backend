@@ -66,3 +66,11 @@ python -m unittest discover -s tests -v
 - `GET/POST /api/v1/clients`, `GET/PATCH /api/v1/clients/<id>` — Client accounts
 - `GET/POST/PATCH /api/v1/clients/<id>/contacts` — Client contact persons
 - `GET/POST/PATCH /api/v1/agreements`, `/new-version`, `/submit`, `/approve`, `/reject` — Versioned service agreements & approval workflow
+
+## Phase 3 Endpoints (`/api/v1` Core Recruitment & ATS)
+
+- `GET/POST/PATCH /api/v1/jobs`, `/submit`, `/approve`, `/request-changes` — Job requests & approval workflow
+- `POST/DELETE /api/v1/jobs/<id>/assignments` — Assign managers/recruiters to jobs
+- `GET /api/v1/jobs/<id>/matches` — Candidate matching against job requirements
+- `GET/POST/PATCH /api/v1/candidates`, `/merge`, `/<id>/documents` — Talent pool, duplicate detection, profile merge & CV metadata
+- `GET/POST /api/v1/applications`, `/kanban`, `/<id>`, `/<id>/transition` — ATS pipeline, stage history & Kanban board
