@@ -19,6 +19,8 @@ import {
   Send,
   Sparkles,
   Trash2,
+  UserCheck,
+  Users,
   Wifi,
   WifiOff,
   X,
@@ -123,6 +125,7 @@ interface FormState {
   priority: string;
   headcount: number;
   experience_years: number;
+  gender: string;
   education_level: string;
   language_skills: LanguageSkill[];
   salary_min: string;
@@ -179,6 +182,7 @@ function defaultForm(
     priority: "medium",
     headcount: 1,
     experience_years: 2,
+    gender: "both",
     education_level: "bachelor",
     language_skills: [
       { language: "Khmer", level: "Native" },
@@ -404,6 +408,7 @@ export function JobsView({
       priority: job.priority,
       headcount: job.headcount,
       experience_years: job.experience_years,
+      gender: job.gender || "both",
       education_level: job.education_level || "",
       language_skills: job.language_skills?.length
         ? job.language_skills.map((ls) => ({ ...ls }))
@@ -592,6 +597,7 @@ export function JobsView({
       district: form.district.trim(),
       address_detail: form.address_detail.trim(),
       experience_years: Math.max(0, Number(form.experience_years) || 0),
+      gender: form.gender || "both",
       education_level: form.education_level,
       language_skills: form.language_skills.filter((ls) => ls.language.trim()),
       required_skills: skills,
@@ -653,6 +659,7 @@ export function JobsView({
             address_detail: payload.address_detail || "",
             location: [payload.province_city, payload.district].filter(Boolean).join(" · "),
             experience_years: payload.experience_years || 0,
+            gender: payload.gender || "both",
             education_level: payload.education_level || "",
             language_skills: payload.language_skills || [],
             required_skills: skills,

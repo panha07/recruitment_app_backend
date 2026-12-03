@@ -138,6 +138,7 @@ export interface JobItem {
   address_detail: string;
   location: string;
   experience_years: number;
+  gender: string;
   education_level: string;
   language_skills: LanguageSkill[];
   required_skills: string[];
@@ -224,6 +225,7 @@ export interface JobCreatePayload {
   district?: string;
   address_detail?: string;
   experience_years?: number;
+  gender?: string;
   education_level?: string;
   language_skills?: LanguageSkill[];
   required_skills?: string[];
@@ -517,6 +519,7 @@ export const DEMO_JOBS: JobItem[] = [
     address_detail: "Preah Norodom Blvd, Tonle Bassac",
     location: "Phnom Penh · Chamkar Mon",
     experience_years: 4,
+    gender: "both",
     education_level: "bachelor",
     language_skills: [
       { language: "Khmer", level: "Native" },
@@ -553,6 +556,7 @@ export const DEMO_JOBS: JobItem[] = [
     address_detail: "Sisowath Quay, Tech Hub Floor 8",
     location: "Phnom Penh · Daun Penh",
     experience_years: 3,
+    gender: "both",
     education_level: "bachelor",
     language_skills: [{ language: "English", level: "Fluent" }],
     required_skills: ["Figma", "Design Systems", "TypeScript"],
@@ -586,6 +590,7 @@ export const DEMO_JOBS: JobItem[] = [
     address_detail: "Charles De Gaulle Ave, Operations Hub",
     location: "Siem Reap · Krong Siem Reap",
     experience_years: 5,
+    gender: "both",
     education_level: "master",
     language_skills: [
       { language: "Khmer", level: "Native" },
