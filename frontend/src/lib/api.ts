@@ -109,6 +109,46 @@ export interface CandidatePortalApplication {
   created_at: string;
 }
 
+export interface CandidateItem {
+  id: number;
+  code: string;
+  full_name: string;
+  email?: string;
+  phone?: string;
+  location: string;
+  current_position: string;
+  current_company?: string;
+  experience_years: number;
+  skills: string[];
+  status: string;
+  source?: string;
+  expected_salary?: number | null;
+  notice_period_days?: number;
+}
+
+export interface CandidatePayload {
+  full_name: string;
+  email: string;
+  phone?: string;
+  location?: string;
+  current_position?: string;
+  current_company?: string;
+  experience_years?: number;
+  skills?: string[];
+  status?: "active" | "unavailable" | "archived";
+  source?: string;
+  expected_salary?: number | null;
+  notice_period_days?: number;
+}
+
+export interface DeletedCandidateItem {
+  id: number;
+  code?: string;
+  full_name?: string;
+  email?: string;
+  deleted_at: string | null;
+}
+
 const TOKEN_KEY = "kindro:token";
 const USER_KEY = "kindro:user";
 
@@ -376,6 +416,40 @@ export async function fetchCandidateApplications(): Promise<{
   items: CandidatePortalApplication[];
 }> {
   return apiFetch<{ items: CandidatePortalApplication[] }>("/api/v1/portal/candidate/applications");
+}
+
+export async function fetchCandidates(filters?: { q?: string; status?: string }): Promise<{ items: CandidateItem[] }> {
+  const qs = new URLSearchParams();
+  if (filters?.q) qs.set("q", filters.q);
+  if (filters?.status) qs.set("status", filters.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ items: CandidateItem[] }>(`/api/v1/candidates${suffix}`);
+}
+
+export async function fetchDeletedCandidates(): Promise<{ items: DeletedCandidateItem[] }> {
+  return apiFetch<{ items: DeletedCandidateItem[] }>("/api/v1/candidates/deleted");
+}
+
+export async function createCandidate(payload: CandidatePayload): Promise<CandidateItem> {
+  return apiFetch<CandidateItem>("/api/v1/candidates", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateCandidate(candidateId: number, payload: Partial<CandidatePayload>): Promise<CandidateItem> {
+  return apiFetch<CandidateItem>(`/api/v1/candidates/${candidateId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function softDeleteCandidate(candidateId: number): Promise<void> {
+  await apiFetch(`/api/v1/candidates/${candidateId}`, { method: "DELETE" });
+}
+
+export async function restoreCandidate(candidateId: number): Promise<void> {
+  await apiFetch(`/api/v1/candidates/${candidateId}/restore`, { method: "POST" });
 }
 
 export async function applyToCandidateJob(jobId: number): Promise<CandidatePortalApplication> {

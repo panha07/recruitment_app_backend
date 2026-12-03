@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Briefcase, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
+import { CandidatesView } from "@/components/CandidatesView";
 import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { AppearanceProvider } from "@/components/AppearanceContext";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
@@ -281,7 +282,13 @@ function WorkspaceApp() {
         isLiveConnected={isLiveConnected}
         notifications={notifications}
       >
-        {activeSection === "clients" ? (
+        {activeSection === "candidates" ? (
+          <CandidatesView
+            isLiveConnected={isLiveConnected}
+            onOpenAuth={() => setAuthOpen(true)}
+            onShowToast={showToast}
+          />
+        ) : activeSection === "clients" ? (
           <ClientsView
             isLiveConnected={isLiveConnected}
             onOpenAuth={() => setAuthOpen(true)}
