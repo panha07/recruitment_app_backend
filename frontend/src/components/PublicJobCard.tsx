@@ -15,14 +15,12 @@ export function PublicJobCard({
   applied,
   applying,
   onApply,
-  onPreview,
   selected,
 }: {
   job: PublicJobItem;
   applied: boolean;
   applying: boolean;
   onApply: () => void;
-  onPreview?: () => void;
   selected?: boolean;
 }) {
   const { t } = usePublicLanguage();
@@ -107,20 +105,9 @@ export function PublicJobCard({
         </div>
 
         <div className="career-job__actions">
-          {onPreview ? (
-            <button
-              type="button"
-              className="btn btn--sm"
-              aria-pressed={selected}
-              onClick={onPreview}
-            >
-              {selected ? t("Close preview") : t("Quick view")}
-            </button>
-          ) : (
-            <Link href={`/jobs/${job.id}`} className="btn btn--sm">
-              {t("Details")} <ArrowUpRight size={14} aria-hidden="true" />
-            </Link>
-          )}
+          <Link href={`/jobs/${job.id}`} className="btn btn--sm">
+            {t("Details")} <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
           <button
             type="button"
             className={applied ? "btn btn--sm" : "btn btn--sm btn--primary"}

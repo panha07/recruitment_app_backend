@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
-  ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
@@ -15,7 +14,6 @@ import {
   Copy,
   MapPin,
   Send,
-  ShieldCheck,
 } from "lucide-react";
 import { DEMO_PUBLIC_JOBS, PublicJobItem, fetchPublicJob } from "@/lib/api";
 import {
@@ -27,6 +25,7 @@ import {
   splitJdAndJr,
 } from "@/lib/jobHelpers";
 import { PublicShell } from "./PublicShell";
+import { JobContentEmptyState } from "./JobContentEmptyState";
 import { useSession } from "./SessionContext";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
@@ -146,7 +145,7 @@ export function PublicJobDetailView() {
 
         <div className="pub-detail-grid">
           {/* Main JD / JR Card */}
-          <article className="card" style={{ display: "grid", gap: 20 }}>
+          <article className="card pub-job-detail__info">
             <div style={{ display: "grid", gap: 10 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                 <span
@@ -210,7 +209,7 @@ export function PublicJobDetailView() {
                 {t("Job Description")}
               </h2>
               <div className="pub-prose">
-                {description || t("No job description provided.")}
+                {description || <JobContentEmptyState message={t("No job description provided.")} />}
               </div>
             </section>
 
@@ -235,22 +234,42 @@ export function PublicJobDetailView() {
                 </h2>
                 <div className="pub-prose">{requirements}</div>
               </section>
-            ) : null}
+            ) : (
+              <section style={{ display: "grid", gap: 10 }}>
+                <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>{t("Job Requirements")}</h2>
+                <JobContentEmptyState message={t("No job requirements provided.")} />
+              </section>
+            )}
           </article>
 
           {/* Sticky Apply Sidebar */}
           <aside className="pub-detail-sticky">
-            <div className="card" style={{ display: "grid", gap: 14 }}>
-              <div>
-                <small className="muted" style={{ fontWeight: 700 }}>
-                  {t("Monthly Compensation")}
-                </small>
-                <div style={{ font: "600 var(--fs-2xl)/1.15 var(--font-head)", marginTop: 4 }}>
-                  {formatSalaryBand(job.salary_min, job.salary_max, job.currency, t)}
+            <div className="card pub-job-detail__compensation">
+              <div className="pub-job-detail__salary-row">
+                <div>
+                  <small className="muted" style={{ fontWeight: 700 }}>
+                    {t("Monthly Compensation")}
+                  </small>
+                  <div style={{ font: "600 var(--fs-2xl)/1.15 var(--font-head)", marginTop: 4 }}>
+                    {formatSalaryBand(job.salary_min, job.salary_max, job.currency, t)}
+                  </div>
+                </div>
+                <div className="pub-job-detail__actions">
+                  <button
+                    type="button"
+                    className={applied ? "btn btn--sm" : "btn btn--primary btn--sm"}
+                    disabled={applied || applyingId === job.id}
+                    onClick={() => void handleApply(job)}
+                  >
+                    {applied ? <><CheckCircle2 size={14} /> {t("Applied")}</> : <><Send size={14} /> {applyingId === job.id ? t("Submitting...") : t("Apply Now")}</>}
+                  </button>
+                  <button type="button" className="btn btn--sm" onClick={() => void handleCopyLink()}>
+                    <Copy size={13} /> {t("Copy")}
+                  </button>
                 </div>
               </div>
 
-              <div className="pub-pulse-grid">
+              <div className="pub-pulse-grid pub-job-detail__facts">
                 <div className="pub-pulse-tile">
                   <small>{t("Work Type")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>
@@ -264,24 +283,6 @@ export function PublicJobDetailView() {
                   </b>
                 </div>
               </div>
-
-              <button
-                type="button"
-                className={applied ? "btn" : "btn btn--primary"}
-                style={{ width: "100%", height: 44 }}
-                disabled={applied || applyingId === job.id}
-                onClick={() => void handleApply(job)}
-              >
-                {applied ? (
-                  <>
-                    <CheckCircle2 size={16} /> {t("Applied")}
-                  </>
-                ) : (
-                  <>
-                    <Send size={16} /> {applyingId === job.id ? t("Submitting...") : t("Apply Now")}
-                  </>
-                )}
-              </button>
 
               {!user && (
                 <button
@@ -299,54 +300,22 @@ export function PublicJobDetailView() {
                   {t("Track my applications")}
                 </Link>
               )}
-
-              <button
-                type="button"
-                className="btn btn--sm"
-                style={{ width: "100%" }}
-                onClick={() => void handleCopyLink()}
-              >
-                <Copy size={14} /> {t("Copy shareable link")}
-              </button>
-
-              <div
-                style={{
-                  background: "var(--well)",
-                  borderRadius: 14,
-                  padding: "12px 14px",
-                  display: "flex",
-                  gap: 10,
-                  alignItems: "flex-start",
-                  fontSize: "var(--fs-xs)",
-                }}
-              >
-                <ShieldCheck size={16} strokeWidth={1.9} style={{ flex: "none", marginTop: 1 }} />
-                <span className="muted">
-                  {t("Permanent placement with verified employer terms and single-profile application tracking.")}
-                </span>
-              </div>
             </div>
 
             {relatedJobs.length > 0 && (
-              <div className="card" style={{ display: "grid", gap: 12 }}>
+              <div className="card pub-job-detail__related">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <b style={{ fontSize: "var(--fs-md)" }}>{t("More open roles")}</b>
+                  <b style={{ fontSize: "var(--fs-md)" }}>{t("More Open Roles")}</b>
                   <Link href="/jobs" className="muted" style={{ fontSize: "var(--fs-xs)", fontWeight: 700 }}>
                     {t("View all")}
                   </Link>
                 </div>
-                <div style={{ display: "grid", gap: 10 }}>
+                <div className="pub-job-detail__related-list">
                   {relatedJobs.map((rel) => (
                     <Link
                       key={rel.id}
                       href={`/jobs/${rel.id}`}
-                      style={{
-                        background: "var(--well)",
-                        borderRadius: 14,
-                        padding: "12px 14px",
-                        display: "grid",
-                        gap: 4,
-                      }}
+                      className="pub-job-detail__related-item"
                     >
                       <b style={{ fontSize: "var(--fs-sm)" }}>{rel.title}</b>
                       <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -356,9 +325,6 @@ export function PublicJobDetailView() {
                     </Link>
                   ))}
                 </div>
-                <Link href="/jobs" className="btn btn--sm" style={{ width: "100%" }}>
-                  {t("Explore all positions")} <ArrowRight size={14} />
-                </Link>
               </div>
             )}
           </aside>

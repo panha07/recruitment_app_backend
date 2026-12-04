@@ -14,6 +14,7 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
+import { readLocalJson, writeLocalJson } from "@/lib/localStore";
 import {
   AuthUser,
   DEMO_DASHBOARD,
@@ -38,6 +39,9 @@ import {
   markNotificationRead,
   updateTaskStatus,
 } from "@/lib/api";
+
+const DEMO_TASKS_STORAGE_KEY = "kindro:demo-tasks:v1";
+const DEMO_NOTIFICATIONS_STORAGE_KEY = "kindro:demo-notifications:v1";
 
 function SectionPlaceholder({
   section,
@@ -212,7 +216,22 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>(DEMO_SCHEDULE_ITEMS);
   const [notifications, setNotifications] =
     useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
+  const [demoStorageReady, setDemoStorageReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const savedTasks = readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY);
+    const savedNotifications = readLocalJson<NotificationItem[]>(DEMO_NOTIFICATIONS_STORAGE_KEY);
+    if (Array.isArray(savedTasks)) setTasks(savedTasks);
+    if (Array.isArray(savedNotifications)) setNotifications(savedNotifications);
+    setDemoStorageReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!demoStorageReady || isLiveConnected) return;
+    writeLocalJson(DEMO_TASKS_STORAGE_KEY, tasks);
+    writeLocalJson(DEMO_NOTIFICATIONS_STORAGE_KEY, notifications);
+  }, [demoStorageReady, isLiveConnected, notifications, tasks]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -327,9 +346,11 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     setUser(null);
     setIsLiveConnected(false);
     setDashboardData(DEMO_DASHBOARD);
-    setTasks(DEMO_TASKS);
+    setTasks(readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY) ?? DEMO_TASKS);
     setScheduleEvents(DEMO_SCHEDULE_ITEMS);
-    setNotifications(DEMO_NOTIFICATIONS);
+    setNotifications(
+      readLocalJson<NotificationItem[]>(DEMO_NOTIFICATIONS_STORAGE_KEY) ?? DEMO_NOTIFICATIONS
+    );
     showToast("Signed out · Switched to demo showcase");
   };
 
@@ -394,6 +415,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
             />
           ) : activeSection === "jobs" ? (
             <JobsView
+              key={isLiveConnected ? "live-jobs" : "demo-jobs"}
               isLiveConnected={isLiveConnected}
               onShowToast={showToast}
               onOpenAuth={() => setAuthOpen(true)}

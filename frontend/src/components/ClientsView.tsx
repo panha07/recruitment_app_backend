@@ -7,11 +7,14 @@ import {
   ClientItem,
   createClient,
   fetchClients,
+  getStoredUser,
   updateClient,
 } from "@/lib/api";
+import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
 
 const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "" };
+type ClientDraft = { form: ClientCreatePayload };
 
 export function ClientsView({
   isLiveConnected,
@@ -32,6 +35,22 @@ export function ClientsView({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const clientDraftKey = `kindro:client-create-draft:${getStoredUser()?.id ?? "guest"}`;
+  const [draftReady, setDraftReady] = useState(false);
+
+  useEffect(() => {
+    const draft = readLocalJson<ClientDraft>(clientDraftKey);
+    if (draft?.form && typeof draft.form.name === "string") {
+      setForm(draft.form);
+      setDrawerOpen(true);
+    }
+    setDraftReady(true);
+  }, [clientDraftKey]);
+
+  useEffect(() => {
+    if (!draftReady || !drawerOpen || editingId !== null) return;
+    writeLocalJson<ClientDraft>(clientDraftKey, { form });
+  }, [clientDraftKey, draftReady, drawerOpen, editingId, form]);
 
   const loadClients = useCallback(async () => {
     if (!isLiveConnected) return;
@@ -87,7 +106,7 @@ export function ClientsView({
 
   const startCreate = () => {
     setEditingId(null);
-    setForm(EMPTY_FORM);
+    setForm(readLocalJson<ClientDraft>(clientDraftKey)?.form ?? EMPTY_FORM);
     setError(null);
     setDrawerOpen(true);
   };
@@ -109,6 +128,7 @@ export function ClientsView({
       } else {
         const created = await createClient(payload);
         setClients((current) => [created, ...current]);
+        removeLocalValue(clientDraftKey);
         onShowToast(`Created ${created.name}`);
       }
       resetForm();

@@ -46,6 +46,7 @@ import {
   fetchJobs,
   fetchLocations,
   fetchTelegramChannels,
+  getStoredUser,
   reopenJob,
   restoreJob,
   softDeleteJob,
@@ -53,6 +54,7 @@ import {
   takeJobOffline,
   updateJob,
 } from "@/lib/api";
+import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { SearchableSelect } from "./SearchableSelect";
 import {
@@ -140,6 +142,13 @@ interface FormState {
   is_public: boolean;
 }
 
+const DEMO_JOBS_STORAGE_KEY = "kindro:demo-jobs:v1";
+
+interface StoredJobDraft {
+  form: FormState;
+  savedAt: string;
+}
+
 function defaultForm(
   clients: ClientItem[],
   agreements: AgreementItem[],
@@ -218,6 +227,40 @@ export function JobsView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const [tabIndicator, setTabIndicator] = useState({ left: 4, width: 88, ready: false });
+  const [demoStorageReady, setDemoStorageReady] = useState(false);
+  const [draftStorageReady, setDraftStorageReady] = useState(false);
+  const jobDraftStorageKey = `kindro:create-job-draft:${getStoredUser()?.id ?? "guest"}`;
+
+  useEffect(() => {
+    const stored = readLocalJson<{ jobs?: JobItem[]; deletedJobs?: DeletedJobItem[] }>(
+      DEMO_JOBS_STORAGE_KEY
+    );
+    if (Array.isArray(stored?.jobs)) setJobs(stored.jobs);
+    if (Array.isArray(stored?.deletedJobs)) setDeletedJobs(stored.deletedJobs);
+    setDemoStorageReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!demoStorageReady || isLiveConnected) return;
+    writeLocalJson(DEMO_JOBS_STORAGE_KEY, { jobs, deletedJobs });
+  }, [demoStorageReady, deletedJobs, isLiveConnected, jobs]);
+
+  useEffect(() => {
+    const stored = readLocalJson<StoredJobDraft>(jobDraftStorageKey);
+    if (stored?.form && typeof stored.form.title === "string") {
+      setForm(stored.form);
+      setDrawerOpen(true);
+    }
+    setDraftStorageReady(true);
+  }, [jobDraftStorageKey]);
+
+  useEffect(() => {
+    if (!draftStorageReady || !drawerOpen || editingJob) return;
+    writeLocalJson<StoredJobDraft>(jobDraftStorageKey, {
+      form,
+      savedAt: new Date().toISOString(),
+    });
+  }, [draftStorageReady, drawerOpen, editingJob, form, jobDraftStorageKey]);
 
   useLayoutEffect(() => {
     const sync = () => {
@@ -369,7 +412,12 @@ export function JobsView({
 
   const openCreateDrawer = () => {
     setEditingJob(null);
-    setForm(defaultForm(clients, agreements, locations));
+    const savedDraft = readLocalJson<StoredJobDraft>(jobDraftStorageKey);
+    setForm(
+      savedDraft?.form && typeof savedDraft.form.title === "string"
+        ? savedDraft.form
+        : defaultForm(clients, agreements, locations)
+    );
     setFormError(null);
     setDrawerOpen(true);
   };
@@ -439,6 +487,10 @@ export function JobsView({
       setFormError("Enter a Job Title first before generating JD/JR with AI.");
       return;
     }
+    if (!isLiveConnected) {
+      setFormError("Connect to the live workspace API to generate JD/JR with AI.");
+      return;
+    }
     setAiBusy(true);
     setFormError(null);
     const keySkills = form.skillsText
@@ -447,44 +499,25 @@ export function JobsView({
       .filter(Boolean);
 
     try {
-      if (isLiveConnected) {
-        const res = await aiGenerateJobContent({
-          title: form.title.trim(),
-          department: form.department,
-          experience_years: Number(form.experience_years) || 0,
-          employment_type: form.employment_type,
-          province_city: form.province_city,
-          key_skills: keySkills,
-          mode: "both",
-        });
-        const jf = res.job_form;
-        setForm((f) => ({
-          ...f,
-          title: jf.title || f.title,
-          department: jf.department || f.department,
-          skillsText: jf.required_skills?.length ? jf.required_skills.join(", ") : f.skillsText,
-          description: jf.description || f.description,
-          requirements: jf.requirements || f.requirements,
-        }));
-        onShowToast(`Generated JD & JR via ${res.provider || "AI"}`);
-      } else {
-        const genDesc = [
-          `We are seeking a ${form.title} to join our ${form.department || "core"} team in ${form.province_city || "Phnom Penh"}.`,
-          "",
-          "Key Responsibilities:",
-          "- Own end-to-end delivery of scalable features and operational workflows.",
-          "- Partner with cross-functional leads on quality standards, reviews, and delivery milestones.",
-        ].join("\n");
-        const genReq = [
-          `- ${form.experience_years}+ years of hands-on experience in a similar role.`,
-          keySkills.length
-            ? `- Strong proficiency in ${keySkills.join(", ")}.`
-            : "- Strong analytical, problem-solving, and communication skills.",
-          "- Ability to collaborate effectively across product and operations squads.",
-        ].join("\n");
-        setForm((f) => ({ ...f, description: genDesc, requirements: genReq }));
-        onShowToast("Generated structured JD & JR (demo preview)");
-      }
+      const res = await aiGenerateJobContent({
+        title: form.title.trim(),
+        department: form.department,
+        experience_years: Number(form.experience_years) || 0,
+        employment_type: form.employment_type,
+        province_city: form.province_city,
+        key_skills: keySkills,
+        mode: "both",
+      });
+      const jf = res.job_form;
+      setForm((f) => ({
+        ...f,
+        title: jf.title || f.title,
+        department: jf.department || f.department,
+        skillsText: jf.required_skills?.length ? jf.required_skills.join(", ") : f.skillsText,
+        description: jf.description || f.description,
+        requirements: jf.requirements || f.requirements,
+      }));
+      onShowToast(`Generated JD & JR via ${res.provider || "AI"}`);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "AI generation failed");
     } finally {
@@ -654,6 +687,7 @@ export function JobsView({
           onShowToast(`Created ${created.job_code} (demo mode)`);
         }
       }
+      if (!editingJob) removeLocalValue(jobDraftStorageKey);
       setDrawerOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to save job");

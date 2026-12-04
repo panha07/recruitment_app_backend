@@ -38,6 +38,7 @@ import {
   splitJdAndJr,
 } from "@/lib/jobHelpers";
 import { PublicJobCard } from "./PublicJobCard";
+import { JobContentEmptyState } from "./JobContentEmptyState";
 import { PublicShell } from "./PublicShell";
 import { SearchableSelect } from "./SearchableSelect";
 import { useSession } from "./SessionContext";
@@ -659,11 +660,6 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                     applied={appliedJobIds.has(job.id)}
                     applying={applyingId === job.id}
                     selected={layoutMode === "list" && activeJob?.id === job.id}
-                    onPreview={
-                      layoutMode === "list"
-                        ? () => setSelectedId(activeJob?.id === job.id ? null : job.id)
-                        : undefined
-                    }
                     onApply={() => void handleApply(job)}
                   />
 
@@ -774,7 +770,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                       <div style={{ display: "grid", gap: 8 }}>
                         <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Description")}</b>
                         <div className="pub-prose">
-                          {activeJobParts?.description || t("No job description provided.")}
+                          {activeJobParts?.description || <JobContentEmptyState message={t("No job description provided.")} />}
                         </div>
                       </div>
 
@@ -795,7 +791,12 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                           <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Requirements")}</b>
                           <div className="pub-prose">{activeJobParts.requirements}</div>
                         </div>
-                      ) : null}
+                      ) : (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Requirements")}</b>
+                          <JobContentEmptyState message={t("No job requirements provided.")} />
+                        </div>
+                      )}
 
                       <div
                         style={{

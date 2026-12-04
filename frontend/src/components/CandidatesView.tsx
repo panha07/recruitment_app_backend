@@ -10,10 +10,12 @@ import {
   createCandidate,
   fetchCandidates,
   fetchDeletedCandidates,
+  getStoredUser,
   restoreCandidate,
   softDeleteCandidate,
   updateCandidate,
 } from "@/lib/api";
+import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
 
 const EMPTY_FORM: CandidatePayload = {
@@ -27,6 +29,7 @@ const EMPTY_FORM: CandidatePayload = {
   expected_salary: null,
   notice_period_days: 0,
 };
+type CandidateDraft = { form: CandidatePayload; skillsText: string };
 
 export function CandidatesView({
   isLiveConnected,
@@ -49,6 +52,23 @@ export function CandidatesView({
   const [skillsText, setSkillsText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const candidateDraftKey = `kindro:candidate-create-draft:${getStoredUser()?.id ?? "guest"}`;
+  const [draftReady, setDraftReady] = useState(false);
+
+  useEffect(() => {
+    const draft = readLocalJson<CandidateDraft>(candidateDraftKey);
+    if (draft?.form && typeof draft.form.full_name === "string") {
+      setForm(draft.form);
+      setSkillsText(draft.skillsText || "");
+      setFormOpen(true);
+    }
+    setDraftReady(true);
+  }, [candidateDraftKey]);
+
+  useEffect(() => {
+    if (!draftReady || !formOpen || editing) return;
+    writeLocalJson<CandidateDraft>(candidateDraftKey, { form, skillsText });
+  }, [candidateDraftKey, draftReady, editing, form, formOpen, skillsText]);
 
   const loadCandidates = useCallback(async () => {
     if (!isLiveConnected) return;
@@ -82,8 +102,9 @@ export function CandidatesView({
 
   const openCreate = () => {
     setEditing(null);
-    setForm(EMPTY_FORM);
-    setSkillsText("");
+    const draft = readLocalJson<CandidateDraft>(candidateDraftKey);
+    setForm(draft?.form ?? EMPTY_FORM);
+    setSkillsText(draft?.skillsText || "");
     setError(null);
     setFormOpen(true);
   };
@@ -122,6 +143,7 @@ export function CandidatesView({
       } else {
         const created = await createCandidate(payload);
         setCandidates((current) => [created, ...current]);
+        removeLocalValue(candidateDraftKey);
         onShowToast(`Added ${created.full_name} to the talent pool`);
       }
       setFormOpen(false);

@@ -3,6 +3,8 @@
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
 import { LogOut, MapPin, RefreshCw, Send } from "lucide-react";
+import { splitJdAndJr } from "@/lib/jobHelpers";
+import { JobContentEmptyState } from "./JobContentEmptyState";
 import {
   AuthUser,
   CandidatePortalApplication,
@@ -70,6 +72,7 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
             <div style={{ display: "grid", gap: 12 }}>
               {jobs.map((job) => {
                 const applied = appliedJobIds.has(job.id);
+                const jobContent = splitJdAndJr(job.description || "");
                 return (
                   <article key={job.id} style={{ border: "1px solid var(--line, rgba(120,120,120,.18))", borderRadius: 16, padding: 16, display: "grid", gap: 10 }}>
                     <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 16 }}>
@@ -78,7 +81,10 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
                         <Send size={14} /> {applied ? "Applied" : busyJobId === job.id ? "Applying..." : "Apply"}
                       </button>
                     </div>
-                    <p style={{ margin: 0, whiteSpace: "pre-line" }}>{job.description || "No job description provided."}</p>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {jobContent.description ? <p style={{ margin: 0, whiteSpace: "pre-line" }}>{jobContent.description}</p> : <JobContentEmptyState message="No job description provided." />}
+                      {jobContent.requirements ? <p style={{ margin: 0, whiteSpace: "pre-line" }}><b>Job Requirements</b><br />{jobContent.requirements}</p> : <JobContentEmptyState message="No job requirements provided." />}
+                    </div>
                     <small className="muted">{job.experience_years}+ years experience{job.required_skills?.length ? ` · ${job.required_skills.join(", ")}` : ""}{job.salary_min != null || job.salary_max != null ? ` · ${job.salary_min ?? "Negotiable"}–${job.salary_max ?? "Negotiable"} ${job.currency}` : ""}</small>
                   </article>
                 );
