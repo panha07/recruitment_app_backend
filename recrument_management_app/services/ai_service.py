@@ -111,9 +111,9 @@ def call_ai_json(system_prompt: str, user_prompt: str) -> tuple[dict[str, Any] |
     """Call Gemini or OpenAI-compatible JSON endpoint; return (parsed_dict, provider_name)."""
     api_key = str(current_app.config.get("AI_API_KEY", "")).strip()
     provider = str(current_app.config.get("AI_PROVIDER", "gemini")).strip().lower()
-    model = str(current_app.config.get("AI_MODEL", "gemini-2.5-flash")).strip()
+    model = str(current_app.config.get("AI_MODEL", "gemini-3.5-flash-lite")).strip()
     base_url = str(current_app.config.get("AI_BASE_URL", "")).strip().rstrip("/")
-    allow_fallback = bool(current_app.config.get("AI_FALLBACK_ENABLED", True))
+    allow_fallback = bool(current_app.config.get("AI_FALLBACK_ENABLED", False))
 
     if not api_key:
         if not allow_fallback:
@@ -142,23 +142,69 @@ def call_ai_json(system_prompt: str, user_prompt: str) -> tuple[dict[str, Any] |
             content = resp["choices"][0]["message"]["content"]
             return json.loads(_strip_code_fences(content)), "openai"
 
-        # Default: Gemini REST API
+        # Gemini Interactions API with JSON-constrained output.
         gemini_base = base_url or "https://generativelanguage.googleapis.com/v1beta"
-        url = f"{gemini_base}/models/{model}:generateContent?key={api_key}"
+        url = f"{gemini_base}/interactions"
         resp = post_ai_json(
             url,
-            {"Content-Type": "application/json"},
+            {"Content-Type": "application/json", "x-goog-api-key": api_key},
             {
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.2,
-                    "responseMimeType": "application/json",
+                "model": model,
+                "input": f"{system_prompt}\n\n{user_prompt}",
+                "store": False,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "department": {"type": "string"},
+                            "employment_type": {"type": "string"},
+                            "headcount": {"type": "integer"},
+                            "currency": {"type": "string"},
+                            "province_city": {"type": "string"},
+                            "district": {"type": "string"},
+                            "address_detail": {"type": "string"},
+                            "experience_years": {"type": "integer"},
+                            "required_skills": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "priority": {"type": "string"},
+                            "description": {"type": "string"},
+                            "requirements": {"type": "string"},
+                        },
+                    },
                 },
             },
         )
-        content = resp["candidates"][0]["content"]["parts"][0]["text"]
+        output_text = [
+            block["text"]
+            for step in resp.get("steps", [])
+            if step.get("type") == "model_output"
+            for block in step.get("content", [])
+            if block.get("type") == "text" and block.get("text")
+        ]
+        content = "\n".join(output_text)
+        if not content:
+            raise ValueError("Gemini returned no text output.")
         return json.loads(_strip_code_fences(content)), "gemini"
+    except urllib.error.HTTPError as exc:
+        response_text = exc.read().decode("utf-8", errors="replace")
+        try:
+            error_payload = json.loads(response_text)
+            error_message = str(error_payload.get("error", {}).get("message") or "").strip()
+        except (AttributeError, TypeError, ValueError):
+            error_message = ""
+        if error_message:
+            error_message = error_message.replace(api_key, "[redacted]")
+            detail = f"{provider.title()} API rejected the request (HTTP {exc.code}): {error_message}"
+        else:
+            detail = f"{provider.title()} API rejected the request (HTTP {exc.code})."
+        if not allow_fallback:
+            abort(502, description=detail)
+        return None, "template_fallback"
     except (OSError, urllib.error.URLError, KeyError, IndexError, ValueError) as exc:
         if not allow_fallback:
             abort(502, description=f"AI service request failed: {exc}")

@@ -78,6 +78,7 @@ class AiJobsTestCase(unittest.TestCase):
         )
 
         # Fallback mode (both / description / requirements)
+        self.app.config["AI_FALLBACK_ENABLED"] = True
         res_both = self.client.post(
             "/api/v1/ai/jobs/generate",
             json={
@@ -129,8 +130,11 @@ class AiJobsTestCase(unittest.TestCase):
         with patch(
             "recrument_management_app.services.ai_service.post_ai_json",
             return_value={
-                "candidates": [
-                    {"content": {"parts": [{"text": json.dumps(gemini_payload)}]}}
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [{"type": "text", "text": json.dumps(gemini_payload)}],
+                    }
                 ]
             },
         ):

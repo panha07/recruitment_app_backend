@@ -3,9 +3,13 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = BASE_DIR / "instance"
+
+# Keep local provider credentials out of source and load them for every app entrypoint.
+load_dotenv(BASE_DIR / ".env", override=False)
 
 
 class Config:
@@ -26,9 +30,9 @@ class Config:
         or os.getenv("GEMINI_API_KEY")
         or os.getenv("OPENAI_API_KEY", "")
     )
-    AI_MODEL = os.getenv("AI_MODEL", "gemini-2.5-flash")
+    AI_MODEL = os.getenv("AI_MODEL", "gemini-3.5-flash-lite")
     AI_BASE_URL = os.getenv("AI_BASE_URL", "")
-    AI_FALLBACK_ENABLED = os.getenv("AI_FALLBACK_ENABLED", "true").lower() in (
+    AI_FALLBACK_ENABLED = os.getenv("AI_FALLBACK_ENABLED", "false").lower() in (
         "1",
         "true",
         "yes",

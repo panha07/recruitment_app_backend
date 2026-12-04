@@ -121,7 +121,7 @@ Configure `TELEGRAM_BOT_TOKEN` (and optional `TELEGRAM_DEFAULT_CHAT_ID`) via env
 
 ## AI Job Assistant (JD / JR Generation & File Parsing)
 
-Configure `AI_PROVIDER` (`gemini` or `openai`), `AI_API_KEY` (or `GEMINI_API_KEY` / `OPENAI_API_KEY`), and `AI_MODEL` (defaults to `gemini-2.5-flash`; falls back to structured template/heuristic extraction when `AI_FALLBACK_ENABLED=true`):
+Configure the backend `.env` file or environment with `AI_PROVIDER` (`gemini` or `openai`), the corresponding `GEMINI_API_KEY` or `OPENAI_API_KEY`, and `AI_MODEL` (defaults to `gemini-3.5-flash-lite`). Gemini requests use the Interactions API with structured JSON output and are not stored server-side. Local `.env` values load when the Flask app starts; keep that file private and uncommitted. The Create Job **Generate with AI** action sends requests through the authenticated Flask API; the provider key stays on the server. Generation fails with a clear error if no key is configured. Set `AI_FALLBACK_ENABLED=true` only if you explicitly want generated template content when the real provider is unavailable.
 
 - `POST /api/v1/ai/jobs/generate` — Generate Job Description (`description`) and/or Job Requirements (`requirements`, `required_skills`) for the Create Job form
 - `POST /api/v1/ai/jobs/parse-files` — Read uploaded `jd_file` and/or `jr_file` (`.pdf`, `.docx`, `.txt`, `.md`) and extract pre-filled Create Job form fields
