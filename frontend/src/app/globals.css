@@ -2820,3 +2820,475 @@ input, select, textarea {
     min-height: 36px;
   }
 }
+
+/* =========================================================
+   Public Home & Jobs Pages (Kindro Talent Public Experience)
+   ========================================================= */
+.pub-main {
+  min-height: calc(100dvh - var(--top-h) - 140px);
+}
+
+.pub-wrap {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 18px 28px 64px;
+  display: grid;
+  gap: 28px;
+}
+
+.pub-loading {
+  max-width: var(--max);
+  margin: 40px auto;
+  padding: 28px;
+  color: var(--muted);
+}
+
+.pub-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+  gap: var(--gap);
+  align-items: stretch;
+}
+
+.pub-hero__main {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: clamp(22px, 3vw, 38px);
+  display: grid;
+  align-content: space-between;
+  gap: 22px;
+  position: relative;
+  overflow: hidden;
+}
+
+.pub-hero__eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pub-hero__title {
+  font: 600 calc(clamp(32px, 3.8vw, 52px) * var(--text-scale))/1.03 var(--font-head);
+  letter-spacing: -0.03em;
+  max-width: 18ch;
+}
+
+.pub-hero__sub {
+  color: var(--muted);
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  max-width: 58ch;
+}
+
+.pub-search {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(170px, 0.9fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.pub-search__field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pub-search__field > svg {
+  position: absolute;
+  left: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.pub-search__field .input,
+.pub-search__field .select {
+  background: var(--card);
+  border-color: transparent;
+  padding-left: 38px;
+  height: 44px;
+  border-radius: 14px;
+}
+
+.pub-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pub-hero__aside {
+  display: grid;
+  align-content: space-between;
+  gap: 18px;
+}
+
+.pub-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pub-pulse-tile {
+  background: var(--well);
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.pub-pulse-tile b {
+  font: 600 var(--fs-2xl)/1.1 var(--font-head);
+  letter-spacing: -0.02em;
+}
+
+.pub-pulse-tile small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.pub-section {
+  display: grid;
+  gap: 16px;
+}
+
+.pub-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pub-section__head h2 {
+  font: 600 var(--fs-3xl)/1.15 var(--font-head);
+  letter-spacing: -0.02em;
+}
+
+.pub-jobs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.pub-job-card {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--pad);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid transparent;
+  transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease), border-color 0.22s var(--ease);
+}
+
+.pub-job-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+  border-color: var(--line-2);
+}
+
+.pub-job-card--selected {
+  border-color: var(--act);
+  box-shadow: var(--shadow-lg);
+}
+
+.pub-job-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pub-job-card__title {
+  font: 600 var(--fs-xl)/1.25 var(--font-head);
+  letter-spacing: -0.015em;
+  display: block;
+}
+
+.pub-job-card__title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pub-job-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.pub-job-card__meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pub-job-card__desc {
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pub-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pub-skill {
+  background: var(--well);
+  color: var(--ink-2);
+  border-radius: 99px;
+  padding: 3px 10px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+.pub-job-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.pub-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.pub-flow-step {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--pad);
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.pub-flow-step__num {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-2);
+  color: var(--on-accent-2);
+  font: 700 var(--fs-sm)/1 var(--font-head);
+  display: grid;
+  place-items: center;
+}
+
+.pub-portals-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+/* Jobs Board Split View */
+.pub-filterbar {
+  display: grid;
+  gap: 14px;
+}
+
+.pub-filterbar__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+}
+
+.pub-filterbar__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pub-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 1.05fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.pub-board__list {
+  display: grid;
+  gap: 12px;
+}
+
+.pub-board__detail {
+  position: sticky;
+  top: calc(var(--top-h) + 14px);
+  display: grid;
+  gap: 16px;
+  max-height: calc(100dvh - var(--top-h) - 28px);
+  overflow-y: auto;
+}
+
+.pub-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.85fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.pub-detail-sticky {
+  position: sticky;
+  top: calc(var(--top-h) + 14px);
+  display: grid;
+  gap: 14px;
+}
+
+.pub-prose {
+  white-space: pre-line;
+  color: var(--ink-2);
+  font-size: var(--fs-base);
+  line-height: 1.65;
+}
+
+.pub-footer {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}
+
+.pub-footer__in {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 28px 28px 42px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.pub-footer__brand {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.pub-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 36px;
+}
+
+.pub-footer__links > div {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.pub-footer__head {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pub-footer__links a {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pub-footer__links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pub-tabbar {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.pub-tabbar a {
+  height: 52px;
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+  border-radius: 99px;
+  align-content: center;
+  place-items: center;
+  gap: 3px;
+  font-weight: 700;
+  display: grid;
+}
+
+.pub-tabbar a[aria-current="page"] {
+  background: var(--act);
+  color: var(--on-act);
+}
+
+@media (width <= 1160px) {
+  .pub-jobs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pub-flow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pub-filterbar__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pub-filterbar__row > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (width <= 960px) {
+  .pub-wrap,
+  .pub-footer__in {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .pub-hero,
+  .pub-board,
+  .pub-detail-grid,
+  .pub-portals-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pub-board__detail,
+  .pub-detail-sticky {
+    position: static;
+    max-height: none;
+  }
+  .pub-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 840px) {
+  .pub-wrap {
+    padding: 12px 14px calc(92px + env(safe-area-inset-bottom));
+  }
+  .pub-footer__in {
+    padding: 22px 14px calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (width <= 680px) {
+  .pub-jobs-grid,
+  .pub-flow-grid,
+  .pub-filterbar__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pub-hide-xs {
+    display: none;
+  }
+}

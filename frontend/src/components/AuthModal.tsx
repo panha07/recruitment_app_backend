@@ -16,19 +16,21 @@ export function AuthModal({
   open,
   onClose,
   onSuccess,
+  initialMode = "login",
 }: {
   open: boolean;
   onClose: () => void;
   onSuccess: (user: AuthUser) => void;
+  initialMode?: "login" | "register";
 }) {
-  const [email, setEmail] = useState("admin@agency.local");
-  const [password, setPassword] = useState("Admin123!");
+  const [email, setEmail] = useState(initialMode === "register" ? "" : "admin@agency.local");
+  const [password, setPassword] = useState(initialMode === "register" ? "" : "Admin123!");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [validationAttempted, setValidationAttempted] = useState(false);

@@ -59,6 +59,7 @@ import {
   CAMBODIA_PROVINCES,
   getDistrictsForProvince,
 } from "@/lib/cambodiaLocations";
+import { combineJdAndJr, splitJdAndJr } from "@/lib/jobHelpers";
 
 type JobTab = "all" | "open" | "pending_approval" | "draft" | "offline" | "deleted";
 
@@ -137,27 +138,6 @@ interface FormState {
   description: string;
   requirements: string;
   is_public: boolean;
-}
-
-function splitJdAndJr(raw: string): { description: string; requirements: string } {
-  const text = (raw || "").trim();
-  if (!text) return { description: "", requirements: "" };
-  const match = text.match(/(?:\r?\n){1,2}(?:Job Requirements|Requirements)\s*:\s*\r?\n/i);
-  if (!match || match.index === undefined) {
-    return { description: text, requirements: "" };
-  }
-  const idx = match.index;
-  return {
-    description: text.slice(0, idx).trim(),
-    requirements: text.slice(idx + match[0].length).trim(),
-  };
-}
-
-function combineJdAndJr(description: string, requirements: string): string {
-  const jd = description.trim();
-  const jr = requirements.trim();
-  if (jd && jr) return `${jd}\n\nJob Requirements:\n${jr}`;
-  return jd || jr;
 }
 
 function defaultForm(

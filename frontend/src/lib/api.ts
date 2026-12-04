@@ -134,8 +134,10 @@ export interface CandidatePortalJob {
   title: string;
   department: string;
   employment_type: string;
+  location_id?: number | null;
   province_city: string;
   district: string;
+  address_detail?: string;
   location: string;
   experience_years: number;
   required_skills: string[];
@@ -144,7 +146,10 @@ export interface CandidatePortalJob {
   currency: string;
   description: string;
   deadline: string | null;
+  status?: string;
 }
+
+export type PublicJobItem = CandidatePortalJob;
 
 export interface CandidatePortalApplication {
   id: number;
@@ -451,6 +456,23 @@ export function registerWithTelegram(
   }
 ): Promise<{ user: AuthUser }> {
   return storeTelegramAuthResponse("/api/v1/auth/telegram/register", payload);
+}
+
+export async function fetchPublicJobs(filters?: {
+  location?: string;
+  province_city?: string;
+  district?: string;
+}): Promise<{ items: PublicJobItem[] }> {
+  const qs = new URLSearchParams();
+  if (filters?.location) qs.set("location", filters.location);
+  if (filters?.province_city) qs.set("province_city", filters.province_city);
+  if (filters?.district) qs.set("district", filters.district);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<{ items: PublicJobItem[] }>(`/api/v1/public/jobs${suffix}`);
+}
+
+export async function fetchPublicJob(jobId: number | string): Promise<PublicJobItem> {
+  return apiFetch<PublicJobItem>(`/api/v1/public/jobs/${jobId}`);
 }
 
 export async function fetchCandidateJobs(): Promise<{ items: CandidatePortalJob[] }> {
@@ -903,6 +925,135 @@ export const DEMO_JOBS: JobItem[] = [
     is_public: false,
     created_at: "2026-12-01T08:15:00Z",
     updated_at: "2026-12-02T16:45:00Z",
+  },
+];
+
+export const DEMO_PUBLIC_JOBS: PublicJobItem[] = [
+  {
+    id: 101,
+    job_code: "JOB-2026-0101",
+    title: "Senior Backend Engineer (Python / Flask)",
+    department: "Tech & Engineering",
+    employment_type: "full_time",
+    location_id: 1,
+    province_city: "Phnom Penh",
+    district: "Chamkar Mon",
+    address_detail: "Preah Norodom Blvd, Tonle Bassac",
+    location: "Phnom Penh · Chamkar Mon",
+    experience_years: 4,
+    required_skills: ["Python", "Flask", "PostgreSQL", "Docker", "REST APIs"],
+    salary_min: 1800,
+    salary_max: 2600,
+    currency: "USD",
+    description:
+      "Design scalable REST APIs, maintain SQLAlchemy data pipelines, and collaborate across FinTech product squads.\n\nJob Requirements:\n- 4+ years building production Python services with Flask or FastAPI\n- Strong PostgreSQL query optimization & schema migration experience\n- Experience with Docker, CI/CD, and automated unit testing",
+    deadline: "2026-12-31",
+    status: "open",
+  },
+  {
+    id: 104,
+    job_code: "JOB-2026-0104",
+    title: "Full-Stack Product Engineer (Next.js / TypeScript)",
+    department: "Tech & Engineering",
+    employment_type: "full_time",
+    location_id: 2,
+    province_city: "Phnom Penh",
+    district: "Daun Penh",
+    address_detail: "Sisowath Quay, Tech Hub Floor 8",
+    location: "Phnom Penh · Daun Penh",
+    experience_years: 3,
+    required_skills: ["TypeScript", "React", "Next.js", "Tailwind CSS", "Node.js"],
+    salary_min: 1500,
+    salary_max: 2300,
+    currency: "USD",
+    description:
+      "Build high-craft web applications, reusable design-system components, and responsive client portals.\n\nJob Requirements:\n- 3+ years with React and TypeScript in production\n- Familiarity with Next.js App Router, REST APIs, and accessibility\n- Strong product sensibility and clean component architecture",
+    deadline: "2027-01-15",
+    status: "open",
+  },
+  {
+    id: 105,
+    job_code: "JOB-2026-0105",
+    title: "Senior Financial Controller",
+    department: "Finance & Accounting",
+    employment_type: "full_time",
+    location_id: 1,
+    province_city: "Phnom Penh",
+    district: "Toul Kork",
+    address_detail: "Street 315, Corporate Tower",
+    location: "Phnom Penh · Toul Kork",
+    experience_years: 5,
+    required_skills: ["IFRS", "Tax Compliance", "Budgeting", "ERP", "Audit"],
+    salary_min: 2000,
+    salary_max: 2900,
+    currency: "USD",
+    description:
+      "Lead monthly close, Cambodia tax filings, cash-flow forecasting, and board financial reporting for a fast-growing SaaS group.\n\nJob Requirements:\n- Bachelor's or Master's in Accounting/Finance; ACCA/CPA preferred\n- 5+ years managing full-cycle accounting and external audits\n- Fluent English and Khmer for regulatory & executive communication",
+    deadline: "2027-01-20",
+    status: "in_progress",
+  },
+  {
+    id: 106,
+    job_code: "JOB-2026-0106",
+    title: "Product Designer (Design Systems & UX)",
+    department: "Product & Design",
+    employment_type: "full_time",
+    location_id: 2,
+    province_city: "Phnom Penh",
+    district: "Doun Penh",
+    address_detail: "Riverside Innovation Loft",
+    location: "Phnom Penh · Doun Penh",
+    experience_years: 3,
+    required_skills: ["Figma", "Design Systems", "User Research", "Prototyping"],
+    salary_min: 1300,
+    salary_max: 1950,
+    currency: "USD",
+    description:
+      "Own end-to-end UX discovery, high-fidelity Figma component libraries, and usability testing across B2B workflows.\n\nJob Requirements:\n- Portfolio demonstrating B2B or SaaS product design impact\n- Mastery of Figma variables, auto-layout, and design tokens\n- Collaborative mindset working closely with engineers",
+    deadline: "2026-12-28",
+    status: "open",
+  },
+  {
+    id: 107,
+    job_code: "JOB-2026-0107",
+    title: "Regional Operations & Logistics Coordinator",
+    department: "Operations & Supply Chain",
+    employment_type: "full_time",
+    location_id: 3,
+    province_city: "Siem Reap",
+    district: "Krong Siem Reap",
+    address_detail: "Charles De Gaulle Ave, Operations Hub",
+    location: "Siem Reap · Krong Siem Reap",
+    experience_years: 2,
+    required_skills: ["Supply Chain", "Vendor SLA", "Inventory", "Excel"],
+    salary_min: 950,
+    salary_max: 1400,
+    currency: "USD",
+    description:
+      "Coordinate regional warehouse dispatch, carrier SLAs, and inventory accuracy across northern Cambodia hubs.\n\nJob Requirements:\n- 2+ years in logistics, fulfillment, or retail operations\n- Strong analytical tracking in Excel or ERP systems\n- Comfortable coordinating cross-provincial teams",
+    deadline: "2027-01-10",
+    status: "open",
+  },
+  {
+    id: 108,
+    job_code: "JOB-2026-0108",
+    title: "Enterprise B2B Sales Executive",
+    department: "Sales & Business Development",
+    employment_type: "contract",
+    location_id: 4,
+    province_city: "Preah Sihanouk",
+    district: "Krong Preah Sihanouk",
+    address_detail: "Ekareach St, Commercial Plaza",
+    location: "Preah Sihanouk · Krong Preah Sihanouk",
+    experience_years: 3,
+    required_skills: ["B2B Sales", "Account Management", "Proposal Writing", "CRM"],
+    salary_min: 1100,
+    salary_max: 1700,
+    currency: "USD",
+    description:
+      "Grow commercial partnerships along the coastal corridor, manage client onboarding, and deliver quarterly revenue targets.\n\nJob Requirements:\n- 3+ years in B2B account management or enterprise sales\n- Track record of closing service agreements and retaining key accounts\n- English & Khmer fluency; Mandarin is a strong plus",
+    deadline: "2027-01-30",
+    status: "open",
   },
 ];
 

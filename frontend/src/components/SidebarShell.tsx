@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Bell,
   Briefcase,
   Building2,
+  Globe,
   Kanban,
   LayoutDashboard,
   LogOut,
@@ -389,6 +391,14 @@ export function SidebarShell({
           </div>
 
           <div className="rail__group">
+            <Link
+              href="/"
+              className="rail__btn"
+              title="Public Home & Jobs"
+              aria-label="Open public home page"
+            >
+              <Globe size={17} strokeWidth={1.7} />
+            </Link>
             <button
               type="button"
               className="rail__btn"

@@ -1,0 +1,340 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Copy,
+  MapPin,
+  Send,
+  ShieldCheck,
+} from "lucide-react";
+import { DEMO_PUBLIC_JOBS, PublicJobItem, fetchPublicJob } from "@/lib/api";
+import {
+  formatEmploymentType,
+  formatPublicLocation,
+  formatSalaryBand,
+  splitJdAndJr,
+} from "@/lib/jobHelpers";
+import { PublicShell } from "./PublicShell";
+import { useSession } from "./SessionContext";
+import { usePublicJobsFeed } from "./usePublicJobsFeed";
+
+export function PublicJobDetailView() {
+  const params = useParams<{ id: string }>();
+  const jobId = params?.id ?? "";
+  const { user, openAuth, showToast } = useSession();
+  const { jobs, appliedJobIds, applyingId, handleApply } = usePublicJobsFeed();
+
+  const [fetchedState, setFetchedState] = useState<{
+    id: string;
+    job: PublicJobItem | null;
+    notFound: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    fetchPublicJob(jobId)
+      .then((res) => {
+        if (!active) return;
+        setFetchedState({ id: jobId, job: res, notFound: false });
+      })
+      .catch(() => {
+        if (!active) return;
+        const fallback =
+          DEMO_PUBLIC_JOBS.find((item) => String(item.id) === String(jobId)) ?? null;
+        setFetchedState({
+          id: jobId,
+          job: fallback,
+          notFound: fallback === null,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [jobId]);
+
+  const demoFallback = useMemo(
+    () => DEMO_PUBLIC_JOBS.find((item) => String(item.id) === String(jobId)) ?? null,
+    [jobId]
+  );
+  const resolved = fetchedState?.id === jobId ? fetchedState : null;
+  const loading = resolved === null;
+  const job = resolved ? resolved.job : demoFallback;
+  const notFoundError = resolved ? resolved.notFound : false;
+
+  const relatedJobs = useMemo(() => {
+    return jobs.filter((item) => String(item.id) !== String(jobId)).slice(0, 3);
+  }, [jobId, jobs]);
+
+  const handleCopyLink = async () => {
+    const url = typeof window !== "undefined" ? window.location.href : `/jobs/${jobId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Job link copied to clipboard");
+    } catch {
+      showToast("Share URL ready in your browser address bar");
+    }
+  };
+
+  if (loading && !job) {
+    return (
+      <PublicShell openJobsCount={jobs.length}>
+        <div className="pub-wrap">
+          <div className="card">Loading role details...</div>
+        </div>
+      </PublicShell>
+    );
+  }
+
+  if (notFoundError || !job) {
+    return (
+      <PublicShell openJobsCount={jobs.length}>
+        <div className="pub-wrap">
+          <section className="card" style={{ display: "grid", gap: 14, justifyItems: "start" }}>
+            <span className="pill pill--warn">Position unavailable</span>
+            <h1 style={{ font: "600 var(--fs-3xl)/1.1 var(--font-head)" }}>
+              Public job not found
+            </h1>
+            <p className="muted">
+              This vacancy may have been filled, closed, or switched to private sourcing.
+            </p>
+            <Link href="/jobs" className="btn btn--primary">
+              <ArrowLeft size={15} /> Back to Open Jobs
+            </Link>
+          </section>
+        </div>
+      </PublicShell>
+    );
+  }
+
+  const applied = appliedJobIds.has(job.id);
+  const { description, requirements } = splitJdAndJr(job.description);
+
+  return (
+    <PublicShell openJobsCount={jobs.length}>
+      <div className="pub-wrap">
+        {/* Breadcrumb */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+          <div className="daysum">
+            <Link href="/">Home</Link>
+            <i />
+            <Link href="/jobs">Open Jobs</Link>
+            <i />
+            <span className="muted">{job.job_code}</span>
+          </div>
+
+          <Link href="/jobs" className="btn btn--sm">
+            <ArrowLeft size={14} /> All Open Jobs
+          </Link>
+        </div>
+
+        <div className="pub-detail-grid">
+          {/* Main JD / JR Card */}
+          <article className="card" style={{ display: "grid", gap: 20 }}>
+            <div style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <span className="pill pill--plain">{job.job_code}</span>
+                <span className="pill pill--info">{formatEmploymentType(job.employment_type)}</span>
+                {applied && <span className="pill pill--good">Applied</span>}
+              </div>
+
+              <h1 style={{ font: "600 clamp(26px, 2.8vw, 38px)/1.08 var(--font-head)", letterSpacing: "-0.025em" }}>
+                {job.title}
+              </h1>
+
+              <p className="muted" style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>
+                {job.department || "General"}
+              </p>
+
+              <div className="pub-job-card__meta" style={{ paddingTop: 4 }}>
+                <span>
+                  <MapPin size={15} strokeWidth={1.8} />
+                  {[job.province_city, job.district, job.address_detail]
+                    .filter(Boolean)
+                    .join(" · ") || formatPublicLocation(job)}
+                </span>
+                <span>
+                  <Clock size={15} strokeWidth={1.8} />
+                  {job.experience_years}+ years experience
+                </span>
+                {job.deadline && (
+                  <span>
+                    <Calendar size={15} strokeWidth={1.8} />
+                    Deadline: {job.deadline}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {job.required_skills?.length > 0 && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <b style={{ fontSize: "var(--fs-sm)" }}>Required Skills</b>
+                <div className="pub-skills">
+                  {job.required_skills.map((skill) => (
+                    <span key={skill} className="pub-skill">
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: 0 }} />
+
+            <section style={{ display: "grid", gap: 10 }}>
+              <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
+                Job Description
+              </h2>
+              <div className="pub-prose">
+                {description || "No job description provided."}
+              </div>
+            </section>
+
+            {requirements && (
+              <section style={{ display: "grid", gap: 10 }}>
+                <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
+                  Job Requirements
+                </h2>
+                <div className="pub-prose">{requirements}</div>
+              </section>
+            )}
+          </article>
+
+          {/* Sticky Apply Sidebar */}
+          <aside className="pub-detail-sticky">
+            <div className="card" style={{ display: "grid", gap: 14 }}>
+              <div>
+                <small className="muted" style={{ fontWeight: 700 }}>
+                  Monthly Compensation
+                </small>
+                <div style={{ font: "600 var(--fs-2xl)/1.15 var(--font-head)", marginTop: 4 }}>
+                  {formatSalaryBand(job.salary_min, job.salary_max, job.currency)}
+                </div>
+              </div>
+
+              <div className="pub-pulse-grid">
+                <div className="pub-pulse-tile">
+                  <small>Work Type</small>
+                  <b style={{ fontSize: "var(--fs-md)" }}>
+                    {formatEmploymentType(job.employment_type)}
+                  </b>
+                </div>
+                <div className="pub-pulse-tile">
+                  <small>Experience</small>
+                  <b style={{ fontSize: "var(--fs-md)" }}>
+                    {job.experience_years}+ years
+                  </b>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className={applied ? "btn" : "btn btn--primary"}
+                style={{ width: "100%", height: 44 }}
+                disabled={applied || applyingId === job.id}
+                onClick={() => void handleApply(job)}
+              >
+                {applied ? (
+                  <>
+                    <CheckCircle2 size={16} /> Applied
+                  </>
+                ) : (
+                  <>
+                    <Send size={16} /> {applyingId === job.id ? "Submitting..." : "Apply Now"}
+                  </>
+                )}
+              </button>
+
+              {!user && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ width: "100%" }}
+                  onClick={() => openAuth("login")}
+                >
+                  Already have an account? Sign in
+                </button>
+              )}
+
+              {user?.portal_type === "candidate" && (
+                <Link href="/portal" className="btn" style={{ width: "100%" }}>
+                  Track my applications
+                </Link>
+              )}
+
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{ width: "100%" }}
+                onClick={() => void handleCopyLink()}
+              >
+                <Copy size={14} /> Copy shareable link
+              </button>
+
+              <div
+                style={{
+                  background: "var(--well)",
+                  borderRadius: 14,
+                  padding: "12px 14px",
+                  display: "flex",
+                  gap: 10,
+                  alignItems: "flex-start",
+                  fontSize: "var(--fs-xs)",
+                }}
+              >
+                <ShieldCheck size={16} strokeWidth={1.9} style={{ flex: "none", marginTop: 1 }} />
+                <span className="muted">
+                  Permanent placement with verified employer terms and single-profile application tracking.
+                </span>
+              </div>
+            </div>
+
+            {relatedJobs.length > 0 && (
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <b style={{ fontSize: "var(--fs-md)" }}>More open roles</b>
+                  <Link href="/jobs" className="muted" style={{ fontSize: "var(--fs-xs)", fontWeight: 700 }}>
+                    View all
+                  </Link>
+                </div>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {relatedJobs.map((rel) => (
+                    <Link
+                      key={rel.id}
+                      href={`/jobs/${rel.id}`}
+                      style={{
+                        background: "var(--well)",
+                        borderRadius: 14,
+                        padding: "12px 14px",
+                        display: "grid",
+                        gap: 4,
+                      }}
+                    >
+                      <b style={{ fontSize: "var(--fs-sm)" }}>{rel.title}</b>
+                      <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Briefcase size={12} /> {formatPublicLocation(rel)} ·{" "}
+                        {formatSalaryBand(rel.salary_min, rel.salary_max, rel.currency)}
+                      </small>
+                    </Link>
+                  ))}
+                </div>
+                <Link href="/jobs" className="btn btn--sm" style={{ width: "100%" }}>
+                  Explore all positions <ArrowRight size={14} />
+                </Link>
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+    </PublicShell>
+  );
+}
