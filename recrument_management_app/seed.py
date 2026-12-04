@@ -1,6 +1,9 @@
-"""Idempotent database seeding for roles, permissions, org structure, and master data."""
+"""Idempotent database seeding for roles, permissions, org structure, master data, and demo records."""
+
+from datetime import date, datetime, timedelta, timezone
 
 from recrument_management_app.extensions import db
+from recrument_management_app.models.crm import Agreement, Client, ClientContact
 from recrument_management_app.models.foundation import (
     Branch,
     Department,
@@ -11,6 +14,14 @@ from recrument_management_app.models.foundation import (
     RolePermission,
     Team,
     User,
+)
+from recrument_management_app.models.recruitment import (
+    Application,
+    ApplicationHistory,
+    Candidate,
+    Job,
+    JobAssignment,
+    Location,
 )
 
 ALL_RESOURCES = (
@@ -184,3 +195,470 @@ def seed_defaults(
 
     db.session.commit()
     return {"organization_id": org.id, "branch_id": branch.id, "team_id": team.id}
+
+
+def seed_demo_data() -> dict[str, int]:
+    """Seed realistic idempotent sample clients, agreements, locations, public jobs, and candidates."""
+    seed_defaults()
+
+    admin_user = User.query.filter_by(email="admin@agency.local").first()
+    recruiter_role = Role.query.filter_by(name="recruiter").first()
+    candidate_role = Role.query.filter_by(name="candidate_portal").first()
+    org = Organization.query.first()
+    branch = Branch.query.first()
+    team = Team.query.first()
+
+    recruiter_user = User.query.filter_by(email="recruiter@agency.local").first()
+    if recruiter_user is None and recruiter_role is not None and org is not None:
+        recruiter_user = User(
+            organization_id=org.id,
+            branch_id=branch.id if branch else None,
+            team_id=team.id if team else None,
+            role_id=recruiter_role.id,
+            email="recruiter@agency.local",
+            full_name="Sokha Chan (Lead Recruiter)",
+            portal_type="staff",
+            is_active=True,
+        )
+        recruiter_user.set_password("Recruiter123!")
+        db.session.add(recruiter_user)
+        db.session.flush()
+
+    actor_id = admin_user.id if admin_user else None
+
+    # Locations across Cambodia
+    demo_locations = [
+        ("Phnom Penh", "Chamkar Mon", "Preah Norodom Blvd, Tonle Bassac"),
+        ("Phnom Penh", "Daun Penh", "Sisowath Quay, Tech Hub Floor 8"),
+        ("Phnom Penh", "Toul Kork", "Street 315, Corporate Tower"),
+        ("Siem Reap", "Krong Siem Reap", "Charles De Gaulle Ave, Operations Hub"),
+        ("Preah Sihanouk", "Krong Preah Sihanouk", "Ekareach St, Commercial Plaza"),
+    ]
+    loc_map: dict[tuple[str, str], Location] = {}
+    for province_city, district, address_detail in demo_locations:
+        loc = Location.query.filter_by(province_city=province_city, district=district).first()
+        if loc is None:
+            loc = Location(
+                province_city=province_city,
+                district=district,
+                address_detail=address_detail,
+                is_active=True,
+            )
+            db.session.add(loc)
+            db.session.flush()
+        loc_map[(province_city, district)] = loc
+
+    # Clients + Agreements
+    demo_clients = [
+        {
+            "code": "CLI-2026-0001",
+            "name": "Wing Digital Solutions",
+            "industry": "FinTech",
+            "address": "Preah Norodom Blvd, Chamkar Mon, Phnom Penh",
+            "contact": ("Vanna Keo", "vanna@wingdigital.example", "+855 12 345 101", "VP Engineering"),
+            "agr_num": "AGR-2026-0001",
+            "fee_type": "monthly_pct",
+            "fee_value": 100.0,
+        },
+        {
+            "code": "CLI-2026-0002",
+            "name": "Mekong Cloud Systems",
+            "industry": "Cloud & SaaS",
+            "address": "Sisowath Quay, Daun Penh, Phnom Penh",
+            "contact": ("Dara Sok", "dara@mekongcloud.example", "+855 12 345 202", "Head of Product"),
+            "agr_num": "AGR-2026-0002",
+            "fee_type": "annual_pct",
+            "fee_value": 15.0,
+        },
+        {
+            "code": "CLI-2026-0003",
+            "name": "Bayon Retail Group",
+            "industry": "E-Commerce & Logistics",
+            "address": "Charles De Gaulle Ave, Siem Reap",
+            "contact": ("Nary Lim", "nary@bayonretail.example", "+855 12 345 303", "Operations Director"),
+            "agr_num": "AGR-2026-0003",
+            "fee_type": "fixed",
+            "fee_value": 1800.0,
+        },
+        {
+            "code": "CLI-2026-0004",
+            "name": "Angkor Capital Partners",
+            "industry": "Banking & Finance",
+            "address": "Street 315, Toul Kork, Phnom Penh",
+            "contact": ("Bora Phan", "bora@angkorcapital.example", "+855 12 345 404", "CFO"),
+            "agr_num": "AGR-2026-0004",
+            "fee_type": "monthly_pct",
+            "fee_value": 120.0,
+        },
+    ]
+
+    client_agreements: dict[str, tuple[Client, Agreement]] = {}
+    today = date.today()
+    for item in demo_clients:
+        client = Client.query.filter_by(code=item["code"]).first()
+        if client is None:
+            client = Client(
+                code=item["code"],
+                name=item["name"],
+                industry=item["industry"],
+                address=item["address"],
+                account_manager_id=actor_id,
+                status="active",
+            )
+            db.session.add(client)
+            db.session.flush()
+
+            cname, cemail, cphone, ctitle = item["contact"]
+            db.session.add(
+                ClientContact(
+                    client_id=client.id,
+                    name=cname,
+                    email=cemail,
+                    phone=cphone,
+                    title=ctitle,
+                    is_primary=True,
+                )
+            )
+
+        agr = Agreement.query.filter_by(agreement_number=item["agr_num"], version=1).first()
+        if agr is None:
+            agr = Agreement(
+                client_id=client.id,
+                agreement_number=item["agr_num"],
+                version=1,
+                start_date=today - timedelta(days=30),
+                expiry_date=today + timedelta(days=335),
+                fee_type=item["fee_type"],
+                fee_value=item["fee_value"],
+                currency="USD",
+                payment_terms_days=30,
+                guarantee_days=90,
+                replacement_policy="One free replacement within 90 calendar days of joining.",
+                refund_policy="50% credit note if replacement cannot be filled within 30 days.",
+                status="active",
+                is_current=True,
+                approved_by_id=actor_id,
+                approved_at=datetime.now(timezone.utc),
+                created_by_id=actor_id,
+            )
+            db.session.add(agr)
+            db.session.flush()
+        client_agreements[item["code"]] = (client, agr)
+
+    # Public & Open Jobs
+    demo_jobs = [
+        {
+            "job_code": "JOB-2026-0101",
+            "client_code": "CLI-2026-0001",
+            "title": "Senior Backend Engineer (Python / Flask)",
+            "department": "Tech & Engineering",
+            "employment_type": "full_time",
+            "headcount": 2,
+            "salary_min": 1800.0,
+            "salary_max": 2600.0,
+            "loc": ("Phnom Penh", "Chamkar Mon"),
+            "experience_years": 4,
+            "education_level": "bachelor",
+            "language_skills": [
+                {"language": "Khmer", "level": "Native"},
+                {"language": "English", "level": "Fluent"},
+            ],
+            "required_skills": ["Python", "Flask", "PostgreSQL", "Docker", "REST APIs"],
+            "priority": "high",
+            "deadline": today + timedelta(days=27),
+            "description": (
+                "Design scalable REST APIs, maintain SQLAlchemy data pipelines, and collaborate across FinTech product squads.\n\n"
+                "Job Requirements:\n"
+                "- 4+ years building production Python services with Flask or FastAPI\n"
+                "- Strong PostgreSQL query optimization & schema migration experience\n"
+                "- Experience with Docker, CI/CD, and automated unit testing"
+            ),
+            "status": "open",
+        },
+        {
+            "job_code": "JOB-2026-0104",
+            "client_code": "CLI-2026-0002",
+            "title": "Full-Stack Product Engineer (Next.js / TypeScript)",
+            "department": "Tech & Engineering",
+            "employment_type": "full_time",
+            "headcount": 2,
+            "salary_min": 1500.0,
+            "salary_max": 2300.0,
+            "loc": ("Phnom Penh", "Daun Penh"),
+            "experience_years": 3,
+            "education_level": "bachelor",
+            "language_skills": [{"language": "English", "level": "Fluent"}],
+            "required_skills": ["TypeScript", "React", "Next.js", "Tailwind CSS", "Node.js"],
+            "priority": "high",
+            "deadline": today + timedelta(days=42),
+            "description": (
+                "Build high-craft web applications, reusable design-system components, and responsive client portals.\n\n"
+                "Job Requirements:\n"
+                "- 3+ years with React and TypeScript in production\n"
+                "- Familiarity with Next.js App Router, REST APIs, and accessibility\n"
+                "- Strong product sensibility and clean component architecture"
+            ),
+            "status": "open",
+        },
+        {
+            "job_code": "JOB-2026-0105",
+            "client_code": "CLI-2026-0004",
+            "title": "Senior Financial Controller",
+            "department": "Finance & Accounting",
+            "employment_type": "full_time",
+            "headcount": 1,
+            "salary_min": 2000.0,
+            "salary_max": 2900.0,
+            "loc": ("Phnom Penh", "Toul Kork"),
+            "experience_years": 5,
+            "education_level": "master",
+            "language_skills": [
+                {"language": "Khmer", "level": "Native"},
+                {"language": "English", "level": "Fluent"},
+            ],
+            "required_skills": ["IFRS", "Tax Compliance", "Budgeting", "ERP", "Audit"],
+            "priority": "urgent",
+            "deadline": today + timedelta(days=47),
+            "description": (
+                "Lead monthly close, Cambodia tax filings, cash-flow forecasting, and board financial reporting for a fast-growing group.\n\n"
+                "Job Requirements:\n"
+                "- Bachelor's or Master's in Accounting/Finance; ACCA or CPA preferred\n"
+                "- 5+ years managing full-cycle accounting and external audits\n"
+                "- Fluent English and Khmer for regulatory & executive communication"
+            ),
+            "status": "in_progress",
+        },
+        {
+            "job_code": "JOB-2026-0106",
+            "client_code": "CLI-2026-0002",
+            "title": "Product Designer (Design Systems & UX)",
+            "department": "Product & Design",
+            "employment_type": "full_time",
+            "headcount": 1,
+            "salary_min": 1300.0,
+            "salary_max": 1950.0,
+            "loc": ("Phnom Penh", "Daun Penh"),
+            "experience_years": 3,
+            "education_level": "bachelor",
+            "language_skills": [{"language": "English", "level": "Fluent"}],
+            "required_skills": ["Figma", "Design Systems", "User Research", "Prototyping"],
+            "priority": "medium",
+            "deadline": today + timedelta(days=24),
+            "description": (
+                "Own end-to-end UX discovery, high-fidelity Figma component libraries, and usability testing across B2B workflows.\n\n"
+                "Job Requirements:\n"
+                "- Portfolio demonstrating B2B or SaaS product design impact\n"
+                "- Mastery of Figma variables, auto-layout, and design tokens\n"
+                "- Collaborative mindset working closely with engineers"
+            ),
+            "status": "open",
+        },
+        {
+            "job_code": "JOB-2026-0107",
+            "client_code": "CLI-2026-0003",
+            "title": "Regional Operations & Logistics Coordinator",
+            "department": "Operations & Supply Chain",
+            "employment_type": "full_time",
+            "headcount": 2,
+            "salary_min": 950.0,
+            "salary_max": 1400.0,
+            "loc": ("Siem Reap", "Krong Siem Reap"),
+            "experience_years": 2,
+            "education_level": "bachelor",
+            "language_skills": [
+                {"language": "Khmer", "level": "Native"},
+                {"language": "English", "level": "Business"},
+            ],
+            "required_skills": ["Supply Chain", "Vendor SLA", "Inventory", "Excel"],
+            "priority": "medium",
+            "deadline": today + timedelta(days=37),
+            "description": (
+                "Coordinate regional warehouse dispatch, carrier SLAs, and inventory accuracy across northern Cambodia hubs.\n\n"
+                "Job Requirements:\n"
+                "- 2+ years in logistics, fulfillment, or retail operations\n"
+                "- Strong analytical tracking in Excel or ERP systems\n"
+                "- Comfortable coordinating cross-provincial teams"
+            ),
+            "status": "open",
+        },
+        {
+            "job_code": "JOB-2026-0108",
+            "client_code": "CLI-2026-0003",
+            "title": "Enterprise B2B Sales Executive",
+            "department": "Sales & Business Development",
+            "employment_type": "contract",
+            "headcount": 1,
+            "salary_min": 1100.0,
+            "salary_max": 1700.0,
+            "loc": ("Preah Sihanouk", "Krong Preah Sihanouk"),
+            "experience_years": 3,
+            "education_level": "bachelor",
+            "language_skills": [
+                {"language": "Khmer", "level": "Native"},
+                {"language": "English", "level": "Fluent"},
+                {"language": "Chinese (Mandarin)", "level": "Conversational"},
+            ],
+            "required_skills": ["B2B Sales", "Account Management", "Proposal Writing", "CRM"],
+            "priority": "high",
+            "deadline": today + timedelta(days=57),
+            "description": (
+                "Grow commercial partnerships along the coastal corridor, manage client onboarding, and deliver quarterly revenue targets.\n\n"
+                "Job Requirements:\n"
+                "- 3+ years in B2B account management or enterprise sales\n"
+                "- Track record of closing service agreements and retaining key accounts\n"
+                "- English & Khmer fluency; Mandarin is a strong plus"
+            ),
+            "status": "open",
+        },
+    ]
+
+    seeded_jobs: list[Job] = []
+    for item in demo_jobs:
+        job = Job.query.filter_by(job_code=item["job_code"]).first()
+        if job is None:
+            client, agr = client_agreements[item["client_code"]]
+            loc = loc_map[item["loc"]]
+            job = Job(
+                job_code=item["job_code"],
+                client_id=client.id,
+                agreement_id=agr.id,
+                title=item["title"],
+                department=item["department"],
+                employment_type=item["employment_type"],
+                headcount=item["headcount"],
+                salary_min=item["salary_min"],
+                salary_max=item["salary_max"],
+                currency="USD",
+                location_id=loc.id,
+                province_city=loc.province_city,
+                district=loc.district,
+                address_detail=loc.address_detail,
+                location=f"{loc.province_city} · {loc.district}",
+                experience_years=item["experience_years"],
+                gender="both",
+                education_level=item["education_level"],
+                language_skills_json=item["language_skills"],
+                required_skills_json=item["required_skills"],
+                priority=item["priority"],
+                deadline=item["deadline"],
+                description=item["description"],
+                status=item["status"],
+                is_public=True,
+                created_by_id=actor_id,
+                approved_by_id=actor_id,
+                approved_at=datetime.now(timezone.utc),
+            )
+            db.session.add(job)
+            db.session.flush()
+            if recruiter_user is not None:
+                db.session.add(
+                    JobAssignment(
+                        job_id=job.id,
+                        user_id=recruiter_user.id,
+                        assignment_role="recruiter",
+                        assigned_by_id=actor_id,
+                    )
+                )
+        seeded_jobs.append(job)
+
+    # Sample Candidate + Portal User (candidate@agency.local / Candidate123!)
+    demo_candidates = [
+        {
+            "code": "CAN-2026-0001",
+            "full_name": "Rithy Meas",
+            "email": "candidate@agency.local",
+            "phone": "+85512900101",
+            "location": "Phnom Penh · Chamkar Mon",
+            "current_position": "Backend Developer",
+            "current_company": "Kampuchea Labs",
+            "experience_years": 4,
+            "skills": ["Python", "Flask", "PostgreSQL", "Docker"],
+            "expected_salary": 2200.0,
+            "portal_password": "Candidate123!",
+        },
+        {
+            "code": "CAN-2026-0002",
+            "full_name": "Sreymom Pich",
+            "email": "sreymom.pich@example.com",
+            "phone": "+85512900202",
+            "location": "Phnom Penh · Daun Penh",
+            "current_position": "UI/UX Designer",
+            "current_company": "Tonle Tech",
+            "experience_years": 3,
+            "skills": ["Figma", "Design Systems", "Prototyping", "User Research"],
+            "expected_salary": 1700.0,
+            "portal_password": None,
+        },
+    ]
+
+    for citem in demo_candidates:
+        cand = Candidate.query.filter_by(email=citem["email"]).first()
+        if cand is None:
+            cand = Candidate(
+                code=citem["code"],
+                full_name=citem["full_name"],
+                email=citem["email"],
+                phone=citem["phone"],
+                location=citem["location"],
+                current_position=citem["current_position"],
+                current_company=citem["current_company"],
+                experience_years=citem["experience_years"],
+                skills_json=citem["skills"],
+                expected_salary=citem["expected_salary"],
+                notice_period_days=30,
+                source="WEBSITE",
+                consent_given=True,
+                consent_at=datetime.now(timezone.utc),
+                status="active",
+                created_by_id=actor_id,
+            )
+            db.session.add(cand)
+            db.session.flush()
+
+        if citem["portal_password"] and candidate_role is not None and org is not None:
+            if User.query.filter_by(email=citem["email"]).first() is None:
+                cuser = User(
+                    organization_id=org.id,
+                    role_id=candidate_role.id,
+                    email=citem["email"],
+                    full_name=citem["full_name"],
+                    portal_type="candidate",
+                    candidate_id=cand.id,
+                    is_active=True,
+                )
+                cuser.set_password(citem["portal_password"])
+                db.session.add(cuser)
+                db.session.flush()
+
+        if seeded_jobs:
+            target_job = seeded_jobs[0] if citem["code"] == "CAN-2026-0001" else seeded_jobs[3]
+            if Application.query.filter_by(job_id=target_job.id, candidate_id=cand.id).first() is None:
+                app_rec = Application(
+                    job_id=target_job.id,
+                    candidate_id=cand.id,
+                    assigned_recruiter_id=recruiter_user.id if recruiter_user else actor_id,
+                    stage="shortlisted" if citem["code"] == "CAN-2026-0001" else "screening",
+                    evaluation_notes="Strong alignment with technical stack and experience band.",
+                    created_by_id=actor_id,
+                )
+                db.session.add(app_rec)
+                db.session.flush()
+                db.session.add(
+                    ApplicationHistory(
+                        application_id=app_rec.id,
+                        from_stage=None,
+                        to_stage=app_rec.stage,
+                        changed_by_id=actor_id,
+                        notes="Seeded demo application",
+                    )
+                )
+
+    db.session.commit()
+    return {
+        "clients": Client.query.count(),
+        "agreements": Agreement.query.count(),
+        "locations": Location.query.count(),
+        "jobs": Job.query.count(),
+        "candidates": Candidate.query.count(),
+        "applications": Application.query.count(),
+    }

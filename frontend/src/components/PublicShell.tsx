@@ -1,13 +1,17 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
+import { PublicLanguagePicker } from "./PublicLanguagePicker";
+import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Briefcase,
+  Building2,
   Home,
   LayoutDashboard,
   LogOut,
+  Mail,
   Moon,
   Palette,
   Sun,
@@ -24,6 +28,7 @@ export function PublicShell({
   openJobsCount?: number;
   children: React.ReactNode;
 }) {
+  const { language, t } = usePublicLanguage();
   const pathname = usePathname();
   const { appearance, toggleTheme } = useAppearance();
   const { user, openAuth, openAppearance, requestSignOut } = useSession();
@@ -37,25 +42,41 @@ export function PublicShell({
   });
 
   const isJobs = pathname.startsWith("/jobs");
+  const isAbout = pathname.startsWith("/about");
+  const isContact = pathname === "/contact";
   const isPortal = pathname.startsWith("/portal");
   const isHome = pathname === "/";
 
   const navItems = [
-    { id: "home", href: "/", label: "Home", current: isHome, icon: <Home size={16} strokeWidth={1.8} /> },
+    { id: "home", href: "/", label: t("Home"), current: isHome, icon: <Home size={16} strokeWidth={1.8} /> },
     {
-      id: "jobs",
+      id: t("jobs"),
       href: "/jobs",
-      label: "Jobs",
+      label: t("Jobs"),
       current: isJobs,
       count: openJobsCount,
-      icon: <Briefcase size={16} strokeWidth={1.8} />,
+      icon: <JobIcon size={16} />,
+    },
+    {
+      id: "about",
+      href: "/about",
+      label: t("About Us"),
+      current: isAbout,
+      icon: <Building2 size={16} strokeWidth={1.8} />,
+    },
+    {
+      id: "contact",
+      href: "/contact",
+      label: t("Contact Us"),
+      current: isContact,
+      icon: <Mail size={16} strokeWidth={1.8} />,
     },
     ...(user?.portal_type === "candidate"
       ? [
           {
             id: "portal",
             href: "/portal",
-            label: "My Portal",
+            label: t("My Portal"),
             current: isPortal,
             icon: <UserCheck size={16} strokeWidth={1.8} />,
           },
@@ -64,7 +85,7 @@ export function PublicShell({
     {
       id: "workspace",
       href: "/workspace",
-      label: "Workspace",
+      label: t("Workspace"),
       current: false,
       icon: <LayoutDashboard size={16} strokeWidth={1.8} />,
     },
@@ -90,7 +111,7 @@ export function PublicShell({
 
   useLayoutEffect(() => {
     measurePill();
-  }, [pathname, user?.portal_type, openJobsCount]);
+  }, [pathname, user?.portal_type, openJobsCount, language]);
 
   useEffect(() => {
     const navEl = navRef.current;
@@ -111,7 +132,7 @@ export function PublicShell({
     : "KT";
 
   return (
-    <div className="app">
+    <div className="app public-app" lang={language}>
       <header className={`top${stuck ? " is-stuck" : ""}`}>
         <div className="top__in">
           <Link href="/" className="brand">
@@ -128,7 +149,7 @@ export function PublicShell({
             <span className="brand__text">Kindro Talent</span>
           </Link>
 
-          <nav className="nav" ref={navRef} aria-label="Public navigation">
+          <nav className="nav" ref={navRef} aria-label={t("Public navigation")}>
             <span
               className="nav__pill"
               style={{
@@ -159,13 +180,14 @@ export function PublicShell({
           </nav>
 
           <div className="tools">
+            <PublicLanguagePicker />
             <div className="toolgroup">
               <button
                 type="button"
                 className="ibtn"
                 onClick={toggleTheme}
-                title="Toggle theme"
-                aria-label="Toggle light and dark theme"
+                title={t("Toggle theme")}
+                aria-label={t("Toggle light and dark theme")}
               >
                 {appearance.theme === "dark" ? (
                   <Sun size={18} strokeWidth={1.7} />
@@ -178,8 +200,8 @@ export function PublicShell({
                 type="button"
                 className="ibtn"
                 onClick={openAppearance}
-                title="Customize appearance"
-                aria-label="Open appearance drawer"
+                title={t("Customize appearance")}
+                aria-label={t("Open appearance drawer")}
               >
                 <Palette size={18} strokeWidth={1.7} />
               </button>
@@ -190,7 +212,7 @@ export function PublicShell({
                 <Link
                   href={user.portal_type === "candidate" ? "/portal" : "/workspace"}
                   className="mebtn"
-                  title={`Signed in as ${user.email}`}
+                  title={t("Signed in as {email}", { email: user.email })}
                 >
                   <span
                     className="av"
@@ -209,8 +231,8 @@ export function PublicShell({
                   type="button"
                   className="ibtn ibtn--line mebtn__out"
                   onClick={requestSignOut}
-                  title="Sign out"
-                  aria-label="Sign out"
+                  title={t("Sign out")}
+                  aria-label={t("Sign out")}
                 >
                   <LogOut size={15} strokeWidth={1.8} />
                 </button>
@@ -222,14 +244,14 @@ export function PublicShell({
                   className="btn btn--sm pub-hide-xs"
                   onClick={() => openAuth("register")}
                 >
-                  <UserPlus size={14} strokeWidth={1.8} /> Register
+                  <UserPlus size={14} strokeWidth={1.8} /> {t("Register")}
                 </button>
                 <button
                   type="button"
                   className="btn btn--lime btn--sm"
                   onClick={() => openAuth("login")}
                 >
-                  Sign in
+                  {t("Sign in")}
                 </button>
               </div>
             )}
@@ -244,56 +266,58 @@ export function PublicShell({
           <div className="pub-footer__brand">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span className="mark" aria-hidden="true">
-                <Briefcase size={15} strokeWidth={2} />
+                <JobIcon size={15} />
               </span>
               <b style={{ fontSize: "var(--fs-lg)" }}>Kindro Talent</b>
             </div>
             <p className="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 420 }}>
-              Permanent-placement recruitment agency operations across Cambodia — connecting vetted professionals with high-trust hiring teams.
+              {t("Permanent-placement recruitment agency operations across Cambodia — connecting vetted professionals with high-trust hiring teams.")}
             </p>
+            <a href="https://app.iconsax.io/" className="muted">
+              <small lang="en">Briefcase icon by Iconsax</small>
+            </a>
           </div>
           <div className="pub-footer__links">
             <div>
-              <small className="pub-footer__head">Explore</small>
-              <Link href="/">Home</Link>
-              <Link href="/jobs">Open Jobs</Link>
-              <Link href="/portal">Candidate Portal</Link>
+              <small className="pub-footer__head">{t("Explore")}</small>
+              <Link href="/">{t("Home")}</Link>
+              <Link href="/jobs">{t("Open Jobs")}</Link>
+              <Link href="/about">{t("About Us")}</Link>
+              <Link href="/contact">{t("Contact Us")}</Link>
+              <Link href="/portal">{t("Candidate Portal")}</Link>
             </div>
             <div>
-              <small className="pub-footer__head">Agency Operations</small>
-              <Link href="/workspace">Backoffice Dashboard</Link>
-              <Link href="/workspace?section=jobs">Manage Job Requests</Link>
-              <Link href="/workspace?section=pipeline">ATS Pipeline</Link>
+              <small className="pub-footer__head">{t("Agency Operations")}</small>
+              <Link href="/workspace">{t("Backoffice Dashboard")}</Link>
+              <Link href="/workspace?section=jobs">{t("Manage Job Requests")}</Link>
+              <Link href="/workspace?section=pipeline">{t("ATS Pipeline")}</Link>
             </div>
           </div>
         </div>
       </footer>
 
       {/* Mobile Bottom Pill Navigation */}
-      <nav className="tabbar pub-tabbar" aria-label="Mobile public navigation">
+      <nav className="tabbar pub-tabbar" aria-label={t("Mobile public navigation")}>
         <Link href="/" aria-current={isHome ? "page" : undefined}>
           <Home size={18} strokeWidth={1.8} />
-          <span>Home</span>
+          <span>{t("Home")}</span>
         </Link>
         <Link href="/jobs" aria-current={isJobs ? "page" : undefined}>
-          <Briefcase size={18} strokeWidth={1.8} />
-          <span>Jobs</span>
+          <JobIcon size={18} />
+          <span>{t("Jobs")}</span>
+        </Link>
+        <Link href="/about" aria-current={isAbout ? "page" : undefined}>
+          <Building2 size={18} strokeWidth={1.8} />
+          <span>{t("About")}</span>
+        </Link>
+        <Link href="/contact" aria-current={isContact ? "page" : undefined}>
+          <Mail size={18} strokeWidth={1.8} />
+          <span>{t("Contact")}</span>
         </Link>
         <Link href="/workspace">
           <LayoutDashboard size={18} strokeWidth={1.8} />
-          <span>Workspace</span>
+          <span>{t("Workspace")}</span>
         </Link>
-        {user?.portal_type === "candidate" ? (
-          <Link href="/portal" aria-current={isPortal ? "page" : undefined}>
-            <UserCheck size={18} strokeWidth={1.8} />
-            <span>Portal</span>
-          </Link>
-        ) : (
-          <button type="button" onClick={() => openAuth("login")}>
-            <UserPlus size={18} strokeWidth={1.8} />
-            <span>Sign in</span>
-          </button>
-        )}
       </nav>
     </div>
   );

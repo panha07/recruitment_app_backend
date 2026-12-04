@@ -1,21 +1,29 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { JobIcon } from "./JobIcon";
+import { usePublicLanguage } from "./usePublicLanguage";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
-  Briefcase,
+  Award,
   Calendar,
+  CalendarClock,
+  Check,
   CheckCircle2,
-  Clock,
   Copy,
+  DollarSign,
+  LayoutGrid,
+  List,
   MapPin,
   RefreshCw,
   RotateCcw,
   Search,
   Send,
   SlidersHorizontal,
+  Sparkles,
+  X,
 } from "lucide-react";
 import {
   CAMBODIA_PROVINCES,
@@ -25,29 +33,90 @@ import {
   formatEmploymentType,
   formatPublicLocation,
   formatSalaryBand,
+  getDepartmentTone,
+  parseRequirementsList,
   splitJdAndJr,
 } from "@/lib/jobHelpers";
+import { PublicJobCard } from "./PublicJobCard";
 import { PublicShell } from "./PublicShell";
 import { SearchableSelect } from "./SearchableSelect";
 import { useSession } from "./SessionContext";
+import { SortDropdown, SortOption } from "./SortDropdown";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
 const EMPLOYMENT_TYPES = [
-  { value: "all", label: "All Types" },
+  { value: "all", label: "All" },
   { value: "full_time", label: "Full-time" },
   { value: "part_time", label: "Part-time" },
   { value: "contract", label: "Contract" },
 ];
 
 const EXPERIENCE_BANDS = [
-  { value: "all", label: "Any experience" },
-  { value: "0-2", label: "0 – 2 years" },
-  { value: "3-5", label: "3 – 5 years" },
-  { value: "5+", label: "5+ years" },
+  { value: "all", label: "Any" },
+  { value: "0-2", label: "0–2 yrs" },
+  { value: "3-5", label: "3–5 yrs" },
+  { value: "5+", label: "5+ yrs" },
+];
+
+const SALARY_FLOORS = [
+  { value: 0, label: "Any" },
+  { value: 1000, label: "$1,000+" },
+  { value: 1500, label: "$1,500+" },
+  { value: 2000, label: "$2,000+" },
+];
+
+const JOBS_PER_PAGE = 5;
+
+const QUICK_TAGS = ["Python", "TypeScript", "Figma", "IFRS", "Phnom Penh", "Siem Reap"];
+
+type JobSortKey = "newest" | "salary" | "experience" | "deadline";
+
+const SORT_OPTIONS: SortOption<JobSortKey>[] = [
+  {
+    value: "newest",
+    label: "Newest first",
+    sub: "Recently published vacancies",
+    icon: <Sparkles size={15} strokeWidth={2} />,
+    toneBg: "var(--accent-2)",
+    toneFg: "var(--on-accent-2)",
+  },
+  {
+    value: "salary",
+    label: "Highest salary",
+    sub: "Top monthly compensation",
+    icon: <DollarSign size={15} strokeWidth={2} />,
+    toneBg: "var(--leaf)",
+    toneFg: "var(--leaf-ink)",
+  },
+  {
+    value: "experience",
+    label: "Least experience",
+    sub: "Entry & mid-level roles first",
+    icon: <Award size={15} strokeWidth={2} />,
+    toneBg: "var(--sky)",
+    toneFg: "var(--sky-ink)",
+  },
+  {
+    value: "deadline",
+    label: "Closing soon",
+    sub: "Nearest application deadline",
+    icon: <CalendarClock size={15} strokeWidth={2} />,
+    toneBg: "var(--clay)",
+    toneFg: "var(--clay-ink)",
+  },
 ];
 
 export function PublicJobsView() {
   const searchParams = useSearchParams();
+  return <PublicJobsBoard key={searchParams.toString()} searchParams={searchParams} />;
+}
+
+function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof useSearchParams> }) {
+  const { t } = usePublicLanguage();
+  const dropdownMessages = {
+    emptyLabel: t("No matching options"),
+    clearSearchLabel: t("Clear search"),
+  };
   const { showToast } = useSession();
 
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
@@ -56,43 +125,69 @@ export function PublicJobsView() {
   const [department, setDepartment] = useState(() => searchParams.get("department") ?? "all");
   const [empType, setEmpType] = useState(() => searchParams.get("type") ?? "all");
   const [expBand, setExpBand] = useState("all");
-  const [sortBy, setSortBy] = useState<"newest" | "salary" | "experience">("newest");
+  const [minSalary, setMinSalary] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<JobSortKey>("newest");
+  const [layoutMode, setLayoutMode] = useState<"list" | "grid">("list");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const filterKey = JSON.stringify([query.trim(), province, district, department, empType, expBand, minSalary, sortBy]);
+  const [pagination, setPagination] = useState({ filterKey, page: 1 });
 
   const { jobs, appliedJobIds, loading, isLiveApi, applyingId, reload, handleApply } =
-    usePublicJobsFeed({
-      province_city: province,
-      district,
-    });
+    usePublicJobsFeed();
 
   const provinceOptions = useMemo(
     () => [
-      { value: "all", label: "All Provinces / Cities", sub: "Nationwide openings" },
+      { value: "all", label: t("All Provinces / Cities"), sub: t("Nationwide openings") },
       ...CAMBODIA_PROVINCES.map((p) => ({
         value: p.name,
-        label: p.name,
-        sub: `${p.districts.length} districts`,
+        label: t(p.name),
+        sub: t("{count} districts", { count: p.districts.length }),
       })),
     ],
-    []
+    [t]
   );
 
   const districtOptions = useMemo(() => {
     const districts = province !== "all" ? getDistrictsForProvince(province) : [];
     return [
-      { value: "all", label: "All Districts / Khans", sub: province === "all" ? "Select a province first" : `All in ${province}` },
+      {
+        value: "all",
+        label: t("All Districts / Khans"),
+        sub: province === "all" ? t("Select a province first") : t("All in {province}", { province: t(province) }),
+      },
       ...districts.map((d) => ({ value: d, label: d })),
     ];
-  }, [province]);
+  }, [province, t]);
+
+  const departmentCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const job of jobs) {
+      if (job.department) {
+        map.set(job.department, (map.get(job.department) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [jobs]);
 
   const departmentOptions = useMemo(() => {
-    const unique = Array.from(
-      new Set(jobs.map((j) => j.department).filter(Boolean))
-    ).sort();
+    const unique = Array.from(departmentCounts.keys()).sort();
     return [
-      { value: "all", label: "All Departments" },
-      ...unique.map((d) => ({ value: d, label: d })),
+      { value: "all", label: t("All Departments"), sub: t("{count} total roles", { count: jobs.length }) },
+      ...unique.map((d) => ({
+        value: d,
+        label: d,
+        sub: t("{count} open", { count: departmentCounts.get(d) ?? 0 }),
+      })),
     ];
+  }, [departmentCounts, jobs.length, t]);
+
+  const empTypeCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: jobs.length };
+    for (const job of jobs) {
+      counts[job.employment_type] = (counts[job.employment_type] ?? 0) + 1;
+    }
+    return counts;
   }, [jobs]);
 
   const filteredJobs = useMemo(() => {
@@ -115,6 +210,10 @@ export function PublicJobsView() {
       if (expBand === "0-2" && job.experience_years > 2) return false;
       if (expBand === "3-5" && (job.experience_years < 3 || job.experience_years > 5)) return false;
       if (expBand === "5+" && job.experience_years < 5) return false;
+      if (minSalary > 0) {
+        const topSal = job.salary_max ?? job.salary_min ?? 0;
+        if (topSal < minSalary) return false;
+      }
 
       if (!q) return true;
       const haystack = [
@@ -122,6 +221,7 @@ export function PublicJobsView() {
         job.job_code,
         job.department,
         job.province_city,
+        job.province_city && t(job.province_city),
         job.district,
         job.location,
         job.description,
@@ -140,21 +240,79 @@ export function PublicJobsView() {
     if (sortBy === "experience") {
       return [...list].sort((a, b) => a.experience_years - b.experience_years);
     }
+    if (sortBy === "deadline") {
+      return [...list].sort((a, b) => {
+        if (!a.deadline && !b.deadline) return b.id - a.id;
+        if (!a.deadline) return 1;
+        if (!b.deadline) return -1;
+        return a.deadline.localeCompare(b.deadline);
+      });
+    }
     return [...list].sort((a, b) => b.id - a.id);
-  }, [department, district, empType, expBand, jobs, province, query, sortBy]);
+  }, [department, district, empType, expBand, jobs, minSalary, province, query, sortBy, t]);
 
-  const activeJob = useMemo(
-    () => filteredJobs.find((j) => j.id === selectedId) ?? filteredJobs[0] ?? null,
-    [filteredJobs, selectedId]
+  const pageCount = Math.max(1, Math.ceil(filteredJobs.length / JOBS_PER_PAGE));
+  const currentPage = pagination.filterKey === filterKey ? Math.min(pagination.page, pageCount) : 1;
+  if (pagination.page !== currentPage || pagination.filterKey !== filterKey) {
+    setPagination({ filterKey, page: currentPage });
+  }
+
+  const firstPageButton = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
+  const pageButtons = Array.from(
+    { length: Math.min(pageCount, 5) },
+    (_, index) => firstPageButton + index
   );
+  const pageStart = (currentPage - 1) * JOBS_PER_PAGE;
+  const visibleJobs = filteredJobs.slice(pageStart, pageStart + JOBS_PER_PAGE);
+  const activeJob = visibleJobs.find((job) => job.id === selectedId) ?? null;
 
-  const hasFilters =
-    Boolean(query.trim()) ||
-    province !== "all" ||
-    district !== "all" ||
-    department !== "all" ||
-    empType !== "all" ||
-    expBand !== "all";
+  function changePage(page: number) {
+    setPagination({ filterKey, page });
+    setSelectedId(null);
+    resultsHeadingRef.current?.focus({ preventScroll: true });
+    resultsHeadingRef.current?.scrollIntoView({ block: "nearest" });
+  }
+
+  const activeFilterTags = useMemo(() => {
+    const tags: Array<{ key: string; label: string; clear: () => void }> = [];
+    if (query.trim()) {
+      tags.push({ key: "q", label: t('Search: "{query}"', { query: query.trim() }), clear: () => setQuery("") });
+    }
+    if (province !== "all") {
+      tags.push({
+        key: "province",
+        label: t("Province: {province}", { province: t(province) }),
+        clear: () => {
+          setProvince("all");
+          setDistrict("all");
+        },
+      });
+    }
+    if (district !== "all") {
+      tags.push({ key: "district", label: t("District: {district}", { district }), clear: () => setDistrict("all") });
+    }
+    if (department !== "all") {
+      tags.push({ key: "dept", label: t("Dept: {department}", { department }), clear: () => setDepartment("all") });
+    }
+    if (empType !== "all") {
+      tags.push({
+        key: "type",
+        label: t("Type: {type}", { type: t(formatEmploymentType(empType)) }),
+        clear: () => setEmpType("all"),
+      });
+    }
+    if (expBand !== "all") {
+      tags.push({ key: "exp", label: t("Exp: {band} yrs", { band: expBand }), clear: () => setExpBand("all") });
+    }
+    if (minSalary > 0) {
+      tags.push({
+        key: "sal",
+        label: t("Salary: ${amount}+", { amount: minSalary.toLocaleString("en-US") }),
+        clear: () => setMinSalary(0),
+      });
+    }
+    return tags;
+  }, [department, district, empType, expBand, minSalary, province, query, t]);
 
   const clearFilters = () => {
     setQuery("");
@@ -163,6 +321,7 @@ export function PublicJobsView() {
     setDepartment("all");
     setEmpType("all");
     setExpBand("all");
+    setMinSalary(0);
   };
 
   const handleCopyLink = async (jobId: number) => {
@@ -170,370 +329,552 @@ export function PublicJobsView() {
       typeof window !== "undefined" ? `${window.location.origin}/jobs/${jobId}` : `/jobs/${jobId}`;
     try {
       await navigator.clipboard.writeText(url);
-      showToast("Job link copied to clipboard");
+      showToast(t("Job link copied to clipboard"));
     } catch {
-      showToast(`Share link: /jobs/${jobId}`);
+      showToast(t("Share link: {url}", { url: `/jobs/${jobId}` }));
     }
   };
 
   const activeJobParts = activeJob ? splitJdAndJr(activeJob.description) : null;
+  const activeReqItems = activeJobParts?.requirements
+    ? parseRequirementsList(activeJobParts.requirements)
+    : [];
   const activeApplied = activeJob ? appliedJobIds.has(activeJob.id) : false;
+  const activeTone = activeJob ? getDepartmentTone(activeJob.department) : null;
 
   return (
     <PublicShell openJobsCount={jobs.length}>
-      <div className="pub-wrap">
-        {/* Header */}
-        <div className="phead" style={{ marginBottom: 0 }}>
-          <div className="phead__text">
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-              <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
-                {isLiveApi ? "Live Public Vacancies" : "Preview Mode"}
-              </span>
-              <span className="pill pill--accent">
-                {filteredJobs.length} {filteredJobs.length === 1 ? "role" : "roles"} available
-              </span>
-            </div>
-            <h1>Open Jobs</h1>
-            <p>
-              Search permanent-placement vacancies by role, skill, department, and Cambodia province or district.
-            </p>
+      {/* Hero Search Header */}
+      <section className="career-hero career-hero--jobs" aria-labelledby="jobs-title">
+        <div className="career-frame career-hero__inner">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+            <span className="pill pill--accent">
+              <Sparkles size={13} strokeWidth={2} /> {t("Permanent Positions · Cambodia")}
+            </span>
+            <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
+              {isLiveApi ? t("Live API Synced") : t("Preview Vacancies")}
+            </span>
           </div>
 
-          <div className="phead__actions">
-            <button type="button" className="btn" onClick={() => void reload()} disabled={loading}>
-              <RefreshCw size={15} strokeWidth={1.8} /> {loading ? "Syncing..." : "Refresh"}
-            </button>
-            <Link href="/workspace?section=jobs" className="btn btn--lime">
-              Manage in Workspace <ArrowUpRight size={15} strokeWidth={2} />
-            </Link>
-          </div>
-        </div>
+          <h1 id="jobs-title">{t("Browse open jobs")}</h1>
+          <p>{t("Filter verified permanent roles by keyword, province, department, and salary.")}</p>
 
-        {/* Filter Bar */}
-        <section className="card pub-filterbar" aria-label="Filter jobs">
-          <div className="pub-filterbar__row">
-            <div className="inwrap">
-              <Search size={16} strokeWidth={1.8} />
+          <div
+            className="pub-search career-search career-search--jobs"
+            role="search"
+            aria-label={t("Search and filter jobs")}
+          >
+            <div className="pub-search__field">
+              <Search size={17} strokeWidth={1.8} aria-hidden="true" />
               <input
                 type="search"
                 className="input"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search title, skill (e.g. Python, Figma), or JOB code..."
-                aria-label="Search open jobs"
+                placeholder={t("Role title, skill (Python, Figma), or JOB code...")}
+                aria-label={t("Search open jobs")}
               />
             </div>
 
             <SearchableSelect
+              {...dropdownMessages}
               value={province}
               onChange={(val) => {
                 setProvince(val);
                 setDistrict("all");
               }}
               options={provinceOptions}
-              placeholder="Province / City"
-              searchPlaceholder="Search Cambodia provinces..."
+              icon={<MapPin size={16} strokeWidth={1.8} />}
+              ariaLabel={t("Filter by province or city")}
+              placeholder={t("Province / City")}
+              searchPlaceholder={t("Search Cambodia provinces...")}
             />
 
             <SearchableSelect
+              {...dropdownMessages}
+              value={department}
+              onChange={setDepartment}
+              options={departmentOptions}
+              icon={<JobIcon size={16} />}
+              ariaLabel={t("Filter by department")}
+              placeholder={t("Department")}
+              searchPlaceholder={t("Search departments…")}
+            />
+
+            {activeFilterTags.length > 0 ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={clearFilters}
+              >
+                <RotateCcw size={15} strokeWidth={1.9} /> {t("Clear")}
+              </button>
+            ) : (
+              <a href="#job-results" className="btn btn--primary">
+                {t("Explore (")}{filteredJobs.length})
+              </a>
+            )}
+          </div>
+
+          <div className="pub-cats" style={{ justifyContent: "center" }}>
+            <small className="muted" style={{ fontWeight: 700, marginRight: 2 }}>
+              {t("Quick tags:")}
+            </small>
+            {QUICK_TAGS.map((tag) => {
+              const isSelected = query.trim().toLowerCase() === tag.toLowerCase();
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  className="chip"
+                  aria-pressed={isSelected}
+                  onClick={() => setQuery(isSelected ? "" : tag)}
+                >
+                  {t(tag)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Main 2-Column Browse Layout */}
+      <div className="career-frame career-listing" id="job-results">
+        {/* Left Sticky Sidebar */}
+        <aside className="card career-filters" aria-label={t("Refine job filters")}>
+          <div className="career-filters__heading">
+            <h2>
+              <SlidersHorizontal size={17} strokeWidth={1.9} aria-hidden="true" />
+              {t("Refine Results")}
+              {activeFilterTags.length > 0 && (
+                <span className="nav__count">{activeFilterTags.length}</span>
+              )}
+            </h2>
+            {activeFilterTags.length > 0 && (
+              <button type="button" className="btn btn--sm" onClick={clearFilters}>
+                {t("Reset")}
+              </button>
+            )}
+          </div>
+
+          <div className="career-filter-group">
+            <small className="career-filter-label">{t("District / Khan")}</small>
+            <SearchableSelect
+              {...dropdownMessages}
               value={district}
               onChange={setDistrict}
               options={districtOptions}
               disabled={province === "all"}
-              placeholder="District / Khan"
-              searchPlaceholder="Search districts..."
+              ariaLabel={t("Filter by district or khan")}
+              placeholder={t("District / Khan")}
+              searchPlaceholder={t("Search districts...")}
             />
-
-            <SearchableSelect
-              value={department}
-              onChange={setDepartment}
-              options={departmentOptions}
-              placeholder="Department"
-              searchPlaceholder="Filter department..."
-            />
-
-            <select
-              className="select"
-              value={expBand}
-              onChange={(e) => setExpBand(e.target.value)}
-              aria-label="Filter by experience"
-            >
-              {EXPERIENCE_BANDS.map((band) => (
-                <option key={band.value} value={band.value}>
-                  {band.label}
-                </option>
-              ))}
-            </select>
+            {province === "all" && (
+              <small className="muted" style={{ fontSize: "var(--fs-2xs)" }}>
+                {t("Choose a province above to narrow by district.")}
+              </small>
+            )}
           </div>
 
-          <div className="pub-filterbar__chips">
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-              <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-xs)", fontWeight: 700 }}>
-                <SlidersHorizontal size={13} strokeWidth={1.9} /> Type:
-              </span>
-              {EMPLOYMENT_TYPES.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className="chip"
-                  aria-pressed={empType === item.value}
-                  onClick={() => setEmpType(item.value)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <select
-                className="select"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as "newest" | "salary" | "experience")}
-                aria-label="Sort jobs"
-                style={{ width: "auto", minWidth: 165 }}
-              >
-                <option value="newest">Sort: Newest first</option>
-                <option value="salary">Sort: Highest salary</option>
-                <option value="experience">Sort: Experience</option>
-              </select>
-
-              {hasFilters && (
-                <button type="button" className="btn btn--sm" onClick={clearFilters}>
-                  <RotateCcw size={13} strokeWidth={1.9} /> Clear filters
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Split Master-Detail Job Board */}
-        {filteredJobs.length === 0 ? (
-          <section className="card" style={{ textAlign: "center", padding: "42px 24px", display: "grid", gap: 12, justifyItems: "center" }}>
-            <Briefcase size={28} strokeWidth={1.6} className="muted" />
-            <h2 style={{ font: "600 var(--fs-2xl)/1.2 var(--font-head)" }}>
-              No matching open positions
-            </h2>
-            <p className="muted" style={{ maxWidth: 460 }}>
-              Try clearing one of your province, department, or keyword filters to see all available permanent roles.
-            </p>
-            <button type="button" className="btn btn--primary" onClick={clearFilters}>
-              <RotateCcw size={15} /> Reset all filters
-            </button>
-          </section>
-        ) : (
-          <div className="pub-board">
-            {/* List Column */}
-            <div className="pub-board__list">
-              {filteredJobs.map((job) => {
-                const isSelected = activeJob?.id === job.id;
-                const applied = appliedJobIds.has(job.id);
-                const { description } = splitJdAndJr(job.description);
-
+          <div className="career-filter-group">
+            <small className="career-filter-label">{t("Employment Type")}</small>
+            <div className="career-chip-grid">
+              {EMPLOYMENT_TYPES.map((item) => {
+                const count = empTypeCounts[item.value] ?? 0;
                 return (
-                  <article
-                    key={job.id}
-                    className={`pub-job-card${isSelected ? " pub-job-card--selected" : ""}`}
-                    onClick={() => setSelectedId(job.id)}
-                    style={{ cursor: "pointer" }}
+                  <button
+                    key={item.value}
+                    type="button"
+                    className="chip"
+                    aria-pressed={empType === item.value}
+                    onClick={() => setEmpType(item.value)}
                   >
-                    <div className="pub-job-card__top">
-                      <span className="pill pill--plain">{job.job_code}</span>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {applied && <span className="pill pill--good">Applied</span>}
-                        <span className="pill pill--info">
-                          {formatEmploymentType(job.employment_type)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <Link
-                        href={`/jobs/${job.id}`}
-                        className="pub-job-card__title"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {job.title}
-                      </Link>
-                      <small className="muted" style={{ fontWeight: 600 }}>
-                        {job.department || "General"}
-                      </small>
-                    </div>
-
-                    <div className="pub-job-card__meta">
-                      <span>
-                        <MapPin size={14} strokeWidth={1.8} />
-                        {formatPublicLocation(job)}
-                      </span>
-                      <span>
-                        <Clock size={14} strokeWidth={1.8} />
-                        {job.experience_years}+ yrs exp
-                      </span>
-                      <span style={{ color: "var(--ink)", fontWeight: 700 }}>
-                        {formatSalaryBand(job.salary_min, job.salary_max, job.currency)}
-                      </span>
-                    </div>
-
-                    <p className="pub-job-card__desc">{description}</p>
-
-                    {job.required_skills?.length > 0 && (
-                      <div className="pub-skills">
-                        {job.required_skills.slice(0, 5).map((skill) => (
-                          <span key={skill} className="pub-skill">
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="pub-job-card__foot">
-                      <Link
-                        href={`/jobs/${job.id}`}
-                        className="btn btn--sm"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        Full details <ArrowUpRight size={14} />
-                      </Link>
-                      <button
-                        type="button"
-                        className={applied ? "btn btn--sm" : "btn btn--primary btn--sm"}
-                        disabled={applied || applyingId === job.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleApply(job);
-                        }}
-                      >
-                        {applied ? (
-                          <>
-                            <CheckCircle2 size={14} /> Applied
-                          </>
-                        ) : (
-                          <>
-                            <Send size={14} /> {applyingId === job.id ? "Applying..." : "Apply"}
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </article>
+                    <span>{t(item.label)}</span>
+                    <span style={{ opacity: 0.7 }}>({count})</span>
+                  </button>
                 );
               })}
             </div>
-
-            {/* Sticky Preview Panel */}
-            {activeJob && (
-              <aside className="card pub-board__detail" aria-label="Selected job details">
-                <div style={{ display: "grid", gap: 10 }}>
-                  <div className="pub-job-card__top">
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <span className="pill pill--plain">{activeJob.job_code}</span>
-                      <span className="pill pill--info">
-                        {formatEmploymentType(activeJob.employment_type)}
-                      </span>
-                      {activeApplied && <span className="pill pill--good">Applied</span>}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={() => void handleCopyLink(activeJob.id)}
-                    >
-                      <Copy size={13} /> Share
-                    </button>
-                  </div>
-
-                  <div>
-                    <h2 style={{ font: "600 var(--fs-2xl)/1.18 var(--font-head)", letterSpacing: "-0.02em" }}>
-                      {activeJob.title}
-                    </h2>
-                    <p className="muted" style={{ marginTop: 4, fontWeight: 600 }}>
-                      {activeJob.department || "General"}
-                    </p>
-                  </div>
-
-                  <div className="pub-pulse-grid">
-                    <div className="pub-pulse-tile">
-                      <small>Compensation</small>
-                      <b style={{ fontSize: "var(--fs-lg)" }}>
-                        {formatSalaryBand(activeJob.salary_min, activeJob.salary_max, activeJob.currency)}
-                      </b>
-                    </div>
-                    <div className="pub-pulse-tile">
-                      <small>Experience</small>
-                      <b style={{ fontSize: "var(--fs-lg)" }}>
-                        {activeJob.experience_years}+ years
-                      </b>
-                    </div>
-                  </div>
-
-                  <div className="pub-job-card__meta">
-                    <span>
-                      <MapPin size={14} strokeWidth={1.8} />
-                      {[activeJob.province_city, activeJob.district, activeJob.address_detail]
-                        .filter(Boolean)
-                        .join(" · ") || activeJob.location || "Cambodia"}
-                    </span>
-                    {activeJob.deadline && (
-                      <span>
-                        <Calendar size={14} strokeWidth={1.8} />
-                        Apply before {activeJob.deadline}
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 4 }}>
-                    <button
-                      type="button"
-                      className={activeApplied ? "btn" : "btn btn--primary"}
-                      style={{ flex: 1 }}
-                      disabled={activeApplied || applyingId === activeJob.id}
-                      onClick={() => void handleApply(activeJob)}
-                    >
-                      {activeApplied ? (
-                        <>
-                          <CheckCircle2 size={16} /> Application Submitted
-                        </>
-                      ) : (
-                        <>
-                          <Send size={15} /> {applyingId === activeJob.id ? "Submitting..." : "Apply for this Position"}
-                        </>
-                      )}
-                    </button>
-                    <Link href={`/jobs/${activeJob.id}`} className="btn">
-                      Open Page <ArrowUpRight size={15} />
-                    </Link>
-                  </div>
-                </div>
-
-                <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: 0 }} />
-
-                {activeJob.required_skills?.length > 0 && (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <b style={{ fontSize: "var(--fs-sm)" }}>Required Skills</b>
-                    <div className="pub-skills">
-                      {activeJob.required_skills.map((skill) => (
-                        <span key={skill} className="pub-skill">
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: "grid", gap: 8 }}>
-                  <b style={{ fontSize: "var(--fs-sm)" }}>Job Description</b>
-                  <div className="pub-prose">
-                    {activeJobParts?.description || "No job description provided."}
-                  </div>
-                </div>
-
-                {activeJobParts?.requirements && (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <b style={{ fontSize: "var(--fs-sm)" }}>Job Requirements</b>
-                    <div className="pub-prose">{activeJobParts.requirements}</div>
-                  </div>
-                )}
-              </aside>
-            )}
           </div>
-        )}
+
+          <div className="career-filter-group">
+            <small className="career-filter-label">{t("Experience Level")}</small>
+            <div className="career-chip-grid">
+              {EXPERIENCE_BANDS.map((band) => (
+                <button
+                  key={band.value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={expBand === band.value}
+                  onClick={() => setExpBand(band.value)}
+                >
+                  {t(band.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="career-filter-group">
+            <small className="career-filter-label">{t("Minimum Salary")}</small>
+            <div className="career-chip-grid">
+              {SALARY_FLOORS.map((tier) => (
+                <button
+                  key={tier.value}
+                  type="button"
+                  className="chip"
+                  aria-pressed={minSalary === tier.value}
+                  onClick={() => setMinSalary(tier.value)}
+                >
+                  {t(tier.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="career-filter-group" style={{ paddingTop: 14, borderTop: "1px solid var(--line)" }}>
+            <small className="muted" style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45 }}>
+              {t("Recruiter or hiring manager?")}
+            </small>
+            <Link href="/workspace?section=jobs" className="btn btn--sm" style={{ width: "100%" }}>
+              {t("Manage Jobs in Workspace")} <ArrowUpRight size={14} />
+            </Link>
+          </div>
+        </aside>
+
+        {/* Results Column */}
+        <section className="career-results" aria-label={t("Job results")}>
+          <div className="card career-results__bar">
+            <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <h2 ref={resultsHeadingRef} tabIndex={-1} className="career-results__heading">
+                {t(filteredJobs.length === 1 ? "{count} position found" : "{count} positions found", { count: filteredJobs.length })}
+              </h2>
+              <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
+                {loading ? t("Syncing…") : isLiveApi ? t("Live") : t("Preview")}
+              </span>
+            </div>
+
+            <div className="career-results__tools">
+              <div className="career-view-toggle" role="group" aria-label={t("Results layout")}>
+                <button
+                  type="button"
+                  className="ibtn ibtn--sm"
+                  aria-pressed={layoutMode === "list"}
+                  onClick={() => setLayoutMode("list")}
+                  title={t("List view with quick preview")}
+                  aria-label={t("List view")}
+                >
+                  <List size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="ibtn ibtn--sm"
+                  aria-pressed={layoutMode === "grid"}
+                  onClick={() => {
+                    setLayoutMode("grid");
+                    setSelectedId(null);
+                  }}
+                  title={t("Grid view")}
+                  aria-label={t("Grid view")}
+                >
+                  <LayoutGrid size={15} />
+                </button>
+              </div>
+
+              <SortDropdown
+                options={SORT_OPTIONS.map((option) => ({ ...option, label: t(option.label), sub: option.sub && t(option.sub) }))}
+                value={sortBy}
+                onChange={setSortBy}
+                ariaLabel={t("Sort open jobs")}
+              />
+
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => void reload()}
+                disabled={loading}
+              >
+                <RefreshCw size={14} aria-hidden="true" /> {loading ? t("Syncing…") : t("Refresh")}
+              </button>
+            </div>
+          </div>
+
+          {activeFilterTags.length > 0 && (
+            <div className="career-active-tags" aria-label={t("Active filters")}>
+              {activeFilterTags.map((tag) => (
+                <button
+                  key={tag.key}
+                  type="button"
+                  className="chip"
+                  aria-pressed="true"
+                  onClick={tag.clear}
+                >
+                  <span>{tag.label}</span>
+                  <X size={13} aria-hidden="true" />
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={clearFilters}
+              >
+                {t("Clear all")}
+              </button>
+            </div>
+          )}
+
+          {filteredJobs.length === 0 ? (
+            <section
+              className="card"
+              style={{
+                textAlign: "center",
+                padding: "48px 24px",
+                display: "grid",
+                gap: 12,
+                justifyItems: "center",
+              }}
+            >
+              <span
+                className="career-icon"
+                style={{ background: "var(--well)", color: "var(--muted)" }}
+                aria-hidden="true"
+              >
+                <JobIcon size={22} />
+              </span>
+              <h2 style={{ font: "600 var(--fs-2xl)/1.2 var(--font-head)" }}>
+                {t("No matching open positions")}
+              </h2>
+              <p className="muted" style={{ maxWidth: 440 }}>
+                {t("Try clearing one of your location, department, salary, or keyword filters to see all open permanent roles.")}
+              </p>
+              <button type="button" className="btn btn--primary" onClick={clearFilters}>
+                <RotateCcw size={15} /> {t("Reset all filters")}
+              </button>
+            </section>
+          ) : (
+            <div className={layoutMode === "grid" ? "career-featured" : "pub-board__list"}>
+              {visibleJobs.map((job) => (
+                <React.Fragment key={job.id}>
+                  <PublicJobCard
+                    job={job}
+                    applied={appliedJobIds.has(job.id)}
+                    applying={applyingId === job.id}
+                    selected={layoutMode === "list" && activeJob?.id === job.id}
+                    onPreview={
+                      layoutMode === "list"
+                        ? () => setSelectedId(activeJob?.id === job.id ? null : job.id)
+                        : undefined
+                    }
+                    onApply={() => void handleApply(job)}
+                  />
+
+                  {layoutMode === "list" && activeJob?.id === job.id && (
+                    <aside className="card career-job-detail" aria-label={t("Selected job details")}>
+                      <div className="career-job-detail__head">
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                          <span
+                            className="career-icon"
+                            style={activeTone ? { background: activeTone.bg, color: activeTone.fg } : undefined}
+                            aria-hidden="true"
+                          >
+                            <JobIcon size={20} />
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+                              <span className="pill pill--plain">{activeJob.job_code}</span>
+                              <span className="pill pill--info">
+                                {t(formatEmploymentType(activeJob.employment_type))}
+                              </span>
+                              {activeApplied && <span className="pill pill--good">{t("Applied")}</span>}
+                            </div>
+                            <h2 style={{ font: "600 var(--fs-2xl)/1.18 var(--font-head)", letterSpacing: "-0.02em" }}>
+                              {activeJob.title}
+                            </h2>
+                            <p className="muted" style={{ marginTop: 2, fontWeight: 600 }}>
+                              {activeJob.department || t("General")}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => void handleCopyLink(activeJob.id)}
+                          >
+                            <Copy size={13} /> {t("Share")}
+                          </button>
+                          <button
+                            type="button"
+                            className="ibtn ibtn--line ibtn--sm"
+                            onClick={() => setSelectedId(null)}
+                            aria-label={t("Close job preview")}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="career-spec-grid">
+                        <div className="pub-pulse-tile">
+                          <small>{t("Monthly Compensation")}</small>
+                          <b style={{ fontSize: "var(--fs-md)" }}>
+                            {formatSalaryBand(activeJob.salary_min, activeJob.salary_max, activeJob.currency, t)}
+                          </b>
+                        </div>
+                        <div className="pub-pulse-tile">
+                          <small>{t("Location")}</small>
+                          <b style={{ fontSize: "var(--fs-md)" }}>
+                            {formatPublicLocation(activeJob, t)}
+                          </b>
+                        </div>
+                        <div className="pub-pulse-tile">
+                          <small>{t("Experience")}</small>
+                          <b style={{ fontSize: "var(--fs-md)" }}>
+                            {activeJob.experience_years}{t("+ years")}
+                          </b>
+                        </div>
+                        <div className="pub-pulse-tile">
+                          <small>{t("Deadline")}</small>
+                          <b style={{ fontSize: "var(--fs-md)" }}>
+                            {activeJob.deadline || t("Rolling intake")}
+                          </b>
+                        </div>
+                      </div>
+
+                      {activeJob.address_detail && (
+                        <div className="pub-job-card__meta">
+                          <span>
+                            <MapPin size={14} strokeWidth={1.8} />
+                            {[activeJob.province_city, activeJob.district, activeJob.address_detail]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {activeJob.deadline && (
+                            <span>
+                              <Calendar size={14} strokeWidth={1.8} />
+                              {t("Apply before")} {activeJob.deadline}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {activeJob.required_skills?.length > 0 && (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <b style={{ fontSize: "var(--fs-sm)" }}>{t("Required Skills")}</b>
+                          <div className="pub-skills">
+                            {activeJob.required_skills.map((skill) => (
+                              <span key={skill} className="pub-skill">
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Description")}</b>
+                        <div className="pub-prose">
+                          {activeJobParts?.description || t("No job description provided.")}
+                        </div>
+                      </div>
+
+                      {activeReqItems.length > 0 ? (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Requirements")}</b>
+                          <ul className="career-req-list">
+                            {activeReqItems.map((item) => (
+                              <li key={item}>
+                                <Check size={14} strokeWidth={2.2} aria-hidden="true" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : activeJobParts?.requirements ? (
+                        <div style={{ display: "grid", gap: 8 }}>
+                          <b style={{ fontSize: "var(--fs-sm)" }}>{t("Job Requirements")}</b>
+                          <div className="pub-prose">{activeJobParts.requirements}</div>
+                        </div>
+                      ) : null}
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          paddingTop: 12,
+                          borderTop: "1px solid var(--line)",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className={activeApplied ? "btn" : "btn btn--primary"}
+                          style={{ flex: 1 }}
+                          disabled={activeApplied || applyingId === activeJob.id}
+                          onClick={() => void handleApply(activeJob)}
+                        >
+                          {activeApplied ? (
+                            <>
+                              <CheckCircle2 size={16} /> {t("Application Submitted")}
+                            </>
+                          ) : (
+                            <>
+                              <Send size={15} />{" "}
+                              {applyingId === activeJob.id
+                                ? t("Submitting...")
+                                : t("Apply for this Position")}
+                            </>
+                          )}
+                        </button>
+                        <Link href={`/jobs/${activeJob.id}`} className="btn">
+                          {t("Open full page")} <ArrowUpRight size={15} />
+                        </Link>
+                      </div>
+                    </aside>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+
+          {filteredJobs.length > 0 && (
+            <nav className="career-pagination" aria-label={t("Job results pagination")}>
+              <button
+                type="button"
+                className="btn"
+                disabled={currentPage === 1}
+                onClick={() => changePage(currentPage - 1)}
+              >
+                {t("Previous")}
+              </button>
+              {pageButtons.map((page) => (
+                <button
+                  key={page}
+                  type="button"
+                  className={page === currentPage ? "btn btn--primary" : "btn"}
+                  aria-label={t("Page {page}", { page })}
+                  aria-current={page === currentPage ? "page" : undefined}
+                  onClick={() => {
+                    if (page !== currentPage) changePage(page);
+                  }}
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="btn"
+                disabled={currentPage === pageCount}
+                onClick={() => changePage(currentPage + 1)}
+              >
+                {t("Next")}
+              </button>
+              <p className="career-pagination__summary muted" role="status">
+                {t("Showing {first}–{last} of {total} jobs", { first: pageStart + 1, last: pageStart + visibleJobs.length, total: filteredJobs.length })}
+              </p>
+            </nav>
+          )}
+        </section>
       </div>
     </PublicShell>
   );

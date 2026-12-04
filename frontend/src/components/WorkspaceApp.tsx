@@ -1,7 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Briefcase, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
 import { PipelineView } from "@/components/PipelineView";
@@ -64,7 +65,7 @@ function SectionPlaceholder({
       title: "Clients, Jobs & AI JD Generator",
       subtitle:
         "Create vacancies with structured Province/City + District addresses and AI JD/JR extraction.",
-      icon: <Briefcase size={22} strokeWidth={1.7} />,
+      icon: <JobIcon size={22} />,
       endpoints: [
         "GET /api/v1/jobs",
         "POST /api/v1/jobs/ai-generate",

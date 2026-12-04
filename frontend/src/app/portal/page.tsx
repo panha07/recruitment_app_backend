@@ -1,8 +1,9 @@
 "use client";
 
+import { JobIcon } from "@/components/JobIcon";
 import React from "react";
 import Link from "next/link";
-import { Briefcase, LogIn, UserCheck } from "lucide-react";
+import { LogIn, UserCheck } from "lucide-react";
 import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { PublicShell } from "@/components/PublicShell";
 import { useSession } from "@/components/SessionContext";
@@ -51,7 +52,7 @@ export default function PortalPage() {
               Create Candidate Account
             </button>
             <Link href="/jobs" className="btn">
-              <Briefcase size={15} strokeWidth={1.8} /> Browse Open Jobs
+              <JobIcon size={15} /> Browse Open Jobs
             </Link>
           </div>
         </section>

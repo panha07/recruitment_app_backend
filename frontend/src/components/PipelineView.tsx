@@ -1,7 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Briefcase, CirclePlus, GripVertical, RefreshCw, Search, X } from "lucide-react";
+import { CirclePlus, GripVertical, RefreshCw, Search, X } from "lucide-react";
 import {
   CandidateItem,
   JobItem,
@@ -150,7 +151,7 @@ export function PipelineView({
   if (!isLiveConnected) {
     return <div style={{ display: "grid", gap: 18 }}>
       <div className="phead"><div className="phead__text"><h1>ATS Pipeline</h1><p>Track candidate applications across recruitment stages.</p></div><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button></div>
-      <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}><Briefcase size={24} /><b>Connect to load the ATS pipeline</b><span className="muted">Sign in to manage applications and update recruitment stages.</span><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Sign in</button></section>
+      <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}><JobIcon size={24} /><b>Connect to load the ATS pipeline</b><span className="muted">Sign in to manage applications and update recruitment stages.</span><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Sign in</button></section>
     </div>;
   }
 
@@ -246,7 +247,7 @@ function StageColumn({
               <div style={{ minWidth: 0 }}><b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{application.candidate_name || `Candidate #${application.candidate_id}`}</b><small className="muted">Application #{application.id}</small></div>
               {!isOutcome && <GripVertical size={15} className="muted" aria-hidden="true" />}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-xs)" }}><Briefcase size={13} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{application.job_title || `Job #${application.job_id}`}</span></div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-xs)" }}><JobIcon size={13} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{application.job_title || `Job #${application.job_id}`}</span></div>
             {application.created_at && <small className="muted">Added {new Date(application.created_at).toLocaleDateString()}</small>}
             {TRANSITIONS[application.stage]?.length > 0 && <div className="field" style={{ gap: 4 }}><span style={{ fontSize: "var(--fs-xs)" }}>Move to</span><SearchableSelect ariaLabel={`Move application ${application.id} to stage`} placeholder="Choose stage..." searchPlaceholder="Search stages..." disabled={movingId === application.id} value="" onChange={(next) => void onMove(application, next)} options={TRANSITIONS[application.stage].map((next) => ({ value: next, label: STAGE_LABELS[next] }))} /></div>}
           </article>

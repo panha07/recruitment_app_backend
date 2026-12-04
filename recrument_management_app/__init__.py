@@ -23,7 +23,7 @@ from recrument_management_app.routes.recruitment import recruitment_bp
 from recrument_management_app.routes.selection import selection_bp
 from recrument_management_app.routes.soft_delete import soft_delete_bp
 from recrument_management_app.routes.telegram import telegram_bp
-from recrument_management_app.seed import seed_defaults
+from recrument_management_app.seed import seed_defaults, seed_demo_data
 from recrument_management_app.services.soft_delete import ensure_soft_delete_columns
 
 
@@ -63,12 +63,27 @@ def _register_cli_commands(app: Flask) -> None:
         click.echo("Initialized the database.")
 
     @app.cli.command("seed-db")
-    def seed_db_command() -> None:
+    @click.option("--demo", is_flag=True, help="Also seed sample clients, locations, public jobs, and candidates.")
+    def seed_db_command(demo: bool) -> None:
         """Create tables and seed default roles, permissions, org, and admin user."""
         db.create_all()
         ensure_soft_delete_columns()
         seed_defaults()
         click.echo("Seeded database defaults (admin@agency.local / Admin123!).")
+        if demo:
+            counts = seed_demo_data()
+            click.echo(f"Seeded demo data: {counts}")
+
+    @app.cli.command("seed-demo")
+    def seed_demo_command() -> None:
+        """Seed sample clients, agreements, locations, public jobs, and candidates."""
+        db.create_all()
+        ensure_soft_delete_columns()
+        counts = seed_demo_data()
+        click.echo(
+            f"Seeded demo data ({counts['jobs']} jobs, {counts['clients']} clients, {counts['candidates']} candidates). "
+            "Candidate login: candidate@agency.local / Candidate123!"
+        )
 
 
 def create_app(config_name: str | None = None) -> Flask:

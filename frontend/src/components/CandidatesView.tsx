@@ -1,7 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { Briefcase, MapPin, Plus, RefreshCw, RotateCcw, Search, Trash2, UserRound, X } from "lucide-react";
+import { MapPin, Plus, RefreshCw, RotateCcw, Search, Trash2, UserRound, X } from "lucide-react";
 import {
   CandidateItem,
   CandidatePayload,
@@ -211,7 +212,7 @@ export function CandidatesView({
               <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                 <span className="ibtn"><UserRound size={16} /></span>
                 <span className="cell__text"><b>{candidate.full_name}</b><small>{candidate.code} · {candidate.email || "Email hidden by permission"} · {candidate.status}</small>
-                  <small style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><Briefcase size={12} /> {candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span><span><MapPin size={12} /> {candidate.location || "Location not set"}</span><span>{candidate.experience_years} yrs</span></small>
+                  <small style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><JobIcon size={12} /> {candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span><span><MapPin size={12} /> {candidate.location || "Location not set"}</span><span>{candidate.experience_years} yrs</span></small>
                   {candidate.skills?.length > 0 && <small>{candidate.skills.slice(0, 6).join(" · ")}</small>}
                 </span>
               </div>

@@ -1,9 +1,9 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
-  Briefcase,
   Building2,
   Calendar,
   CalendarPlus,
@@ -435,7 +435,7 @@ export function DashboardView({
             <div className="kpi__top">
               <h2 className="card__title">Open roles</h2>
               <span className="ibtn ibtn--line" aria-hidden="true">
-                <Briefcase size={16} strokeWidth={1.8} />
+                <JobIcon size={16} />
               </span>
             </div>
             <div className="kpi__body">

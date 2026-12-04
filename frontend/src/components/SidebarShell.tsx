@@ -1,10 +1,10 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
-  Briefcase,
   Building2,
   Globe,
   Kanban,
@@ -125,7 +125,7 @@ export function SidebarShell({
       case "clients":
         return <Building2 size={size} strokeWidth={1.7} />;
       case "jobs":
-        return <Briefcase size={size} strokeWidth={1.7} />;
+        return <JobIcon size={size} />;
       case "pipeline":
         return <Kanban size={size} strokeWidth={1.7} />;
       case "finance":

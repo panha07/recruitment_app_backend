@@ -1,7 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { Briefcase, LogOut, MapPin, RefreshCw, Send } from "lucide-react";
+import { LogOut, MapPin, RefreshCw, Send } from "lucide-react";
 import {
   AuthUser,
   CandidatePortalApplication,
@@ -72,7 +73,7 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
                 return (
                   <article key={job.id} style={{ border: "1px solid var(--line, rgba(120,120,120,.18))", borderRadius: 16, padding: 16, display: "grid", gap: 10 }}>
                     <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 16 }}>
-                      <div><h3 style={{ margin: "0 0 5px" }}>{job.title}</h3><div className="muted" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><Briefcase size={13} /> {job.department || job.employment_type}</span><span><MapPin size={13} /> {[job.province_city, job.district].filter(Boolean).join(" · ") || job.location || "Location not specified"}</span></div></div>
+                      <div><h3 style={{ margin: "0 0 5px" }}>{job.title}</h3><div className="muted" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><JobIcon size={13} /> {job.department || job.employment_type}</span><span><MapPin size={13} /> {[job.province_city, job.district].filter(Boolean).join(" · ") || job.location || "Location not specified"}</span></div></div>
                       <button type="button" className={applied ? "btn" : "btn btn--primary"} disabled={applied || busyJobId !== null} onClick={() => void apply(job)}>
                         <Send size={14} /> {applied ? "Applied" : busyJobId === job.id ? "Applying..." : "Apply"}
                       </button>

@@ -1,8 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  Briefcase,
   Building2,
   Check,
   Clock,
@@ -1400,7 +1400,7 @@ export function JobsView({
                           value: "full_time",
                           title: "Full-time",
                           sub: "40h/wk · Core team",
-                          icon: <Briefcase size={15} strokeWidth={1.9} />,
+                          icon: <JobIcon size={15} />,
                         },
                         {
                           value: "part_time",

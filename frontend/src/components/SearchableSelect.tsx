@@ -21,6 +21,8 @@ export function SearchableSelect({
   autoWidth = false,
   disabled = false,
   ariaLabel,
+  emptyLabel = "No matching options",
+  clearSearchLabel = "Clear search",
 }: {
   options: SelectOption[];
   value: string;
@@ -32,6 +34,8 @@ export function SearchableSelect({
   autoWidth?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
+  emptyLabel?: string;
+  clearSearchLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -51,6 +55,7 @@ export function SearchableSelect({
     return options.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
+        o.value.toLowerCase().includes(q) ||
         (o.sub && o.sub.toLowerCase().includes(q)) ||
         (o.badge && o.badge.toLowerCase().includes(q))
     );
@@ -156,7 +161,7 @@ export function SearchableSelect({
             {query && (
               <button
                 type="button"
-                aria-label="Clear search"
+                aria-label={clearSearchLabel}
                 onClick={() => setQuery("")}
                 style={{ color: "var(--muted)", display: "grid", placeItems: "center" }}
               >
@@ -171,7 +176,7 @@ export function SearchableSelect({
                 className="muted"
                 style={{ padding: "14px 10px", textAlign: "center", fontSize: "var(--fs-xs)" }}
               >
-                No matching options
+                {emptyLabel}
               </div>
             ) : (
               filtered.map((opt, idx) => {

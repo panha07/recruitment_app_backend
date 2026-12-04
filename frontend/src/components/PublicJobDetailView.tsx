@@ -1,13 +1,15 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
+import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
-  Briefcase,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   Copy,
@@ -20,6 +22,8 @@ import {
   formatEmploymentType,
   formatPublicLocation,
   formatSalaryBand,
+  getDepartmentTone,
+  parseRequirementsList,
   splitJdAndJr,
 } from "@/lib/jobHelpers";
 import { PublicShell } from "./PublicShell";
@@ -27,6 +31,7 @@ import { useSession } from "./SessionContext";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
 export function PublicJobDetailView() {
+  const { t } = usePublicLanguage();
   const params = useParams<{ id: string }>();
   const jobId = params?.id ?? "";
   const { user, openAuth, showToast } = useSession();
@@ -79,9 +84,9 @@ export function PublicJobDetailView() {
     const url = typeof window !== "undefined" ? window.location.href : `/jobs/${jobId}`;
     try {
       await navigator.clipboard.writeText(url);
-      showToast("Job link copied to clipboard");
+      showToast(t("Job link copied to clipboard"));
     } catch {
-      showToast("Share URL ready in your browser address bar");
+      showToast(t("Share URL ready in your browser address bar"));
     }
   };
 
@@ -89,7 +94,7 @@ export function PublicJobDetailView() {
     return (
       <PublicShell openJobsCount={jobs.length}>
         <div className="pub-wrap">
-          <div className="card">Loading role details...</div>
+          <div className="card">{t("Loading role details...")}</div>
         </div>
       </PublicShell>
     );
@@ -100,15 +105,15 @@ export function PublicJobDetailView() {
       <PublicShell openJobsCount={jobs.length}>
         <div className="pub-wrap">
           <section className="card" style={{ display: "grid", gap: 14, justifyItems: "start" }}>
-            <span className="pill pill--warn">Position unavailable</span>
+            <span className="pill pill--warn">{t("Position unavailable")}</span>
             <h1 style={{ font: "600 var(--fs-3xl)/1.1 var(--font-head)" }}>
-              Public job not found
+              {t("Public job not found")}
             </h1>
             <p className="muted">
-              This vacancy may have been filled, closed, or switched to private sourcing.
+              {t("This vacancy may have been filled, closed, or switched to private sourcing.")}
             </p>
             <Link href="/jobs" className="btn btn--primary">
-              <ArrowLeft size={15} /> Back to Open Jobs
+              <ArrowLeft size={15} /> {t("Back to Open Jobs")}
             </Link>
           </section>
         </div>
@@ -118,6 +123,8 @@ export function PublicJobDetailView() {
 
   const applied = appliedJobIds.has(job.id);
   const { description, requirements } = splitJdAndJr(job.description);
+  const reqItems = requirements ? parseRequirementsList(requirements) : [];
+  const deptTone = getDepartmentTone(job.department);
 
   return (
     <PublicShell openJobsCount={jobs.length}>
@@ -125,15 +132,15 @@ export function PublicJobDetailView() {
         {/* Breadcrumb */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
           <div className="daysum">
-            <Link href="/">Home</Link>
+            <Link href="/">{t("Home")}</Link>
             <i />
-            <Link href="/jobs">Open Jobs</Link>
+            <Link href="/jobs">{t("Open Jobs")}</Link>
             <i />
             <span className="muted">{job.job_code}</span>
           </div>
 
           <Link href="/jobs" className="btn btn--sm">
-            <ArrowLeft size={14} /> All Open Jobs
+            <ArrowLeft size={14} /> {t("All Open Jobs")}
           </Link>
         </div>
 
@@ -142,9 +149,16 @@ export function PublicJobDetailView() {
           <article className="card" style={{ display: "grid", gap: 20 }}>
             <div style={{ display: "grid", gap: 10 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <span
+                  className="career-icon"
+                  style={{ width: 34, height: 34, borderRadius: 10, background: deptTone.bg, color: deptTone.fg }}
+                  aria-hidden="true"
+                >
+                  <JobIcon size={16} />
+                </span>
                 <span className="pill pill--plain">{job.job_code}</span>
-                <span className="pill pill--info">{formatEmploymentType(job.employment_type)}</span>
-                {applied && <span className="pill pill--good">Applied</span>}
+                <span className="pill pill--info">{t(formatEmploymentType(job.employment_type))}</span>
+                {applied && <span className="pill pill--good">{t("Applied")}</span>}
               </div>
 
               <h1 style={{ font: "600 clamp(26px, 2.8vw, 38px)/1.08 var(--font-head)", letterSpacing: "-0.025em" }}>
@@ -152,7 +166,7 @@ export function PublicJobDetailView() {
               </h1>
 
               <p className="muted" style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>
-                {job.department || "General"}
+                {job.department || t("General")}
               </p>
 
               <div className="pub-job-card__meta" style={{ paddingTop: 4 }}>
@@ -160,16 +174,17 @@ export function PublicJobDetailView() {
                   <MapPin size={15} strokeWidth={1.8} />
                   {[job.province_city, job.district, job.address_detail]
                     .filter(Boolean)
-                    .join(" · ") || formatPublicLocation(job)}
+                    .map((part) => t(part || ""))
+                    .join(" · ") || formatPublicLocation(job, t)}
                 </span>
                 <span>
                   <Clock size={15} strokeWidth={1.8} />
-                  {job.experience_years}+ years experience
+                  {job.experience_years}{t("+ years experience")}
                 </span>
                 {job.deadline && (
                   <span>
                     <Calendar size={15} strokeWidth={1.8} />
-                    Deadline: {job.deadline}
+                    {t("Deadline:")} {job.deadline}
                   </span>
                 )}
               </div>
@@ -177,7 +192,7 @@ export function PublicJobDetailView() {
 
             {job.required_skills?.length > 0 && (
               <div style={{ display: "grid", gap: 8 }}>
-                <b style={{ fontSize: "var(--fs-sm)" }}>Required Skills</b>
+                <b style={{ fontSize: "var(--fs-sm)" }}>{t("Required Skills")}</b>
                 <div className="pub-skills">
                   {job.required_skills.map((skill) => (
                     <span key={skill} className="pub-skill">
@@ -192,21 +207,35 @@ export function PublicJobDetailView() {
 
             <section style={{ display: "grid", gap: 10 }}>
               <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
-                Job Description
+                {t("Job Description")}
               </h2>
               <div className="pub-prose">
-                {description || "No job description provided."}
+                {description || t("No job description provided.")}
               </div>
             </section>
 
-            {requirements && (
+            {reqItems.length > 0 ? (
               <section style={{ display: "grid", gap: 10 }}>
                 <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
-                  Job Requirements
+                  {t("Job Requirements")}
+                </h2>
+                <ul className="career-req-list">
+                  {reqItems.map((item) => (
+                    <li key={item}>
+                      <Check size={15} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : requirements ? (
+              <section style={{ display: "grid", gap: 10 }}>
+                <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
+                  {t("Job Requirements")}
                 </h2>
                 <div className="pub-prose">{requirements}</div>
               </section>
-            )}
+            ) : null}
           </article>
 
           {/* Sticky Apply Sidebar */}
@@ -214,24 +243,24 @@ export function PublicJobDetailView() {
             <div className="card" style={{ display: "grid", gap: 14 }}>
               <div>
                 <small className="muted" style={{ fontWeight: 700 }}>
-                  Monthly Compensation
+                  {t("Monthly Compensation")}
                 </small>
                 <div style={{ font: "600 var(--fs-2xl)/1.15 var(--font-head)", marginTop: 4 }}>
-                  {formatSalaryBand(job.salary_min, job.salary_max, job.currency)}
+                  {formatSalaryBand(job.salary_min, job.salary_max, job.currency, t)}
                 </div>
               </div>
 
               <div className="pub-pulse-grid">
                 <div className="pub-pulse-tile">
-                  <small>Work Type</small>
+                  <small>{t("Work Type")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>
-                    {formatEmploymentType(job.employment_type)}
+                    {t(formatEmploymentType(job.employment_type))}
                   </b>
                 </div>
                 <div className="pub-pulse-tile">
-                  <small>Experience</small>
+                  <small>{t("Experience")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>
-                    {job.experience_years}+ years
+                    {job.experience_years}{t("+ years")}
                   </b>
                 </div>
               </div>
@@ -245,11 +274,11 @@ export function PublicJobDetailView() {
               >
                 {applied ? (
                   <>
-                    <CheckCircle2 size={16} /> Applied
+                    <CheckCircle2 size={16} /> {t("Applied")}
                   </>
                 ) : (
                   <>
-                    <Send size={16} /> {applyingId === job.id ? "Submitting..." : "Apply Now"}
+                    <Send size={16} /> {applyingId === job.id ? t("Submitting...") : t("Apply Now")}
                   </>
                 )}
               </button>
@@ -261,13 +290,13 @@ export function PublicJobDetailView() {
                   style={{ width: "100%" }}
                   onClick={() => openAuth("login")}
                 >
-                  Already have an account? Sign in
+                  {t("Already have an account? Sign in")}
                 </button>
               )}
 
               {user?.portal_type === "candidate" && (
                 <Link href="/portal" className="btn" style={{ width: "100%" }}>
-                  Track my applications
+                  {t("Track my applications")}
                 </Link>
               )}
 
@@ -277,7 +306,7 @@ export function PublicJobDetailView() {
                 style={{ width: "100%" }}
                 onClick={() => void handleCopyLink()}
               >
-                <Copy size={14} /> Copy shareable link
+                <Copy size={14} /> {t("Copy shareable link")}
               </button>
 
               <div
@@ -293,7 +322,7 @@ export function PublicJobDetailView() {
               >
                 <ShieldCheck size={16} strokeWidth={1.9} style={{ flex: "none", marginTop: 1 }} />
                 <span className="muted">
-                  Permanent placement with verified employer terms and single-profile application tracking.
+                  {t("Permanent placement with verified employer terms and single-profile application tracking.")}
                 </span>
               </div>
             </div>
@@ -301,9 +330,9 @@ export function PublicJobDetailView() {
             {relatedJobs.length > 0 && (
               <div className="card" style={{ display: "grid", gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <b style={{ fontSize: "var(--fs-md)" }}>More open roles</b>
+                  <b style={{ fontSize: "var(--fs-md)" }}>{t("More open roles")}</b>
                   <Link href="/jobs" className="muted" style={{ fontSize: "var(--fs-xs)", fontWeight: 700 }}>
-                    View all
+                    {t("View all")}
                   </Link>
                 </div>
                 <div style={{ display: "grid", gap: 10 }}>
@@ -321,14 +350,14 @@ export function PublicJobDetailView() {
                     >
                       <b style={{ fontSize: "var(--fs-sm)" }}>{rel.title}</b>
                       <small className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <Briefcase size={12} /> {formatPublicLocation(rel)} ·{" "}
-                        {formatSalaryBand(rel.salary_min, rel.salary_max, rel.currency)}
+                        <JobIcon size={12} /> {formatPublicLocation(rel, t)} ·{" "}
+                        {formatSalaryBand(rel.salary_min, rel.salary_max, rel.currency, t)}
                       </small>
                     </Link>
                   ))}
                 </div>
                 <Link href="/jobs" className="btn btn--sm" style={{ width: "100%" }}>
-                  Explore all positions <ArrowRight size={14} />
+                  {t("Explore all positions")} <ArrowRight size={14} />
                 </Link>
               </div>
             )}

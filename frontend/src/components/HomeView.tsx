@@ -1,426 +1,510 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
+import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  Briefcase,
+  ArrowUpRight,
   Building2,
-  CheckCircle2,
-  Clock,
-  LayoutDashboard,
+  Code2,
+  Landmark,
   MapPin,
+  Megaphone,
+  PackageCheck,
+  PenTool,
   Search,
-  Send,
   ShieldCheck,
   Sparkles,
-  UserCheck,
-  UserPlus,
+  TrendingUp,
   Users,
 } from "lucide-react";
 import { CAMBODIA_PROVINCES } from "@/lib/cambodiaLocations";
-import {
-  formatEmploymentType,
-  formatPublicLocation,
-  formatSalaryBand,
-  splitJdAndJr,
-} from "@/lib/jobHelpers";
+import { formatSalaryBand, getDepartmentTone } from "@/lib/jobHelpers";
+import { PublicJobCard } from "./PublicJobCard";
 import { PublicShell } from "./PublicShell";
+import { SearchableSelect } from "./SearchableSelect";
 import { useSession } from "./SessionContext";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
-const POPULAR_CATEGORIES = [
-  "Tech & Engineering",
-  "Product & Design",
-  "Finance & Accounting",
-  "Operations & Supply Chain",
-  "Sales & Business Development",
+const HERO_QUICK_TAGS = [
+  { label: "Python", href: "/jobs?q=Python" },
+  { label: "TypeScript", href: "/jobs?q=TypeScript" },
+  { label: "Figma", href: "/jobs?q=Figma" },
+  { label: "IFRS", href: "/jobs?q=IFRS" },
+  { label: "Phnom Penh", href: "/jobs?province=Phnom%20Penh" },
+  { label: "Siem Reap", href: "/jobs?province=Siem%20Reap" },
 ];
 
 const PLACEMENT_STEPS = [
   {
     num: "01",
-    title: "Verified Job Intake",
-    desc: "Client service agreements, salary bands, and Cambodia province/district requirements are approved before publishing.",
+    title: "Curated Intake",
+    desc: "Service agreements, headcount, and Cambodia province/district specs are verified before going live.",
   },
   {
     num: "02",
-    title: "Curated Screening",
-    desc: "One candidate profile applies across roles with duplicate safeguards, skill matching, and Telegram CV routing.",
+    title: "One Master Profile",
+    desc: "Candidates register once via email or Telegram and apply across open roles without duplicating CVs.",
   },
   {
     num: "03",
     title: "Structured Interviews",
-    desc: "Coordinated HR, technical, and client interview rounds with scorecards and versioned offer management.",
+    desc: "Coordinated HR, technical, and client panels with scorecards and versioned job offers.",
   },
   {
     num: "04",
     title: "90-Day Guarantee",
-    desc: "Confirmed placements include transparent joining verification, billing milestones, and replacement protection.",
+    desc: "Confirmed placements include joining verification and a 90-day replacement warranty.",
   },
 ];
 
+function getDepartmentIcon(department: string) {
+  const key = department.toLowerCase();
+  if (key.includes("tech") || key.includes("eng")) return <Code2 size={21} strokeWidth={1.9} />;
+  if (key.includes("product") || key.includes("design")) return <PenTool size={21} strokeWidth={1.9} />;
+  if (key.includes("finance") || key.includes("account")) return <Landmark size={21} strokeWidth={1.9} />;
+  if (key.includes("operat") || key.includes("supply")) return <PackageCheck size={21} strokeWidth={1.9} />;
+  if (key.includes("sales") || key.includes("business")) return <TrendingUp size={21} strokeWidth={1.9} />;
+  if (key.includes("market")) return <Megaphone size={21} strokeWidth={1.9} />;
+  if (key.includes("human") || key.includes("hr")) return <Users size={21} strokeWidth={1.9} />;
+  return <JobIcon size={21} />;
+}
+
 export function HomeView() {
+  const { t } = usePublicLanguage();
+  const dropdownMessages = {
+    emptyLabel: t("No matching options"),
+    clearSearchLabel: t("Clear search"),
+  };
   const router = useRouter();
   const { user, openAuth } = useSession();
   const { jobs, appliedJobIds, loading, isLiveApi, applyingId, handleApply } =
     usePublicJobsFeed();
 
   const [keyword, setKeyword] = useState("");
-  const [province, setProvince] = useState("");
+  const [province, setProvince] = useState("all");
+  const [department, setDepartment] = useState("all");
+  const [featuredDept, setFeaturedDept] = useState("all");
 
-  const featuredJobs = useMemo(() => jobs.slice(0, 6), [jobs]);
-
-  const locationCounts = useMemo(() => {
-    const map = new Map<string, number>();
+  const { departments, departmentDetails, locations, topDepartments, topLocations } = useMemo(() => {
+    const deptMap = new Map<string, number>();
+    const detailMap = new Map<
+      string,
+      {
+        name: string;
+        count: number;
+        topSalary: number | null;
+        currency: string;
+        skills: string[];
+        sampleTitle: string;
+      }
+    >();
+    const locMap = new Map<string, number>();
     for (const job of jobs) {
-      const loc = job.province_city || job.location || "Cambodia";
-      map.set(loc, (map.get(loc) ?? 0) + 1);
+      if (job.department) {
+        deptMap.set(job.department, (deptMap.get(job.department) ?? 0) + 1);
+        const existing = detailMap.get(job.department);
+        const jobTop = job.salary_max ?? job.salary_min ?? null;
+        if (!existing) {
+          detailMap.set(job.department, {
+            name: job.department,
+            count: 1,
+            topSalary: jobTop,
+            currency: job.currency || "USD",
+            skills: [...(job.required_skills || [])].slice(0, 3),
+            sampleTitle: job.title,
+          });
+        } else {
+          existing.count += 1;
+          if (jobTop !== null && (existing.topSalary === null || jobTop > existing.topSalary)) {
+            existing.topSalary = jobTop;
+          }
+          for (const skill of job.required_skills || []) {
+            if (!existing.skills.includes(skill) && existing.skills.length < 3) {
+              existing.skills.push(skill);
+            }
+          }
+        }
+      }
+      const loc = job.province_city || job.location;
+      if (loc) locMap.set(loc, (locMap.get(loc) ?? 0) + 1);
     }
-    return Array.from(map.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
+    const sortedDepts = [...deptMap].sort((a, b) => b[1] - a[1]).slice(0, 6);
+    return {
+      departments: deptMap,
+      departmentDetails: sortedDepts.map(([name]) => detailMap.get(name)!),
+      locations: locMap,
+      topDepartments: sortedDepts,
+      topLocations: [...locMap].sort((a, b) => b[1] - a[1]).slice(0, 6),
+    };
   }, [jobs]);
 
-  const handleHeroSearch = (e: React.FormEvent) => {
-    e.preventDefault();
+  const provinceOptions = useMemo(
+    () => [
+      { value: "all", label: t("All Provinces / Cities"), sub: t("Nationwide openings") },
+      ...CAMBODIA_PROVINCES.map((p) => ({
+        value: p.name,
+        label: t(p.name),
+        sub: t("{count} districts", { count: p.districts.length }),
+      })),
+    ],
+    [t]
+  );
+
+  const departmentOptions = useMemo(
+    () => [
+      { value: "all", label: t("All Departments"), sub: t("{count} open roles", { count: jobs.length }) },
+      ...[...departments.keys()].sort().map((name) => ({
+        value: name,
+        label: name,
+        sub: t("{count} open", { count: departments.get(name) ?? 0 }),
+      })),
+    ],
+    [departments, jobs.length, t]
+  );
+
+  const featuredJobs = useMemo(() => {
+    const list =
+      featuredDept === "all"
+        ? jobs
+        : jobs.filter((job) => job.department === featuredDept);
+    return list.slice(0, 6);
+  }, [featuredDept, jobs]);
+
+  function handleHeroSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     const params = new URLSearchParams();
     if (keyword.trim()) params.set("q", keyword.trim());
-    if (province) params.set("province", province);
-    const suffix = params.toString() ? `?${params.toString()}` : "";
-    router.push(`/jobs${suffix}`);
-  };
+    if (province !== "all") params.set("province", province);
+    if (department !== "all") params.set("department", department);
+    router.push(params.size ? `/jobs?${params}` : "/jobs");
+  }
 
   return (
     <PublicShell openJobsCount={jobs.length}>
-      <div className="pub-wrap">
-        {/* Hero */}
-        <section className="pub-hero" aria-label="Agency introduction and job search">
-          <div className="pub-hero__main">
-            <div style={{ display: "grid", gap: 16 }}>
-              <div className="pub-hero__eyebrow">
-                <span className="pill pill--accent">
-                  <Sparkles size={13} strokeWidth={2} /> Permanent-Placement Agency
-                </span>
-                <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
-                  {isLiveApi ? "Live Flask API Connected" : "Showcase Preview"}
-                </span>
-              </div>
-
-              <h1 className="pub-hero__title">
-                Place vetted talent in roles built to last.
-              </h1>
-
-              <p className="pub-hero__sub">
-                Discover permanent career opportunities across Cambodia&apos;s leading tech, finance, product, and operations teams—backed by transparent screening and a 90-day placement guarantee.
-              </p>
-            </div>
-
-            <form className="pub-search" onSubmit={handleHeroSearch} role="search">
-              <div className="pub-search__field">
-                <Search size={17} strokeWidth={1.8} />
-                <input
-                  type="search"
-                  className="input"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Role title, skill, or JOB code..."
-                  aria-label="Search jobs by keyword"
-                />
-              </div>
-
-              <div className="pub-search__field">
-                <MapPin size={17} strokeWidth={1.8} />
-                <select
-                  className="select"
-                  value={province}
-                  onChange={(e) => setProvince(e.target.value)}
-                  aria-label="Filter by province or city"
-                >
-                  <option value="">All Provinces / Cities</option>
-                  {CAMBODIA_PROVINCES.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button type="submit" className="btn btn--primary" style={{ height: 44, padding: "0 20px" }}>
-                Explore Jobs <ArrowRight size={16} strokeWidth={2} />
-              </button>
-            </form>
-
-            <div className="pub-cats">
-              <small className="muted" style={{ fontWeight: 700, marginRight: 4 }}>
-                Popular:
-              </small>
-              {POPULAR_CATEGORIES.map((category) => (
-                <Link
-                  key={category}
-                  href={`/jobs?department=${encodeURIComponent(category)}`}
-                  className="chip"
-                >
-                  {category}
-                </Link>
-              ))}
-            </div>
+      {/* Hero */}
+      <section className="career-hero career-hero--home" aria-labelledby="home-title">
+        <div className="career-frame career-hero__inner">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+            <span className="pill pill--accent">
+              <Sparkles size={13} strokeWidth={2} /> {t("Permanent-Placement Recruitment")}
+            </span>
+            <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
+              {loading
+                ? t("Checking open roles…")
+                : isLiveApi
+                ? t("{count} live positions", { count: jobs.length })
+                : t("{count} preview roles", { count: jobs.length })}
+            </span>
           </div>
 
-          <aside className="card pub-hero__aside">
-            <div style={{ display: "grid", gap: 14 }}>
-              <div className="card__head" style={{ marginBottom: 0 }}>
-                <div>
-                  <div className="card__title">Hiring Pulse</div>
-                  <div className="card__sub">Permanent roles open right now</div>
-                </div>
-                <span
-                  className="ibtn"
-                  style={{ background: "var(--accent-2)", color: "var(--on-accent-2)" }}
-                  aria-hidden="true"
-                >
-                  <Briefcase size={17} strokeWidth={1.9} />
-                </span>
-              </div>
+          <h1 id="home-title">
+            {t("Find your next role")} <em className="career-highlight">{t("in Cambodia.")}</em>
+          </h1>
 
-              <div className="pub-pulse-grid">
-                <div className="pub-pulse-tile">
-                  <b>{jobs.length}</b>
-                  <small>Public open roles</small>
-                </div>
-                <div className="pub-pulse-tile">
-                  <b>90 days</b>
-                  <small>Replacement guarantee</small>
-                </div>
-                <div className="pub-pulse-tile">
-                  <b>4 stages</b>
-                  <small>Transparent ATS tracking</small>
-                </div>
-                <div className="pub-pulse-tile">
-                  <b>1 profile</b>
-                  <small>Apply across all openings</small>
-                </div>
-              </div>
+          <p>
+            {t("Search verified full-time and specialist roles across Phnom Penh, Siem Reap, and Preah Sihanouk—backed by transparent screening and a 90-day placement guarantee.")}
+          </p>
 
-              <div style={{ display: "grid", gap: 8 }}>
-                <small className="muted" style={{ fontWeight: 700 }}>
-                  Active hiring hubs
-                </small>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {locationCounts.map(([loc, count]) => (
-                    <Link
-                      key={loc}
-                      href={`/jobs?province=${encodeURIComponent(loc)}`}
-                      className="pill pill--plain"
-                    >
-                      <MapPin size={12} strokeWidth={2} /> {loc} ({count})
-                    </Link>
-                  ))}
-                </div>
-              </div>
+          <form className="pub-search career-search" onSubmit={handleHeroSearch} role="search">
+            <div className="pub-search__field">
+              <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+              <input
+                type="search"
+                className="input"
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                placeholder={t("Job title, skill, or JOB code...")}
+                aria-label={t("Job title or keywords")}
+              />
             </div>
 
-            <div style={{ display: "grid", gap: 8, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
-              {user?.portal_type === "candidate" ? (
-                <Link href="/portal" className="btn btn--primary" style={{ width: "100%" }}>
-                  <UserCheck size={16} strokeWidth={1.8} /> Open Candidate Portal
-                </Link>
-              ) : user ? (
-                <Link href="/workspace" className="btn btn--primary" style={{ width: "100%" }}>
-                  <LayoutDashboard size={16} strokeWidth={1.8} /> Open Agency Workspace
-                </Link>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn--primary"
-                    style={{ width: "100%" }}
-                    onClick={() => openAuth("register")}
-                  >
-                    <UserPlus size={16} strokeWidth={1.8} /> Create Candidate Account
-                  </button>
-                  <Link href="/workspace" className="btn" style={{ width: "100%" }}>
-                    <LayoutDashboard size={16} strokeWidth={1.8} /> Agency Staff Workspace
-                  </Link>
-                </>
-              )}
-            </div>
-          </aside>
-        </section>
+            <SearchableSelect
+              {...dropdownMessages}
+              value={province}
+              onChange={setProvince}
+              options={provinceOptions}
+              icon={<MapPin size={16} strokeWidth={1.8} />}
+              ariaLabel={t("Province or city")}
+              placeholder={t("All locations")}
+              searchPlaceholder={t("Search Cambodia provinces...")}
+            />
 
-        {/* Featured Jobs */}
+            <SearchableSelect
+              {...dropdownMessages}
+              value={department}
+              onChange={setDepartment}
+              options={departmentOptions}
+              icon={<JobIcon size={16} />}
+              ariaLabel={t("Department")}
+              placeholder={t("All departments")}
+              searchPlaceholder={t("Search departments...")}
+            />
+
+            <button type="submit" className="btn btn--primary">
+              {t("Find jobs")} <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </form>
+
+          <div className="pub-cats" style={{ justifyContent: "center" }}>
+            <small className="muted" style={{ fontWeight: 700, marginRight: 2 }}>
+              {t("Trending:")}
+            </small>
+            {HERO_QUICK_TAGS.map((tag) => (
+              <Link key={tag.label} href={tag.href} className="chip">
+                {t(tag.label)}
+              </Link>
+            ))}
+          </div>
+
+          <div className="career-stats" aria-label={t("Agency highlights")}>
+            <div className="career-stat">
+              <b>{jobs.length}</b>
+              <small>{t("Open positions")}</small>
+            </div>
+            <div className="career-stat">
+              <b>{Math.max(1, locations.size)}</b>
+              <small>{t("Active hiring hubs")}</small>
+            </div>
+            <div className="career-stat">
+              <b>{t("90 days")}</b>
+              <small>{t("Replacement guarantee")}</small>
+            </div>
+            <div className="career-stat">
+              <b>{t("1 profile")}</b>
+              <small>{t("Apply across all roles")}</small>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="career-frame career-home">
+        {/* Featured Jobs with Live Department Tabs */}
         <section className="pub-section" id="featured-jobs">
           <div className="pub-section__head">
             <div>
-              <h2>Featured open positions</h2>
-              <p className="muted" style={{ marginTop: 4 }}>
+              <h2>{t("Featured open positions")}</h2>
+              <p className="muted">
                 {loading
-                  ? "Fetching active vacancies..."
-                  : `Showing ${featuredJobs.length} of ${jobs.length} verified permanent roles`}
+                  ? t("Checking for open positions…")
+                  : t(isLiveApi ? "Showing {featured} of {total} live permanent openings" : "Showing {featured} of {total} preview permanent openings", { featured: featuredJobs.length, total: jobs.length })}
               </p>
             </div>
             <Link href="/jobs" className="btn">
-              Browse all {jobs.length} jobs <ArrowRight size={15} strokeWidth={1.9} />
+              {t("Browse all")} {jobs.length} {t("jobs")} <ArrowRight size={15} strokeWidth={1.9} />
             </Link>
           </div>
 
-          <div className="pub-jobs-grid">
-            {featuredJobs.map((job) => {
-              const applied = appliedJobIds.has(job.id);
-              const { description } = splitJdAndJr(job.description);
-              return (
-                <article key={job.id} className="pub-job-card">
-                  <div style={{ display: "grid", gap: 10 }}>
-                    <div className="pub-job-card__top">
-                      <span className="pill pill--plain">{job.job_code}</span>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {applied && <span className="pill pill--good">Applied</span>}
-                        <span className="pill pill--info">
-                          {formatEmploymentType(job.employment_type)}
-                        </span>
-                      </div>
-                    </div>
+          {topDepartments.length > 1 && (
+            <div className="pub-cats" role="group" aria-label={t("Filter featured jobs by department")}>
+              <button
+                type="button"
+                aria-pressed={featuredDept === "all"}
+                className="chip"
+                onClick={() => setFeaturedDept("all")}
+              >
+                {t("All (")}{jobs.length})
+              </button>
+              {topDepartments.map(([name, count]) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={featuredDept === name}
+                  className="chip"
+                  onClick={() => setFeaturedDept(name)}
+                >
+                  {name} ({count})
+                </button>
+              ))}
+            </div>
+          )}
 
-                    <div>
-                      <Link href={`/jobs/${job.id}`} className="pub-job-card__title">
-                        {job.title}
-                      </Link>
-                      <small className="muted" style={{ fontWeight: 600 }}>
-                        {job.department || "General"}
-                      </small>
-                    </div>
-
-                    <div className="pub-job-card__meta">
-                      <span>
-                        <MapPin size={14} strokeWidth={1.8} />
-                        {formatPublicLocation(job)}
-                      </span>
-                      <span>
-                        <Clock size={14} strokeWidth={1.8} />
-                        {job.experience_years}+ yrs exp
-                      </span>
-                    </div>
-
-                    <div style={{ fontWeight: 700, fontSize: "var(--fs-md)" }}>
-                      {formatSalaryBand(job.salary_min, job.salary_max, job.currency)}
-                    </div>
-
-                    <p className="pub-job-card__desc">
-                      {description || "View full role overview and responsibilities."}
-                    </p>
-
-                    {job.required_skills?.length > 0 && (
-                      <div className="pub-skills">
-                        {job.required_skills.slice(0, 4).map((skill) => (
-                          <span key={skill} className="pub-skill">
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="pub-job-card__foot">
-                    <Link href={`/jobs/${job.id}`} className="btn btn--sm">
-                      View details
-                    </Link>
-                    <button
-                      type="button"
-                      className={applied ? "btn btn--sm" : "btn btn--primary btn--sm"}
-                      disabled={applied || applyingId === job.id}
-                      onClick={() => void handleApply(job)}
-                    >
-                      {applied ? (
-                        <>
-                          <CheckCircle2 size={14} strokeWidth={2} /> Applied
-                        </>
-                      ) : (
-                        <>
-                          <Send size={14} strokeWidth={1.8} />{" "}
-                          {applyingId === job.id ? "Applying..." : "Quick Apply"}
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          {featuredJobs.length > 0 ? (
+            <div className="career-featured">
+              {featuredJobs.map((job) => (
+                <PublicJobCard
+                  key={job.id}
+                  job={job}
+                  applied={appliedJobIds.has(job.id)}
+                  applying={applyingId === job.id}
+                  onApply={() => void handleApply(job)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="card" style={{ padding: 24 }}>
+              <p className="muted">{t("No positions match this department right now.")}</p>
+            </div>
+          )}
         </section>
 
-        {/* How It Works */}
-        <section className="pub-section" aria-label="Permanent placement workflow">
+        {/* How Kindro Works */}
+        <section className="pub-section" aria-labelledby="flow-title">
           <div className="pub-section__head">
             <div>
-              <h2>How Kindro Talent works</h2>
-              <p className="muted" style={{ marginTop: 4 }}>
-                End-to-end permanent placement workflow from intake to guarantee completion.
+              <h2 id="flow-title">{t("How Kindro Talent works")}</h2>
+              <p className="muted">
+                {t("End-to-end permanent placement workflow from intake to guarantee completion.")}
               </p>
             </div>
           </div>
-
           <div className="pub-flow-grid">
             {PLACEMENT_STEPS.map((step) => (
               <div key={step.num} className="pub-flow-step">
                 <span className="pub-flow-step__num">{step.num}</span>
-                <b style={{ fontSize: "var(--fs-lg)" }}>{step.title}</b>
+                <b style={{ fontSize: "var(--fs-lg)" }}>{t(step.title)}</b>
                 <p className="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5 }}>
-                  {step.desc}
+                  {t(step.desc)}
                 </p>
               </div>
             ))}
           </div>
         </section>
 
-        {/* Dual Portal Callout */}
-        <section className="pub-portals-grid" id="employers">
-          <div className="card" style={{ display: "grid", gap: 14, alignContent: "space-between" }}>
-            <div style={{ display: "grid", gap: 10 }}>
-              <span className="pill pill--good" style={{ width: "fit-content" }}>
-                <Users size={13} strokeWidth={2} /> For Candidates
-              </span>
-              <h3 style={{ font: "600 var(--fs-2xl)/1.18 var(--font-head)" }}>
-                One master profile. Full stage visibility.
-              </h3>
-              <p className="muted" style={{ fontSize: "var(--fs-base)", lineHeight: 1.55 }}>
-                Register with email or Telegram, apply to verified vacancies without recreating your CV, confirm interview slots, and respond to formal job offers in one place.
-              </p>
+        {/* Browse by Department */}
+        {departmentDetails.length > 0 && (
+          <section className="pub-section" aria-labelledby="departments-title">
+            <div className="pub-section__head">
+              <div>
+                <h2 id="departments-title">{t("Browse by department")}</h2>
+                <p className="muted">{t("Explore active teams, top skills, and salary ceilings.")}</p>
+              </div>
+              <Link href="/jobs" className="btn btn--sm">
+                {t("View all")} <ArrowRight size={14} />
+              </Link>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <div className="career-directory">
+              {departmentDetails.map((dept) => {
+                const tone = getDepartmentTone(dept.name);
+                const sharePct = Math.max(14, Math.round((dept.count / Math.max(1, jobs.length)) * 100));
+                return (
+                  <Link
+                    key={dept.name}
+                    className="career-dept-card"
+                    href={`/jobs?department=${encodeURIComponent(dept.name)}`}
+                  >
+                    <div className="career-dept-card__top">
+                      <span
+                        className="career-icon career-dept-card__ico"
+                        style={{ background: tone.bg, color: tone.fg }}
+                        aria-hidden="true"
+                      >
+                        {getDepartmentIcon(dept.name)}
+                      </span>
+                      <span className="pill pill--plain">
+                        {t(dept.count === 1 ? "{count} open role" : "{count} open roles", { count: dept.count })}
+                      </span>
+                    </div>
+
+                    <div style={{ display: "grid", gap: 4 }}>
+                      <strong className="career-dept-card__title">{dept.name}</strong>
+                      <small className="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>
+                        {dept.topSalary
+                          ? formatSalaryBand(null, dept.topSalary, dept.currency, t)
+                          : dept.sampleTitle}
+                      </small>
+                    </div>
+
+                    {dept.skills.length > 0 && (
+                      <div className="pub-skills">
+                        {dept.skills.map((skill) => (
+                          <span key={skill} className="pub-skill">
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="career-dept-card__foot">
+                      <span className="meter" style={{ flex: 1 }} aria-hidden="true">
+                        <i style={{ width: `${sharePct}%`, background: tone.fg }} />
+                      </span>
+                      <span className="career-dept-card__cta">
+                        {t("Explore")} <ArrowUpRight size={15} aria-hidden="true" />
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Browse by Location */}
+        {topLocations.length > 0 && (
+          <section className="pub-section" aria-labelledby="locations-title">
+            <div className="pub-section__head">
+              <div>
+                <h2 id="locations-title">{t("Browse by location")}</h2>
+                <p className="muted">{t("Explore opportunities across Cambodia's commercial hubs.")}</p>
+              </div>
+            </div>
+            <div className="career-directory">
+              {topLocations.map(([name, count]) => (
+                <Link
+                  key={name}
+                  className="career-directory__link"
+                  href={`/jobs?province=${encodeURIComponent(name)}`}
+                >
+                  <span
+                    className="career-icon"
+                    style={{ background: "var(--sage)", color: "var(--sage-ink)" }}
+                    aria-hidden="true"
+                  >
+                    <MapPin size={19} strokeWidth={1.9} />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <strong>{t(name)}</strong>
+                    <small>{t(count === 1 ? "{count} open role" : "{count} open roles", { count })}</small>
+                  </span>
+                  <ArrowUpRight size={16} className="muted" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Dual Portals */}
+        <section className="pub-portals-grid career-portals" id="employers">
+          <div className="card">
+            <span className="pill pill--good">
+              <Users size={13} strokeWidth={2} /> {t("For Candidates")}
+            </span>
+            <h2>{t("Manage your applications")}</h2>
+            <p className="muted" style={{ lineHeight: 1.55 }}>
+              {t("Apply with one profile, register with email or Telegram, confirm interview times, and respond to formal offers from your candidate portal.")}
+            </p>
+            <div className="career-job__actions" style={{ marginTop: 4 }}>
               <Link href="/jobs" className="btn btn--primary">
-                Browse Open Jobs <ArrowRight size={15} />
+                {t("Browse jobs")} <ArrowRight size={15} />
               </Link>
               {user?.portal_type === "candidate" ? (
-                <Link href="/portal" className="btn">
-                  Go to My Portal
-                </Link>
+                <Link href="/portal" className="btn">{t("Candidate portal")}</Link>
               ) : (
                 <button type="button" className="btn" onClick={() => openAuth("register")}>
-                  Register Free
+                  {t("Create a candidate account")}
                 </button>
               )}
             </div>
           </div>
 
-          <div className="card" style={{ display: "grid", gap: 14, alignContent: "space-between" }}>
-            <div style={{ display: "grid", gap: 10 }}>
-              <span className="pill pill--accent" style={{ width: "fit-content" }}>
-                <ShieldCheck size={13} strokeWidth={2} /> For Agency Teams &amp; Clients
-              </span>
-              <h3 style={{ font: "600 var(--fs-2xl)/1.18 var(--font-head)" }}>
-                Backoffice ATS, CRM, AI JD &amp; Finance
-              </h3>
-              <p className="muted" style={{ fontSize: "var(--fs-base)", lineHeight: 1.55 }}>
-                Manage leads, service agreements, AI-generated job descriptions, Kanban candidate pipelines, interview schedules, placements, and guarantees from the agency workspace.
-              </p>
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <div className="card">
+            <span className="pill pill--accent">
+              <ShieldCheck size={13} strokeWidth={2} /> {t("For Employers & Staff")}
+            </span>
+            <h2>{t("Hiring for your team?")}</h2>
+            <p className="muted" style={{ lineHeight: 1.55 }}>
+              {t("Run CRM clients, AI JD generation, ATS Kanban pipelines, interviews, and 90-day replacement guarantees in the agency workspace.")}
+            </p>
+            <div className="career-job__actions" style={{ marginTop: 4 }}>
               <Link href="/workspace" className="btn btn--lime">
-                <Building2 size={15} strokeWidth={1.9} /> Open Workspace
+                <Building2 size={15} strokeWidth={1.9} /> {t("Open workspace")}
               </Link>
               <Link href="/workspace?section=jobs" className="btn">
-                Manage Job Requests
+                {t("Manage job requests")}
               </Link>
             </div>
           </div>

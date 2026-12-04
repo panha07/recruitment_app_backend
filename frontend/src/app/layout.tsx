@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Urbanist, Oswald } from "next/font/google";
+import { Urbanist, Oswald, Kantumruy_Pro } from "next/font/google";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
@@ -13,6 +13,13 @@ const oswald = Oswald({
   variable: "--font-oswald",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+});
+
+const khmer = Kantumruy_Pro({
+  variable: "--font-khmer",
+  subsets: ["khmer"],
+  display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -67,7 +74,7 @@ export default function RootLayout({
       data-head="urbanist"
       data-motion="full"
       suppressHydrationWarning
-      className={`${urbanist.variable} ${oswald.variable}`}
+      className={`${urbanist.variable} ${oswald.variable} ${khmer.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: appearanceBootScript }} />

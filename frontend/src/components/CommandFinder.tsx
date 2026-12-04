@@ -1,8 +1,8 @@
 "use client";
 
+import { JobIcon } from "./JobIcon";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Briefcase,
   ChevronRight,
   LayoutDashboard,
   Palette,
@@ -150,7 +150,7 @@ export function CommandFinder({
       case "users":
         return <Users size={17} strokeWidth={1.7} />;
       case "jobs":
-        return <Briefcase size={17} strokeWidth={1.7} />;
+        return <JobIcon size={17} />;
       case "finance":
         return <Wallet size={17} strokeWidth={1.7} />;
       case "palette":
