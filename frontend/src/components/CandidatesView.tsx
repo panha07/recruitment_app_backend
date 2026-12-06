@@ -250,41 +250,69 @@ export function CandidatesView({
 
         {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
 
-        <section className="card" style={{ padding: 0, overflow: "hidden" }}>
+        <div className="table-wrap">
           {loading && candidates.length === 0 && !showDeleted ? <div style={{ padding: 20 }} className="muted">Loading candidates...</div> : showDeleted ? (
-            filteredDeletedCandidates.length === 0 ? <div style={{ padding: 22 }} className="muted">No deleted candidates match this search.</div> : filteredDeletedCandidates.map((candidate) => (
-              <div key={candidate.id} style={rowStyle}>
-                <div className="cell"><span className="ibtn"><UserRound size={16} /></span><span className="cell__text"><b>{candidate.full_name || "Candidate"}</b><small>{candidate.code} · {candidate.email || "No email"}</small></span></div>
-                <button type="button" className="btn btn--sm" onClick={() => void restore(candidate)}><RotateCcw size={14} /> Restore</button>
-              </div>
-            ))
-          ) : candidates.length === 0 ? <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><UserRound size={22} /><b>No candidates found</b><span className="muted">Try a different search or add a candidate profile.</span></div> : candidates.map((candidate) => (
-            <div key={candidate.id} style={rowStyle}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={selectedCandidateIds.has(candidate.id)}
-                  onChange={() => setSelectedCandidateIds((current) => {
-                    const next = new Set(current);
-                    if (next.has(candidate.id)) next.delete(candidate.id);
-                    else next.add(candidate.id);
-                    return next;
-                  })}
-                  aria-label={`Select ${candidate.full_name}`}
-                />
-                <span className="ibtn"><UserRound size={16} /></span>
-                <span className="cell__text"><b>{candidate.full_name}</b><small>{candidate.code} · {candidate.email || "Email hidden by permission"} · {candidate.status}</small>
-                  <small style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><JobIcon size={12} /> {candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span><span><MapPin size={12} /> {candidate.location || "Location not set"}</span><span>{candidate.experience_years} yrs</span></small>
-                  {candidate.skills?.length > 0 && <small>{candidate.skills.slice(0, 6).join(" · ")}</small>}
-                </span>
-              </div>
-              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
-                <button type="button" className="ibtn" onClick={() => void deleteCandidate(candidate)} aria-label={`Delete ${candidate.full_name}`} title="Move to deleted"><Trash2 size={15} /></button>
-              </div>
-            </div>
-          ))}
-        </section>
+            <table className="table table--cards">
+              <thead><tr><th>Candidate</th><th>Deleted At</th><th style={{ textAlign: "right" }}>Action</th></tr></thead>
+              <tbody>
+                {filteredDeletedCandidates.length === 0 ? (
+                  <tr className="tr-empty"><td colSpan={3} style={{ textAlign: "center", padding: 36 }} className="muted">No deleted candidates match this search.</td></tr>
+                ) : filteredDeletedCandidates.map((candidate) => (
+                  <tr key={candidate.id}>
+                    <td className="td-main"><div className="cell"><span className="ibtn"><UserRound size={16} /></span><span className="cell__text"><b>{candidate.full_name || "Candidate"}</b><small>{candidate.code} · {candidate.email || "No email"}</small></span></div></td>
+                    <td className="muted">{candidate.deleted_at ? new Date(candidate.deleted_at).toLocaleDateString() : "—"}</td>
+                    <td className="td-actions" style={{ textAlign: "right" }}><button type="button" className="btn btn--sm" onClick={() => void restore(candidate)}><RotateCcw size={14} /> Restore</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : candidates.length === 0 ? (
+            <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><UserRound size={22} /><b>No candidates found</b><span className="muted">Try a different search or add a candidate profile.</span></div>
+          ) : (
+            <table className="table table--cards">
+              <thead>
+                <tr><th>Candidate</th><th>Current Role</th><th>Location</th><th>Experience</th><th>Status</th><th style={{ textAlign: "right" }}>Actions</th></tr>
+              </thead>
+              <tbody>
+                {candidates.map((candidate) => (
+                  <tr key={candidate.id}>
+                    <td className="td-main">
+                      <div className="cell" style={{ gap: 10 }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedCandidateIds.has(candidate.id)}
+                          onChange={() => setSelectedCandidateIds((current) => {
+                            const next = new Set(current);
+                            if (next.has(candidate.id)) next.delete(candidate.id);
+                            else next.add(candidate.id);
+                            return next;
+                          })}
+                          aria-label={`Select ${candidate.full_name}`}
+                        />
+                        <span className="ibtn"><UserRound size={16} /></span>
+                        <span className="cell__text" style={{ gap: 4 }}>
+                          <b>{candidate.full_name}</b>
+                          <small>{candidate.code} · {candidate.email || "Email hidden by permission"}</small>
+                          {candidate.skills?.length > 0 && <span style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>{candidate.skills.slice(0, 4).map((skill) => <span key={skill} className="tag">{skill}</span>)}</span>}
+                        </span>
+                      </div>
+                    </td>
+                    <td><div className="cell"><JobIcon size={14} className="muted" /><span>{candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span></div></td>
+                    <td><div className="cell"><MapPin size={14} className="muted" /><span>{candidate.location || "Location not set"}</span></div></td>
+                    <td><b>{candidate.experience_years}</b> <small className="muted">years</small></td>
+                    <td><span className="pill pill--plain">{candidate.status}</span></td>
+                    <td className="td-actions" style={{ textAlign: "right" }}>
+                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
+                        <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
+                        <button type="button" className="ibtn" onClick={() => void deleteCandidate(candidate)} aria-label={`Delete ${candidate.full_name}`} title="Move to deleted"><Trash2 size={15} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </>}
 
       {formOpen && (
@@ -307,7 +335,29 @@ export function CandidatesView({
                 <label className="field"><span>Current company</span><input className="input" value={form.current_company || ""} onChange={(event) => setForm((current) => ({ ...current, current_company: event.target.value }))} /></label>
                 <label className="field"><span>Experience (years)</span><input type="number" min={0} className="input" value={form.experience_years || 0} onChange={(event) => setForm((current) => ({ ...current, experience_years: Number(event.target.value) || 0 }))} /></label>
                 <label className="field"><span>Notice period (days)</span><input type="number" min={0} className="input" value={form.notice_period_days || 0} onChange={(event) => setForm((current) => ({ ...current, notice_period_days: Number(event.target.value) || 0 }))} /></label>
-                {editing && <label className="field"><span>Status</span><select className="input" value={form.status || "active"} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as CandidatePayload["status"] }))}><option value="active">Active</option><option value="unavailable">Unavailable</option><option value="archived">Archived</option></select></label>}
+                {editing && (
+                  <div className="field" role="radiogroup" aria-label="Candidate status">
+                    <span>Status</span>
+                    <div className="candidate-status-options">
+                      {([
+                        { value: "active", label: "Active" },
+                        { value: "unavailable", label: "Unavailable" },
+                        { value: "archived", label: "Archived" },
+                      ] as const).map((option) => (
+                        <label key={option.value} className={`candidate-status-option${(form.status || "active") === option.value ? " is-selected" : ""}`}>
+                          <input
+                            type="radio"
+                            name="candidate-status"
+                            value={option.value}
+                            checked={(form.status || "active") === option.value}
+                            onChange={() => setForm((current) => ({ ...current, status: option.value }))}
+                          />
+                          <span>{option.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Skills (comma separated)</span><input className="input" value={skillsText} onChange={(event) => setSkillsText(event.target.value)} placeholder="React, Product design, SQL" /></label>
               </div>
               </section>
@@ -321,11 +371,3 @@ export function CandidatesView({
   );
 }
 
-const rowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: 14,
-  padding: "15px 18px",
-  borderBottom: "1px solid var(--line, rgba(120,120,120,.16))",
-};
