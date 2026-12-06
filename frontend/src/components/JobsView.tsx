@@ -58,6 +58,7 @@ import {
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { SearchableSelect } from "./SearchableSelect";
+import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 import {
   CAMBODIA_PROVINCES,
   getDistrictsForProvince,
@@ -205,6 +206,10 @@ export function JobsView({
   const [search, setSearch] = useState("");
   const [provinceFilter, setProvinceFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
+  const [jobPage, setJobPage] = useState(1);
+  const [deletedJobPage, setDeletedJobPage] = useState(1);
+  const [jobPageSize, setJobPageSize] = useState(ADMIN_PAGE_SIZE);
+  const [deletedJobPageSize, setDeletedJobPageSize] = useState(ADMIN_PAGE_SIZE);
 
   const [jobs, setJobs] = useState<JobItem[]>(DEMO_JOBS);
   const [deletedJobs, setDeletedJobs] = useState<DeletedJobItem[]>([]);
@@ -416,6 +421,20 @@ export function JobsView({
         (j.job_code || "").toLowerCase().includes(q)
     );
   }, [deletedJobs, search]);
+
+  const paginatedJobs = useMemo(
+    () => filteredJobs.slice((jobPage - 1) * jobPageSize, jobPage * jobPageSize),
+    [filteredJobs, jobPage, jobPageSize]
+  );
+  const paginatedDeletedJobs = useMemo(
+    () => filteredDeleted.slice((deletedJobPage - 1) * deletedJobPageSize, deletedJobPage * deletedJobPageSize),
+    [filteredDeleted, deletedJobPage, deletedJobPageSize]
+  );
+
+  useEffect(() => {
+    setJobPage(1);
+    setDeletedJobPage(1);
+  }, [tab, search, provinceFilter, priorityFilter, jobs, deletedJobs]);
 
   const openCreateDrawer = () => {
     setEditingJob(null);
@@ -1024,7 +1043,7 @@ export function JobsView({
                   </td>
                 </tr>
               ) : (
-                filteredDeleted.map((item) => (
+                paginatedDeletedJobs.map((item) => (
                   <tr key={item.id}>
                     <td className="td-main">
                       <div className="cell__text">
@@ -1084,7 +1103,7 @@ export function JobsView({
                   </td>
                 </tr>
               ) : (
-                filteredJobs.map((job) => (
+                paginatedJobs.map((job) => (
                   <tr key={job.id}>
                     <td className="td-main">
                       <div className="cell__text" style={{ gap: 4 }}>
@@ -1274,6 +1293,25 @@ export function JobsView({
           </table>
         )}
       </div>
+      {tab === "deleted" ? (
+        <AdminPagination
+          currentPage={deletedJobPage}
+          totalItems={filteredDeleted.length}
+          pageSize={deletedJobPageSize}
+          onPageChange={setDeletedJobPage}
+          onPageSizeChange={(size) => { setDeletedJobPageSize(size); setDeletedJobPage(1); }}
+          itemLabel="deleted jobs"
+        />
+      ) : (
+        <AdminPagination
+          currentPage={jobPage}
+          totalItems={filteredJobs.length}
+          pageSize={jobPageSize}
+          onPageChange={setJobPage}
+          onPageSizeChange={(size) => { setJobPageSize(size); setJobPage(1); }}
+          itemLabel="jobs"
+        />
+      )}
 
       {/* Create / Edit Job Drawer */}
       {drawerOpen && (

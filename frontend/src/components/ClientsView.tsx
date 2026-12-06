@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
+import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "", logo_url: "", company_email: "", telegram: "", contact_person: "", referral_source: "", agreement_file_url: "" };
 type ClientDraft = { form: ClientCreatePayload };
@@ -30,6 +31,8 @@ export function ClientsView({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [industryFilter, setIndustryFilter] = useState("all");
+  const [clientPage, setClientPage] = useState(1);
+  const [clientPageSize, setClientPageSize] = useState(ADMIN_PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<ClientCreatePayload>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -86,6 +89,11 @@ export function ClientsView({
         .some((value) => value?.toLowerCase().includes(query));
     });
   }, [clients, industryFilter, search, statusFilter]);
+  const paginatedClients = useMemo(
+    () => filteredClients.slice((clientPage - 1) * clientPageSize, clientPage * clientPageSize),
+    [clientPage, clientPageSize, filteredClients]
+  );
+  useEffect(() => setClientPage(1), [search, statusFilter, industryFilter]);
 
   const startEdit = (client: ClientItem) => {
     setEditingId(client.id);
@@ -242,7 +250,7 @@ export function ClientsView({
             {loading && clients.length === 0 ? <div style={{ padding: 20 }}>Loading clients...</div> : filteredClients.length === 0 ? (
               search || statusFilter !== "all" || industryFilter !== "all" ? <div style={{ padding: 22 }} className="muted">No clients match these filters.</div> :
               <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><Building2 size={22} /><b>No clients yet</b><span className="muted">Add a client above to start building your CRM list.</span></div>
-            ) : filteredClients.map((client) => (
+            ) : paginatedClients.map((client) => (
               <div key={client.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "15px 18px", borderBottom: "1px solid var(--line, rgba(120,120,120,.16))" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                   {client.logo_url ? (
@@ -267,6 +275,14 @@ export function ClientsView({
               </div>
             ))}
           </section>
+          <AdminPagination
+            currentPage={clientPage}
+            totalItems={filteredClients.length}
+            pageSize={clientPageSize}
+            onPageChange={setClientPage}
+            onPageSizeChange={(size) => { setClientPageSize(size); setClientPage(1); }}
+            itemLabel="clients"
+          />
         </>
       )}
 

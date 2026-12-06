@@ -2,18 +2,21 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CirclePlus, GripVertical, RefreshCw, Search, X } from "lucide-react";
+import { CirclePlus, Clock3, Eye, GripVertical, RefreshCw, Search, X } from "lucide-react";
 import {
+  ApplicationDetail,
   CandidateItem,
   JobItem,
   KanbanApplication,
   createApplication,
+  fetchApplication,
   fetchApplications,
   fetchCandidates,
   fetchJobs,
   transitionApplication,
 } from "@/lib/api";
 import { SearchableSelect } from "./SearchableSelect";
+import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const STAGES = ["applied", "screening", "shortlisted", "submitted", "interviewing", "offered", "accepted", "placed"];
 const STAGE_LABELS: Record<string, string> = {
@@ -66,6 +69,13 @@ export function PipelineView({
   const [creating, setCreating] = useState(false);
   const [movingId, setMovingId] = useState<number | null>(null);
   const [draggedId, setDraggedId] = useState<number | null>(null);
+  const [detailTarget, setDetailTarget] = useState<KanbanApplication | null>(null);
+  const [applicationDetail, setApplicationDetail] = useState<ApplicationDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [transitionDraft, setTransitionDraft] = useState<{ application: KanbanApplication; stage: string } | null>(null);
+  const [transitionReason, setTransitionReason] = useState("");
+  const [transitionNotes, setTransitionNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const loadPipeline = useCallback(async () => {
@@ -108,19 +118,69 @@ export function PipelineView({
     return groups;
   }, [filtered]);
 
-  const moveApplication = async (application: KanbanApplication, stage: string) => {
-    if (stage === application.stage || !TRANSITIONS[application.stage]?.includes(stage)) return;
+  const commitApplicationMove = async (
+    application: KanbanApplication,
+    stage: string,
+    reason = "",
+    notes = ""
+  ): Promise<boolean> => {
+    if (stage === application.stage || !TRANSITIONS[application.stage]?.includes(stage)) return false;
     setMovingId(application.id);
     setError(null);
     try {
-      const updated = await transitionApplication(application.id, stage);
+      const updated = await transitionApplication(application.id, stage, notes, reason);
       setApplications((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
       onShowToast(`${application.candidate_name || "Candidate"} moved to ${STAGE_LABELS[stage] || stage}`);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not move application");
+      return false;
     } finally {
       setMovingId(null);
     }
+  };
+
+  const moveApplication = async (application: KanbanApplication, stage: string) => {
+    if (stage === application.stage || !TRANSITIONS[application.stage]?.includes(stage)) return;
+    if (["rejected", "withdrawn", "offer_declined", "no_show"].includes(stage)) {
+      setError(null);
+      setTransitionReason("");
+      setTransitionNotes("");
+      setTransitionDraft({ application, stage });
+      return;
+    }
+    await commitApplicationMove(application, stage);
+  };
+
+  const openApplicationDetail = async (application: KanbanApplication) => {
+    setDetailTarget(application);
+    setApplicationDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const detail = await fetchApplication(application.id);
+      setApplicationDetail(detail);
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : "Could not load application details");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const submitTransition = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!transitionDraft) return;
+    if (!transitionReason.trim()) {
+      setError("Add a reason for this outcome before continuing.");
+      return;
+    }
+    const moved = await commitApplicationMove(
+      transitionDraft.application,
+      transitionDraft.stage,
+      transitionReason.trim(),
+      transitionNotes.trim()
+    );
+    if (moved) setTransitionDraft(null);
   };
 
   const addApplication = async (event: React.FormEvent) => {
@@ -183,8 +243,8 @@ export function PipelineView({
 
       {loading && applications.length === 0 ? <section className="card" style={{ padding: 20 }}>Loading pipeline...</section> : (
         <div className="pipeline-board" style={{ display: "flex", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
-          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} />)}
-          <StageColumn stage="outcomes" applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} />
+          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} />)}
+          <StageColumn stage="outcomes" applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} />
         </div>
       )}
 
@@ -204,6 +264,57 @@ export function PipelineView({
           </form>
         </aside>
       </div>}
+
+      {detailTarget && <div className="layer" role="dialog" aria-modal="true" aria-label={`Application ${detailTarget.id} details`}>
+        <div className="scrim" onClick={() => { setDetailTarget(null); setApplicationDetail(null); }} />
+        <aside className="drawer drawer--wide">
+          <div className="drawer__head">
+            <div><h2>Application #{detailTarget.id}</h2><p>{detailTarget.candidate_name || `Candidate #${detailTarget.candidate_id}`} · {detailTarget.job_title || `Job #${detailTarget.job_id}`}</p></div>
+            <button type="button" className="ibtn ibtn--line" onClick={() => { setDetailTarget(null); setApplicationDetail(null); }} aria-label="Close application details"><X size={16} /></button>
+          </div>
+          <div className="drawer__body">
+            {detailLoading ? <section className="card" style={{ padding: 18 }}>Loading application history...</section> : detailError ? <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{detailError}</div> : applicationDetail && <>
+            <section className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <b>Current stage</b><span className="pill pill--info">{STAGE_LABELS[applicationDetail.stage] || applicationDetail.stage}</span>
+              </div>
+              <div><small className="muted">Evaluation notes</small><p style={{ margin: "5px 0 0", whiteSpace: "pre-wrap" }}>{applicationDetail.evaluation_notes || "No evaluation notes yet."}</p></div>
+              <div><small className="muted">Internal notes</small><p style={{ margin: "5px 0 0", whiteSpace: "pre-wrap" }}>{applicationDetail.internal_notes || "No internal notes."}</p></div>
+              {applicationDetail.rejection_reason && <div><small className="muted">Outcome reason</small><p style={{ margin: "5px 0 0" }}>{applicationDetail.rejection_reason}</p></div>}
+            </section>
+            <section className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
+              <b style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><Clock3 size={15} /> Stage history</b>
+              {applicationDetail.history?.length ? applicationDetail.history.map((entry) => (
+                <div key={entry.id} style={{ display: "grid", gridTemplateColumns: "12px 1fr", gap: 10 }}>
+                  <span style={{ width: 9, height: 9, marginTop: 5, borderRadius: "50%", background: "var(--accent)" }} />
+                  <div style={{ display: "grid", gap: 3 }}>
+                    <b style={{ fontSize: "var(--fs-sm)" }}>{entry.from_stage ? `${STAGE_LABELS[entry.from_stage] || entry.from_stage} → ` : "Started at "}{STAGE_LABELS[entry.to_stage] || entry.to_stage}</b>
+                    <small className="muted">{new Date(entry.created_at).toLocaleString()}{entry.reason ? ` · ${entry.reason}` : ""}</small>
+                    {entry.notes && <small>{entry.notes}</small>}
+                  </div>
+                </div>
+              )) : <span className="muted">No stage history recorded.</span>}
+            </section>
+            </>}
+          </div>
+        </aside>
+      </div>}
+
+      {transitionDraft && <div className="layer" role="dialog" aria-modal="true" aria-label="Confirm application outcome">
+        <div className="scrim" onClick={() => setTransitionDraft(null)} />
+        <aside className="drawer drawer--narrow">
+          <div className="drawer__head">
+            <div><h2>Record application outcome</h2><p>Moving {transitionDraft.application.candidate_name || "this candidate"} to {STAGE_LABELS[transitionDraft.stage] || transitionDraft.stage}.</p></div>
+            <button type="button" className="ibtn ibtn--line" onClick={() => setTransitionDraft(null)} aria-label="Close outcome form"><X size={16} /></button>
+          </div>
+          <form className="drawer__body" onSubmit={(event) => void submitTransition(event)}>
+            <label className="field"><span>Reason *</span><textarea className="input" rows={3} required value={transitionReason} onChange={(event) => setTransitionReason(event.target.value)} placeholder="Add a reason for this outcome" /></label>
+            <label className="field"><span>Notes (optional)</span><textarea className="input" rows={4} value={transitionNotes} onChange={(event) => setTransitionNotes(event.target.value)} placeholder="Add internal notes" /></label>
+            {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}><button type="button" className="btn" onClick={() => setTransitionDraft(null)}>Cancel</button><button type="submit" className="btn btn--primary" disabled={movingId === transitionDraft.application.id || !transitionReason.trim()}>{movingId === transitionDraft.application.id ? "Saving..." : "Save outcome"}</button></div>
+          </form>
+        </aside>
+      </div>}
     </div>
   );
 }
@@ -217,6 +328,7 @@ function StageColumn({
   onDragEnd,
   onDrop,
   onMove,
+  onView,
 }: {
   stage: string;
   applications: KanbanApplication[];
@@ -226,7 +338,16 @@ function StageColumn({
   onDragEnd: () => void;
   onDrop: () => void;
   onMove: (application: KanbanApplication, stage: string) => Promise<void>;
+  onView: (application: KanbanApplication) => Promise<void>;
 }) {
+  const [page, setPage] = useState(1);
+  const pageSize = ADMIN_PAGE_SIZE;
+  const pageCount = Math.max(1, Math.ceil(applications.length / pageSize));
+  const visibleApplications = applications.slice((page - 1) * pageSize, page * pageSize);
+  useEffect(() => setPage(1), [applications]);
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
   const isOutcome = stage === "outcomes";
   return (
     <section
@@ -241,7 +362,7 @@ function StageColumn({
         <b>{isOutcome ? "Outcomes" : STAGE_LABELS[stage]}</b><span className="badge">{applications.length}</span>
       </header>
       <div style={{ display: "grid", alignContent: "start", gap: 9 }}>
-        {applications.length === 0 ? <div className="muted" style={{ padding: "18px 8px", textAlign: "center", fontSize: "var(--fs-xs)" }}>{isOutcome ? "No closed applications" : "Drop application here"}</div> : applications.map((application) => (
+        {applications.length === 0 ? <div className="muted" style={{ padding: "18px 8px", textAlign: "center", fontSize: "var(--fs-xs)" }}>{isOutcome ? "No closed applications" : "Drop application here"}</div> : visibleApplications.map((application) => (
           <article key={application.id} draggable={!isOutcome && movingId !== application.id} onDragStart={() => onDragStart(application.id)} onDragEnd={onDragEnd} style={{ borderRadius: 14, background: "var(--card)", padding: 12, boxShadow: "var(--shadow)", opacity: draggedId === application.id ? 0.5 : 1, display: "grid", gap: 9 }}>
             <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 8 }}>
               <div style={{ minWidth: 0 }}><b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{application.candidate_name || `Candidate #${application.candidate_id}`}</b><small className="muted">Application #{application.id}</small></div>
@@ -249,10 +370,20 @@ function StageColumn({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-xs)" }}><JobIcon size={13} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{application.job_title || `Job #${application.job_id}`}</span></div>
             {application.created_at && <small className="muted">Added {new Date(application.created_at).toLocaleDateString()}</small>}
+            <button type="button" className="btn btn--sm" style={{ justifySelf: "start" }} onClick={() => void onView(application)}><Eye size={13} /> View details</button>
             {TRANSITIONS[application.stage]?.length > 0 && <div className="field" style={{ gap: 4 }}><span style={{ fontSize: "var(--fs-xs)" }}>Move to</span><SearchableSelect ariaLabel={`Move application ${application.id} to stage`} placeholder="Choose stage..." searchPlaceholder="Search stages..." disabled={movingId === application.id} value="" onChange={(next) => void onMove(application, next)} options={TRANSITIONS[application.stage].map((next) => ({ value: next, label: STAGE_LABELS[next] }))} /></div>}
           </article>
         ))}
       </div>
+      <AdminPagination
+        compact
+        currentPage={page}
+        totalItems={applications.length}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={() => undefined}
+        itemLabel="applications"
+      />
     </section>
   );
 }

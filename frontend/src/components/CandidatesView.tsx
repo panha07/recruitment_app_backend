@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
+import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const EMPTY_FORM: CandidatePayload = {
   full_name: "",
@@ -45,6 +46,10 @@ export function CandidatesView({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [deletedCandidatePage, setDeletedCandidatePage] = useState(1);
+  const [candidatePageSize, setCandidatePageSize] = useState(ADMIN_PAGE_SIZE);
+  const [deletedCandidatePageSize, setDeletedCandidatePageSize] = useState(ADMIN_PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CandidateItem | null>(null);
@@ -116,6 +121,13 @@ export function CandidatesView({
     return !query || [candidate.full_name, candidate.code, candidate.email]
       .some((value) => value?.toLowerCase().includes(query));
   });
+  const paginatedCandidates = candidates.slice((candidatePage - 1) * candidatePageSize, candidatePage * candidatePageSize);
+  const paginatedDeletedCandidates = filteredDeletedCandidates.slice((deletedCandidatePage - 1) * deletedCandidatePageSize, deletedCandidatePage * deletedCandidatePageSize);
+
+  useEffect(() => {
+    setCandidatePage(1);
+    setDeletedCandidatePage(1);
+  }, [search, status, showDeleted]);
 
   const openCreate = () => {
     setEditing(null);
@@ -257,7 +269,7 @@ export function CandidatesView({
               <tbody>
                 {filteredDeletedCandidates.length === 0 ? (
                   <tr className="tr-empty"><td colSpan={3} style={{ textAlign: "center", padding: 36 }} className="muted">No deleted candidates match this search.</td></tr>
-                ) : filteredDeletedCandidates.map((candidate) => (
+                ) : paginatedDeletedCandidates.map((candidate) => (
                   <tr key={candidate.id}>
                     <td className="td-main"><div className="cell"><span className="ibtn"><UserRound size={16} /></span><span className="cell__text"><b>{candidate.full_name || "Candidate"}</b><small>{candidate.code} · {candidate.email || "No email"}</small></span></div></td>
                     <td className="muted">{candidate.deleted_at ? new Date(candidate.deleted_at).toLocaleDateString() : "—"}</td>
@@ -274,7 +286,7 @@ export function CandidatesView({
                 <tr><th>Candidate</th><th>Current Role</th><th>Location</th><th>Experience</th><th>Status</th><th style={{ textAlign: "right" }}>Actions</th></tr>
               </thead>
               <tbody>
-                {candidates.map((candidate) => (
+                {paginatedCandidates.map((candidate) => (
                   <tr key={candidate.id}>
                     <td className="td-main">
                       <div className="cell" style={{ gap: 10 }}>
@@ -313,6 +325,25 @@ export function CandidatesView({
             </table>
           )}
         </div>
+        {showDeleted ? (
+          <AdminPagination
+            currentPage={deletedCandidatePage}
+            totalItems={filteredDeletedCandidates.length}
+            pageSize={deletedCandidatePageSize}
+            onPageChange={setDeletedCandidatePage}
+            onPageSizeChange={(size) => { setDeletedCandidatePageSize(size); setDeletedCandidatePage(1); }}
+            itemLabel="deleted candidates"
+          />
+        ) : (
+          <AdminPagination
+            currentPage={candidatePage}
+            totalItems={candidates.length}
+            pageSize={candidatePageSize}
+            onPageChange={setCandidatePage}
+            onPageSizeChange={(size) => { setCandidatePageSize(size); setCandidatePage(1); }}
+            itemLabel="candidates"
+          />
+        )}
       </>}
 
       {formOpen && (
@@ -340,11 +371,11 @@ export function CandidatesView({
                     <span>Status</span>
                     <div className="candidate-status-options">
                       {([
-                        { value: "active", label: "Active" },
-                        { value: "unavailable", label: "Unavailable" },
-                        { value: "archived", label: "Archived" },
+                        { value: "active", label: "Active", description: "Available for matching" },
+                        { value: "unavailable", label: "Unavailable", description: "Temporarily not seeking" },
+                        { value: "archived", label: "Archived", description: "Outside the active pool" },
                       ] as const).map((option) => (
-                        <label key={option.value} className={`candidate-status-option${(form.status || "active") === option.value ? " is-selected" : ""}`}>
+                        <label key={option.value} className={`candidate-status-option candidate-status-option--${option.value}${(form.status || "active") === option.value ? " is-selected" : ""}`}>
                           <input
                             type="radio"
                             name="candidate-status"
@@ -352,7 +383,11 @@ export function CandidatesView({
                             checked={(form.status || "active") === option.value}
                             onChange={() => setForm((current) => ({ ...current, status: option.value }))}
                           />
-                          <span>{option.label}</span>
+                          <span className="candidate-status-option__copy">
+                            <b>{option.label}</b>
+                            <small>{option.description}</small>
+                          </span>
+                          <span className="candidate-status-option__indicator" aria-hidden="true" />
                         </label>
                       ))}
                     </div>

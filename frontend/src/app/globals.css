@@ -4507,25 +4507,25 @@ input, select, textarea {
 }
 
 .candidate-status-options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
 }
 
 .candidate-status-option {
-  display: inline-flex;
+  position: relative;
+  display: flex;
+  min-height: 74px;
   align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 13px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 15px;
   background: var(--card);
   color: var(--ink-2);
-  font-size: var(--fs-sm);
-  font-weight: 650;
   cursor: pointer;
-  transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+  transition: transform .16s ease, border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
 }
 
 .candidate-status-option:hover,
@@ -4536,10 +4536,145 @@ input, select, textarea {
 }
 
 .candidate-status-option input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--accent);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+}
+
+.candidate-status-option:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 2px;
+}
+
+.candidate-status-option__copy {
+  display: grid;
+  gap: 4px;
+}
+
+.candidate-status-option__copy b {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.candidate-status-option__copy small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.candidate-status-option__indicator {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border: 1.5px solid var(--line-2, var(--line));
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.candidate-status-option.is-selected .candidate-status-option__indicator {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 4px var(--card);
+  background: var(--accent);
+}
+
+.candidate-status-option--active.is-selected {
+  border-color: color-mix(in srgb, var(--good) 45%, var(--line));
+  background: color-mix(in srgb, var(--good) 8%, var(--card));
+}
+
+.candidate-status-option--unavailable.is-selected {
+  border-color: color-mix(in srgb, var(--warn, #b7791f) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn, #b7791f) 8%, var(--card));
+}
+
+.candidate-status-option--archived.is-selected {
+  border-color: color-mix(in srgb, var(--muted) 45%, var(--line));
+  background: color-mix(in srgb, var(--muted) 8%, var(--card));
+}
+
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 4px 2px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.admin-pagination__summary b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.admin-pagination__size,
+.admin-pagination__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.admin-pagination__size select {
+  min-height: 34px;
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.admin-pagination__page {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2, var(--ink));
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color .16s ease, color .16s ease, transform .16s ease;
+}
+
+.admin-pagination__page:hover {
+  background: var(--well);
+  transform: translateY(-1px);
+}
+
+.admin-pagination__page.is-current {
+  background: var(--ink);
+  color: var(--card);
+}
+
+.admin-pagination__controls .btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .admin-pagination {
+    justify-content: center;
+  }
+
+  .admin-pagination__summary {
+    flex: 1 0 100%;
+    text-align: center;
+  }
+
+  .admin-pagination__controls {
+    gap: 3px;
+  }
+
+  .admin-pagination__controls .btn {
+    padding-inline: 8px;
+  }
 }
 
 @keyframes client-upload-spin {

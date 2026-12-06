@@ -109,6 +109,20 @@ export interface KanbanApplication {
   updated_at?: string;
 }
 
+export interface ApplicationHistoryItem {
+  id: number;
+  from_stage?: string | null;
+  to_stage: string;
+  changed_by_id?: number | null;
+  reason?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export interface ApplicationDetail extends KanbanApplication {
+  history: ApplicationHistoryItem[];
+}
+
 export interface AuthUser {
   id: number;
   email: string;
@@ -644,12 +658,17 @@ export async function createApplication(payload: {
 export async function transitionApplication(
   applicationId: number,
   stage: string,
-  notes?: string
+  notes?: string,
+  reason?: string
 ): Promise<KanbanApplication> {
   return apiFetch<KanbanApplication>(`/api/v1/applications/${applicationId}/transition`, {
     method: "POST",
-    body: JSON.stringify({ stage, notes }),
+    body: JSON.stringify({ stage, notes, reason }),
   });
+}
+
+export async function fetchApplication(applicationId: number): Promise<ApplicationDetail> {
+  return apiFetch<ApplicationDetail>(`/api/v1/applications/${applicationId}`);
 }
 
 export async function fetchApplications(): Promise<{ items: KanbanApplication[] }> {
