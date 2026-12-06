@@ -49,6 +49,7 @@ export function CandidatesView({
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CandidateItem | null>(null);
   const [form, setForm] = useState<CandidatePayload>(EMPTY_FORM);
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(() => new Set());
   const [skillsText, setSkillsText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +94,22 @@ export function CandidatesView({
     const timer = window.setTimeout(() => { void loadCandidates(); }, 250);
     return () => window.clearTimeout(timer);
   }, [isLiveConnected, loadCandidates]);
+
+  useEffect(() => {
+    setSelectedCandidateIds(new Set());
+  }, [search, status, showDeleted]);
+
+  const allVisibleCandidatesSelected = candidates.length > 0 &&
+    candidates.every((candidate) => selectedCandidateIds.has(candidate.id));
+
+  const toggleSelectAllCandidates = () => {
+    setSelectedCandidateIds((current) => {
+      const next = new Set(current);
+      if (allVisibleCandidatesSelected) candidates.forEach((candidate) => next.delete(candidate.id));
+      else candidates.forEach((candidate) => next.add(candidate.id));
+      return next;
+    });
+  };
 
   const filteredDeletedCandidates = deletedCandidates.filter((candidate) => {
     const query = search.trim().toLowerCase();
@@ -214,6 +231,18 @@ export function CandidatesView({
               { value: "archived", label: "Archived" },
             ]}
           />}
+          {!showDeleted && candidates.length > 0 && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "0 8px", fontSize: "var(--fs-sm)", fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <input
+                type="checkbox"
+                checked={allVisibleCandidatesSelected}
+                onChange={toggleSelectAllCandidates}
+                aria-label="Select all filtered candidates"
+              />
+              Select all ({candidates.length})
+            </label>
+          )}
+          {!showDeleted && selectedCandidateIds.size > 0 && <span className="pill pill--info">{selectedCandidateIds.size} selected</span>}
           <button type="button" className={showDeleted ? "btn btn--primary" : "btn"} onClick={() => setShowDeleted((value) => !value)}>
             {showDeleted ? "Show talent pool" : `Deleted (${deletedCandidates.length})`}
           </button>
@@ -232,6 +261,17 @@ export function CandidatesView({
           ) : candidates.length === 0 ? <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><UserRound size={22} /><b>No candidates found</b><span className="muted">Try a different search or add a candidate profile.</span></div> : candidates.map((candidate) => (
             <div key={candidate.id} style={rowStyle}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={selectedCandidateIds.has(candidate.id)}
+                  onChange={() => setSelectedCandidateIds((current) => {
+                    const next = new Set(current);
+                    if (next.has(candidate.id)) next.delete(candidate.id);
+                    else next.add(candidate.id);
+                    return next;
+                  })}
+                  aria-label={`Select ${candidate.full_name}`}
+                />
                 <span className="ibtn"><UserRound size={16} /></span>
                 <span className="cell__text"><b>{candidate.full_name}</b><small>{candidate.code} · {candidate.email || "Email hidden by permission"} · {candidate.status}</small>
                   <small style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><span><JobIcon size={12} /> {candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span><span><MapPin size={12} /> {candidate.location || "Location not set"}</span><span>{candidate.experience_years} yrs</span></small>

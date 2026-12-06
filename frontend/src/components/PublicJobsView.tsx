@@ -536,8 +536,8 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
             <small className="muted" style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45 }}>
               {t("Recruiter or hiring manager?")}
             </small>
-            <Link href="/workspace?section=jobs" className="btn btn--sm" style={{ width: "100%" }}>
-              {t("Manage Jobs in Workspace")} <ArrowUpRight size={14} />
+            <Link href="/contact" className="btn btn--sm" style={{ width: "100%" }}>
+              {t("Hire with our team")} <ArrowUpRight size={14} />
             </Link>
           </div>
         </aside>

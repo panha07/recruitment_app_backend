@@ -80,6 +80,7 @@ export const publicKhmer: Readonly<Record<string, string>> = {
   "For Employers & Staff": "សម្រាប់និយោជក និងបុគ្គលិក",
   "Hiring for your team?": "កំពុងស្វែងរកបុគ្គលិកសម្រាប់ក្រុមរបស់អ្នក?",
   "Run CRM clients, AI JD generation, ATS Kanban pipelines, interviews, and 90-day replacement guarantees in the agency workspace.": "ប្រើផ្ទាំងការងាររបស់ទីភ្នាក់ងារដើម្បីគ្រប់គ្រងអតិថិជន បង្កើតសេចក្ដីពិពណ៌នាការងារដោយ AI តាមដានបេក្ខជន រៀបចំសម្ភាសន៍ និងគ្រប់គ្រងការធានាជំនួស ៩០ ថ្ងៃ។",
+  "Coordinate hiring, from client relationships and job descriptions to interviews and placement guarantees.": "សម្របសម្រួលការជ្រើសរើសបុគ្គលិក ចាប់ពីទំនាក់ទំនងជាមួយអតិថិជន និងសេចក្ដីពិពណ៌នាការងារ រហូតដល់ការសម្ភាសន៍ និងការធានាការដាក់បុគ្គលិក។",
   "Open workspace": "បើកផ្ទាំងការងារ",
   "All": "ទាំងអស់",
   "Full-time": "ពេញម៉ោង",

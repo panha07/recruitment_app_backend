@@ -11,7 +11,6 @@ import {
   Compass,
   Globe,
   HeartHandshake,
-  LayoutDashboard,
   Mail,
   Quote,
   ShieldCheck,
@@ -247,9 +246,6 @@ export function AboutView() {
                 {t("Tailored recruitment, HR advisory, and workforce solutions for businesses in Cambodia.")}
               </p>
             </div>
-            <Link href="/workspace?section=jobs" className="btn btn--sm">
-              <LayoutDashboard size={14} /> {t("Agency Workspace")}
-            </Link>
           </div>
 
           <div className="career-featured">

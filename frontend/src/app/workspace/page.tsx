@@ -1,10 +1,5 @@
-import React, { Suspense } from "react";
-import { WorkspaceRouteClient } from "@/components/WorkspaceRouteClient";
+import { redirect } from "next/navigation";
 
 export default function WorkspacePage() {
-  return (
-    <Suspense fallback={<div className="pub-loading">Loading agency workspace...</div>}>
-      <WorkspaceRouteClient />
-    </Suspense>
-  );
+  redirect("/admin/dashboard");
 }

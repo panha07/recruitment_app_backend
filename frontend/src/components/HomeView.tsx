@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   ArrowUpRight,
-  Building2,
   Code2,
   Landmark,
   MapPin,
@@ -497,15 +496,12 @@ export function HomeView() {
             </span>
             <h2>{t("Hiring for your team?")}</h2>
             <p className="muted" style={{ lineHeight: 1.55 }}>
-              {t("Run CRM clients, AI JD generation, ATS Kanban pipelines, interviews, and 90-day replacement guarantees in the agency workspace.")}
+              {t("Coordinate hiring, from client relationships and job descriptions to interviews and placement guarantees.")}
             </p>
             <div className="career-job__actions" style={{ marginTop: 4 }}>
-              <Link href="/workspace" className="btn btn--lime">
-                <Building2 size={15} strokeWidth={1.9} /> {t("Open workspace")}
-              </Link>
-              <Link href="/workspace?section=jobs" className="btn">
-                {t("Manage job requests")}
-              </Link>
+              <button type="button" className="btn btn--lime" onClick={() => openAuth("login")}>
+                {t("Staff sign in")}
+              </button>
             </div>
           </div>
         </section>

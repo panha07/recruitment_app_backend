@@ -2,7 +2,8 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ArrowLeft, CheckCircle2, Kanban, LogIn, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
 import { PipelineView } from "@/components/PipelineView";
@@ -15,6 +16,7 @@ import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
 import { SettingsView } from "@/components/SettingsView";
+import { PublicShell } from "@/components/PublicShell";
 import { readLocalJson, writeLocalJson } from "@/lib/localStore";
 import {
   AuthUser,
@@ -30,13 +32,13 @@ import {
   TaskItem,
   clearAuthSession,
   createTask,
+  fetchCurrentUser,
   fetchDashboardKpis,
   fetchApplications,
   fetchInterviews,
   fetchNotifications,
   fetchTasks,
   getStoredToken,
-  getStoredUser,
   markNotificationRead,
   updateTaskStatus,
 } from "@/lib/api";
@@ -200,6 +202,11 @@ function makeScheduleEvents(
 const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "finance", "settings"]);
 
 export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const routeSection = pathname.startsWith("/admin/")
+    ? pathname.slice("/admin/".length)
+    : "dashboard";
   const [activeSection, setActiveSection] = useState(
     VALID_SECTIONS.has(initialSection) ? initialSection : "dashboard"
   );
@@ -207,9 +214,11 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<"login" | "register">("login");
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [dashboardData, setDashboardData] =
     useState<DashboardResponse>(DEMO_DASHBOARD);
@@ -219,6 +228,17 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
   const [demoStorageReady, setDemoStorageReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (VALID_SECTIONS.has(routeSection) && routeSection !== activeSection) {
+      setActiveSection(routeSection);
+    }
+  }, [activeSection, routeSection]);
+
+  useEffect(() => {
+    const target = `/admin/${encodeURIComponent(activeSection)}`;
+    if (pathname !== target) router.push(target, { scroll: false });
+  }, [activeSection, pathname, router]);
 
   useEffect(() => {
     const savedTasks = readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY);
@@ -268,20 +288,38 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       setScheduleEvents(makeScheduleEvents(interviewsRes.items || [], applicationsRes.items || []));
       setIsLiveConnected(true);
     } catch {
-      setIsLiveConnected(false);
+      // Authentication is verified separately through /auth/me. A dashboard
+      // metrics failure should not make every workspace view look signed out.
     }
   }, []);
 
   useEffect(() => {
     let active = true;
     const token = getStoredToken();
-    Promise.resolve().then(() => {
-      if (!active) return;
-      setUser(getStoredUser());
-      if (token) {
-        void loadLiveDashboard(recruiterFilter);
-      }
-    });
+    if (!token) {
+      setUser(null);
+      setSessionLoaded(true);
+      setIsLiveConnected(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchCurrentUser()
+      .then(({ user: currentUser }) => {
+        if (!active) return;
+        setUser(currentUser);
+        setIsLiveConnected(true);
+        setSessionLoaded(true);
+        if (currentUser.portal_type === "staff") void loadLiveDashboard(recruiterFilter);
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+        setIsLiveConnected(false);
+        setSessionLoaded(true);
+      });
+
     return () => {
       active = false;
     };
@@ -357,8 +395,44 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
 
   return (
     <>
-      {user?.portal_type === "candidate" ? (
+      {!sessionLoaded ? (
+        <PublicShell>
+          <div className="pub-wrap" style={{ paddingTop: 28 }}>
+            <div className="card">Loading your workspace...</div>
+          </div>
+        </PublicShell>
+      ) : user?.portal_type === "candidate" ? (
         <CandidatePortalView user={user} onSignOut={handleSignOut} />
+      ) : !user ? (
+        <PublicShell>
+          <div className="pub-wrap" style={{ paddingTop: 28, paddingBottom: 48 }}>
+            <section className="card" style={{ maxWidth: 620, margin: "0 auto", display: "grid", gap: 16 }}>
+              <div>
+                <span className="pill pill--plain">Kindro Talent Workspace</span>
+                <h1 style={{ font: "600 var(--fs-3xl)/1.1 var(--font-head)", marginTop: 12 }}>Sign in to manage your workspace</h1>
+                <p className="muted">The dashboard is available to authenticated team members. You can still browse public jobs and learn about our services.</p>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                <button type="button" className="btn btn--primary" onClick={() => { setAuthInitialMode("login"); setAuthOpen(true); }}>
+                  <LogIn size={15} /> Sign in
+                </button>
+                <button type="button" className="btn" onClick={() => { setAuthInitialMode("register"); setAuthOpen(true); }}>
+                  <UserPlus size={15} /> Register
+                </button>
+              </div>
+            </section>
+          </div>
+        </PublicShell>
+      ) : user.portal_type !== "staff" ? (
+        <PublicShell>
+          <div className="pub-wrap" style={{ paddingTop: 28, paddingBottom: 48 }}>
+            <section className="card" style={{ maxWidth: 620, margin: "0 auto", display: "grid", gap: 12 }}>
+              <h1 style={{ font: "600 var(--fs-2xl)/1.1 var(--font-head)" }}>Workspace access unavailable</h1>
+              <p className="muted">This account does not have staff dashboard access.</p>
+              <button type="button" className="btn" style={{ justifySelf: "start" }} onClick={handleSignOut}>Sign out</button>
+            </section>
+          </div>
+        </PublicShell>
       ) : (
         <SidebarShell
           activeSection={activeSection}
@@ -452,11 +526,19 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       />
 
       <AuthModal
+        key={authInitialMode}
         open={authOpen}
+        initialMode={authInitialMode}
         onClose={() => setAuthOpen(false)}
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
-          void loadLiveDashboard(recruiterFilter);
+          setIsLiveConnected(true);
+          if (loggedInUser.portal_type === "staff") {
+            setSessionLoaded(true);
+            void loadLiveDashboard(recruiterFilter);
+          } else {
+            setSessionLoaded(true);
+          }
           showToast(`Connected as ${loggedInUser.full_name}`);
         }}
       />

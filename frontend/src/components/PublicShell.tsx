@@ -9,7 +9,6 @@ import { usePathname } from "next/navigation";
 import {
   Building2,
   Home,
-  LayoutDashboard,
   LogOut,
   Mail,
   Moon,
@@ -82,13 +81,6 @@ export function PublicShell({
           },
         ]
       : []),
-    {
-      id: "workspace",
-      href: "/workspace",
-      label: t("Workspace"),
-      current: false,
-      icon: <LayoutDashboard size={16} strokeWidth={1.8} />,
-    },
   ];
 
   useEffect(() => {
@@ -210,7 +202,7 @@ export function PublicShell({
             {user ? (
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Link
-                  href={user.portal_type === "candidate" ? "/portal" : "/workspace"}
+                  href={user.portal_type === "candidate" ? "/portal" : "/"}
                   className="mebtn"
                   title={t("Signed in as {email}", { email: user.email })}
                 >
@@ -286,12 +278,6 @@ export function PublicShell({
               <Link href="/contact">{t("Contact Us")}</Link>
               <Link href="/portal">{t("Candidate Portal")}</Link>
             </div>
-            <div>
-              <small className="pub-footer__head">{t("Agency Operations")}</small>
-              <Link href="/workspace">{t("Backoffice Dashboard")}</Link>
-              <Link href="/workspace?section=jobs">{t("Manage Job Requests")}</Link>
-              <Link href="/workspace?section=pipeline">{t("ATS Pipeline")}</Link>
-            </div>
           </div>
         </div>
       </footer>
@@ -313,10 +299,6 @@ export function PublicShell({
         <Link href="/contact" aria-current={isContact ? "page" : undefined}>
           <Mail size={18} strokeWidth={1.8} />
           <span>{t("Contact")}</span>
-        </Link>
-        <Link href="/workspace">
-          <LayoutDashboard size={18} strokeWidth={1.8} />
-          <span>{t("Workspace")}</span>
         </Link>
       </nav>
     </div>

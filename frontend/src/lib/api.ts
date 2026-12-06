@@ -448,6 +448,10 @@ export async function loginAccount(
   return { access_token: data.access_token, user: data.user };
 }
 
+export async function fetchCurrentUser(): Promise<{ user: AuthUser; permissions: unknown[] }> {
+  return apiFetch<{ user: AuthUser; permissions: unknown[] }>("/api/v1/auth/me");
+}
+
 export async function registerCandidate(payload: {
   full_name: string;
   email: string;
