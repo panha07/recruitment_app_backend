@@ -55,10 +55,14 @@ export function ContactView() {
               </div>
               <div>
                 <span className="career-icon"><Phone size={20} aria-hidden="true" /></span>
-                <div>
+                <div className="contact-phone">
                   <strong>{t("Phone")}</strong>
-                  <a href="tel:+85512204990">+855 12 204 990</a>
-                  <a href="tel:+85569211314">+855 69 211 314</a>
+
+                  <div>
+                    <a href="tel:+85512204990">+855 12 204 990</a>
+                    <a> , </a>
+                    <a href="tel:+85569211314">+855 69 211 314</a>
+                  </div>
                 </div>
               </div>
               <div>
