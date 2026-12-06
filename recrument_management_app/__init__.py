@@ -121,4 +121,8 @@ def create_app(config_name: str | None = None) -> Flask:
 
     _register_cli_commands(app)
 
+    # Apply additive compatibility columns before requests hit existing databases.
+    with app.app_context():
+        ensure_soft_delete_columns()
+
     return app
