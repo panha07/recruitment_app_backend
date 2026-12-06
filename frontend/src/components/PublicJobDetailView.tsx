@@ -164,10 +164,6 @@ export function PublicJobDetailView() {
                 {job.title}
               </h1>
 
-              <p className="muted" style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>
-                {job.department || t("General")}
-              </p>
-
               <div className="pub-job-card__meta" style={{ paddingTop: 4 }}>
                 <span>
                   <MapPin size={15} strokeWidth={1.8} />
@@ -175,10 +171,6 @@ export function PublicJobDetailView() {
                     .filter(Boolean)
                     .map((part) => t(part || ""))
                     .join(" · ") || formatPublicLocation(job, t)}
-                </span>
-                <span>
-                  <Clock size={15} strokeWidth={1.8} />
-                  {job.experience_years}{t("+ years experience")}
                 </span>
                 {job.deadline && (
                   <span>
@@ -271,16 +263,37 @@ export function PublicJobDetailView() {
 
               <div className="pub-pulse-grid pub-job-detail__facts">
                 <div className="pub-pulse-tile">
-                  <small>{t("Work Type")}</small>
-                  <b style={{ fontSize: "var(--fs-md)" }}>
-                    {t(formatEmploymentType(job.employment_type))}
-                  </b>
-                </div>
-                <div className="pub-pulse-tile">
                   <small>{t("Experience")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>
                     {job.experience_years}{t("+ years")}
                   </b>
+                </div>
+                <div className="pub-pulse-tile">
+                  <small>{t("Category")}</small>
+                  <b style={{ fontSize: "var(--fs-md)" }}>{job.department || t("General")}</b>
+                </div>
+                <div className="pub-pulse-tile">
+                  <small>{t("Gender")}</small>
+                  <b style={{ fontSize: "var(--fs-md)" }}>{t(job.gender || "both")}</b>
+                </div>
+                <div className="pub-pulse-tile">
+                  <small>{t("Headcount")}</small>
+                  <b style={{ fontSize: "var(--fs-md)" }}>{job.headcount ?? 1}</b>
+                </div>
+                <div className="pub-pulse-tile pub-job-detail__language-tile">
+                  <small>{t("Language Skills")}</small>
+                  {job.language_skills?.length ? (
+                    <div className="pub-job-detail__language-list">
+                      {job.language_skills.map(({ language, level }, index) => (
+                        <span className="pub-job-detail__language-chip" key={`${language}-${index}`}>
+                          <b>{language}</b>
+                          <span>{level}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="pub-job-detail__language-empty">{t("Not specified")}</span>
+                  )}
                 </div>
               </div>
 

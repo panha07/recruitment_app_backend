@@ -3136,7 +3136,7 @@ input, select, textarea {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
   gap: var(--gap);
-  align-items: start;
+  align-items: stretch;
 }
 
 .pub-detail-sticky {
@@ -3182,6 +3182,52 @@ input, select, textarea {
 
 .pub-job-detail__facts {
   gap: 10px;
+}
+
+.pub-job-detail__language-tile {
+  grid-column: 1 / -1;
+}
+
+.pub-job-detail__language-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.pub-job-detail__language-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 7px 10px 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--well));
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+}
+
+.pub-job-detail__language-chip b {
+  font: 700 var(--fs-xs)/1.2 var(--font-body);
+}
+
+.pub-job-detail__language-chip span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent-ink, var(--ink));
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pub-job-detail__language-empty {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 
 .pub-job-detail__related {
@@ -3813,17 +3859,43 @@ input, select, textarea {
 
 .career-pagination {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 8px;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.career-pagination > .btn {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-weight: 650;
+  transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+
+.career-pagination > .btn:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.career-pagination > .btn:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+.career-pagination > .btn--primary {
+  min-width: 42px;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--act) 24%, transparent);
 }
 
 .career-pagination__summary {
   flex-basis: 100%;
-  text-align: center;
+  text-align: end;
   font-size: var(--fs-sm);
+  margin: 2px 0 0;
+  letter-spacing: .01em;
 }
 
 .career-job-detail {
