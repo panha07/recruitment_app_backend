@@ -125,3 +125,7 @@ Configure the backend `.env` file or environment with `AI_PROVIDER` (`gemini` or
 
 - `POST /api/v1/ai/jobs/generate` — Generate Job Description (`description`) and/or Job Requirements (`requirements`, `required_skills`) for the Create Job form
 - `POST /api/v1/ai/jobs/parse-files` — Read uploaded `jd_file` and/or `jr_file` (`.pdf`, `.docx`, `.txt`, `.md`) and extract pre-filled Create Job form fields
+
+## Client Asset Uploads
+
+Set `IMAGEKIT_PUBLIC_KEY` and `IMAGEKIT_PRIVATE_KEY` in the backend `.env` or environment. The private key stays on the server; authenticated users with client management permission receive short-lived upload signatures from `GET /api/v1/clients/imagekit-auth`. Client logos and agreement PDFs/images upload directly to ImageKit, and their returned URLs are saved with the client record.

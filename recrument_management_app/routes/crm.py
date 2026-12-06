@@ -1,7 +1,11 @@
 """CRM & Sales endpoints: Leads, Activities, Proposals, Clients, Contacts, and Agreements."""
 
-from flask import Blueprint, abort, g, jsonify, request
+from flask import Blueprint, abort, current_app, g, jsonify, request
 from sqlalchemy import func
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import secrets
 
 from recrument_management_app.dtos.base import apply_dto_updates
 from recrument_management_app.dtos.crm import (
@@ -45,6 +49,21 @@ from recrument_management_app.services.state_machine import (
 )
 
 crm_bp = Blueprint("crm", __name__)
+
+
+@crm_bp.get("/clients/imagekit-auth")
+@require_permission("clients", "manage")
+def imagekit_upload_auth():
+    public_key = current_app.config.get("IMAGEKIT_PUBLIC_KEY", "")
+    private_key = current_app.config.get("IMAGEKIT_PRIVATE_KEY", "")
+    if not public_key or not private_key:
+        abort(503, description="ImageKit uploads are not configured.")
+    token = secrets.token_urlsafe(24)
+    expire = int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp())
+    signature = hmac.new(
+        private_key.encode("utf-8"), f"{token}{expire}".encode("utf-8"), hashlib.sha1
+    ).hexdigest()
+    return jsonify({"token": token, "expire": expire, "signature": signature, "publicKey": public_key})
 
 
 def _check_lead_access(lead: Lead) -> None:
@@ -289,6 +308,12 @@ def create_client():
         industry=dto.industry,
         company_reg=dto.company_reg,
         address=dto.address,
+        logo_url=dto.logo_url,
+        company_email=dto.company_email,
+        telegram=dto.telegram,
+        contact_person=dto.contact_person,
+        referral_source=dto.referral_source,
+        agreement_file_url=dto.agreement_file_url,
         billing_info_json=dto.billing_info,
         account_manager_id=account_manager_id,
         status=dto.status,
@@ -326,6 +351,12 @@ def update_client(client_id: int):
             "industry": "industry",
             "company_reg": "company_reg",
             "address": "address",
+            "logo_url": "logo_url",
+            "company_email": "company_email",
+            "telegram": "telegram",
+            "contact_person": "contact_person",
+            "referral_source": "referral_source",
+            "agreement_file_url": "agreement_file_url",
             "billing_info": "billing_info_json",
         },
     )

@@ -476,6 +476,18 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_at DATETIME"))
         if "deleted_by_id" not in cols:
             db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_by_id INTEGER"))
+    if "clients" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("clients")}
+        for name, sql_type in (
+            ("logo_url", "VARCHAR(500)"),
+            ("company_email", "VARCHAR(180)"),
+            ("telegram", "VARCHAR(120)"),
+            ("contact_person", "VARCHAR(150)"),
+            ("referral_source", "VARCHAR(180)"),
+            ("agreement_file_url", "VARCHAR(500)"),
+        ):
+            if name not in cols:
+                db.session.execute(text(f"ALTER TABLE clients ADD COLUMN {name} {sql_type} DEFAULT '' NOT NULL"))
     if "users" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("users")}
         if "telegram_user_id" not in cols:

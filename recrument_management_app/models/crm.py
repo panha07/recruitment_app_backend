@@ -150,6 +150,12 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
     industry: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     company_reg: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     address: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    logo_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    company_email: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    telegram: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    contact_person: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    referral_source: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    agreement_file_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     billing_info_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     account_manager_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id"), nullable=True, index=True
@@ -172,6 +178,12 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
             "industry": self.industry,
             "company_reg": self.company_reg,
             "address": self.address,
+            "logo_url": self.logo_url,
+            "company_email": self.company_email,
+            "telegram": self.telegram,
+            "contact_person": self.contact_person,
+            "referral_source": self.referral_source,
+            "agreement_file_url": self.agreement_file_url,
             "billing_info": self.billing_info_json,
             "account_manager_id": self.account_manager_id,
             "status": self.status,
