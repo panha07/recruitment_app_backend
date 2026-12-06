@@ -8,12 +8,13 @@ import {
   createClient,
   fetchClients,
   getStoredUser,
+  uploadClientAsset,
   updateClient,
 } from "@/lib/api";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
 
-const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "" };
+const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "", logo_url: "", company_email: "", telegram: "", contact_person: "", referral_source: "", agreement_file_url: "" };
 type ClientDraft = { form: ClientCreatePayload };
 
 export function ClientsView({
@@ -34,6 +35,7 @@ export function ClientsView({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingAsset, setUploadingAsset] = useState<"logo" | "agreement" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const clientDraftKey = `kindro:client-create-draft:${getStoredUser()?.id ?? "guest"}`;
   const [draftReady, setDraftReady] = useState(false);
@@ -92,6 +94,12 @@ export function ClientsView({
       industry: client.industry || "",
       company_reg: client.company_reg || "",
       address: client.address || "",
+      logo_url: client.logo_url || "",
+      company_email: client.company_email || "",
+      telegram: client.telegram || "",
+      contact_person: client.contact_person || "",
+      referral_source: client.referral_source || "",
+      agreement_file_url: client.agreement_file_url || "",
     });
     setError(null);
     setDrawerOpen(true);
@@ -136,6 +144,33 @@ export function ClientsView({
       setError(err instanceof Error ? err.message : "Could not save client");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAssetUpload = async (file: File | undefined, kind: "logo" | "agreement") => {
+    if (!file) return;
+    const isLogo = kind === "logo";
+    const allowed = isLogo
+      ? ["image/png", "image/jpeg", "image/webp", "image/svg+xml"]
+      : ["application/pdf", "image/png", "image/jpeg", "image/webp"];
+    if (!allowed.includes(file.type)) {
+      setError(isLogo ? "Choose a PNG, JPG, WEBP, or SVG logo." : "Choose a PDF or image agreement.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Files must be 10 MB or smaller.");
+      return;
+    }
+    setUploadingAsset(kind);
+    setError(null);
+    try {
+      const url = await uploadClientAsset(file, kind);
+      setForm((current) => ({ ...current, [isLogo ? "logo_url" : "agreement_file_url"]: url }));
+      onShowToast(`${isLogo ? "Logo" : "Agreement"} uploaded`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload file");
+    } finally {
+      setUploadingAsset(null);
     }
   };
 
@@ -210,10 +245,25 @@ export function ClientsView({
             ) : filteredClients.map((client) => (
               <div key={client.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "15px 18px", borderBottom: "1px solid var(--line, rgba(120,120,120,.16))" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                  <span className="ibtn" aria-hidden="true"><Building2 size={17} /></span>
-                  <span className="cell__text"><b>{client.name}</b><small>{client.code} · {client.industry || "Industry not set"} · {client.status}</small></span>
+                  {client.logo_url ? (
+                    <img src={client.logo_url} alt={`${client.name} logo`} style={{ width: 38, height: 38, borderRadius: 10, objectFit: "contain", border: "1px solid var(--line)", background: "var(--well)" }} />
+                  ) : <span className="ibtn" aria-hidden="true"><Building2 size={17} /></span>}
+                  <span className="cell__text">
+                    <b>{client.name}</b>
+                    <small>{client.code} · {client.industry || "Industry not set"} · {client.status}</small>
+                    {(client.company_email || client.telegram || client.contact_person || client.referral_source) && (
+                      <small>
+                        {[client.company_email, client.telegram, client.contact_person, client.referral_source && `Referral: ${client.referral_source}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    )}
+                  </span>
                 </div>
-                <button type="button" className="btn btn--sm" onClick={() => startEdit(client)}>Edit</button>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {client.agreement_file_url && <a className="btn btn--sm" href={client.agreement_file_url} target="_blank" rel="noreferrer">Agreement</a>}
+                  <button type="button" className="btn btn--sm" onClick={() => startEdit(client)}>Edit</button>
+                </div>
               </div>
             ))}
           </section>
@@ -249,6 +299,14 @@ export function ClientsView({
                   <label className="field"><span>Registration number</span><input className="input" value={form.company_reg || ""} onChange={(e) => setForm((current) => ({ ...current, company_reg: e.target.value }))} placeholder="Company registration ID" /></label>
                 </div>
                 <label className="field"><span>Office address</span><textarea className="input" rows={3} value={form.address || ""} onChange={(e) => setForm((current) => ({ ...current, address: e.target.value }))} placeholder="Street, district, city" style={{ resize: "vertical" }} /></label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+                  <label className="field"><span>Company email</span><input className="input" type="email" value={form.company_email || ""} onChange={(e) => setForm((current) => ({ ...current, company_email: e.target.value }))} placeholder="contact@company.com" /></label>
+                  <label className="field"><span>Telegram</span><input className="input" value={form.telegram || ""} onChange={(e) => setForm((current) => ({ ...current, telegram: e.target.value }))} placeholder="@username or phone" /></label>
+                  <label className="field"><span>Contact person</span><input className="input" value={form.contact_person || ""} onChange={(e) => setForm((current) => ({ ...current, contact_person: e.target.value }))} placeholder="Primary client contact" /></label>
+                  <label className="field"><span>Referral source</span><input className="input" value={form.referral_source || ""} onChange={(e) => setForm((current) => ({ ...current, referral_source: e.target.value }))} placeholder="Where did this client come from?" /></label>
+                  <label className="field"><span>Company logo</span><input className="input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={uploadingAsset !== null} onChange={(e) => void handleAssetUpload(e.target.files?.[0], "logo")} />{uploadingAsset === "logo" && <small>Uploading logo...</small>}{form.logo_url && <a href={form.logo_url} target="_blank" rel="noreferrer">View current logo</a>}</label>
+                  <label className="field"><span>Agreement file or image</span><input className="input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" disabled={uploadingAsset !== null} onChange={(e) => void handleAssetUpload(e.target.files?.[0], "agreement")} />{uploadingAsset === "agreement" && <small>Uploading agreement...</small>}{form.agreement_file_url && <a href={form.agreement_file_url} target="_blank" rel="noreferrer">View current agreement</a>}</label>
+                </div>
               </section>
 
               {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}

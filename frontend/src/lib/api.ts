@@ -300,6 +300,12 @@ export interface ClientItem {
   status: string;
   company_reg?: string;
   address?: string;
+  logo_url?: string;
+  company_email?: string;
+  telegram?: string;
+  contact_person?: string;
+  referral_source?: string;
+  agreement_file_url?: string;
   account_manager_id?: number | null;
 }
 
@@ -308,6 +314,12 @@ export interface ClientCreatePayload {
   industry?: string;
   company_reg?: string;
   address?: string;
+  logo_url?: string;
+  company_email?: string;
+  telegram?: string;
+  contact_person?: string;
+  referral_source?: string;
+  agreement_file_url?: string;
   status?: string;
 }
 
@@ -697,6 +709,28 @@ export async function restoreJob(jobId: number) {
 
 export async function fetchClients(): Promise<{ items: ClientItem[] }> {
   return apiFetch<{ items: ClientItem[] }>("/api/v1/clients");
+}
+
+export async function uploadClientAsset(file: File, kind: "logo" | "agreement"): Promise<string> {
+  const auth = await apiFetch<{ token: string; expire: number; signature: string; publicKey: string }>(
+    "/api/v1/clients/imagekit-auth"
+  );
+  const form = new FormData();
+  form.append("file", file);
+  form.append("fileName", file.name);
+  form.append("folder", `/clients/${kind === "logo" ? "logos" : "agreements"}`);
+  form.append("publicKey", auth.publicKey);
+  form.append("token", auth.token);
+  form.append("expire", String(auth.expire));
+  form.append("signature", auth.signature);
+  const response = await fetch("https://upload.imagekit.io/api/v1/files/upload", {
+    method: "POST",
+    body: form,
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result?.message || "ImageKit upload failed");
+  if (!result.url) throw new Error("ImageKit did not return a file URL");
+  return result.url as string;
 }
 
 export async function createClient(payload: ClientCreatePayload): Promise<ClientItem> {
