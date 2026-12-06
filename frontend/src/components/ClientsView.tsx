@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, Plus, RefreshCw, Save, Search, X } from "lucide-react";
+import { Building2, CheckCircle2, FileText, ImageUp, Plus, RefreshCw, Save, Search, UploadCloud, X } from "lucide-react";
 import {
   ClientCreatePayload,
   ClientItem,
@@ -304,8 +304,51 @@ export function ClientsView({
                   <label className="field"><span>Telegram</span><input className="input" value={form.telegram || ""} onChange={(e) => setForm((current) => ({ ...current, telegram: e.target.value }))} placeholder="@username or phone" /></label>
                   <label className="field"><span>Contact person</span><input className="input" value={form.contact_person || ""} onChange={(e) => setForm((current) => ({ ...current, contact_person: e.target.value }))} placeholder="Primary client contact" /></label>
                   <label className="field"><span>Referral source</span><input className="input" value={form.referral_source || ""} onChange={(e) => setForm((current) => ({ ...current, referral_source: e.target.value }))} placeholder="Where did this client come from?" /></label>
-                  <label className="field"><span>Company logo</span><input className="input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={uploadingAsset !== null} onChange={(e) => void handleAssetUpload(e.target.files?.[0], "logo")} />{uploadingAsset === "logo" && <small>Uploading logo...</small>}{form.logo_url && <a href={form.logo_url} target="_blank" rel="noreferrer">View current logo</a>}</label>
-                  <label className="field"><span>Agreement file or image</span><input className="input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" disabled={uploadingAsset !== null} onChange={(e) => void handleAssetUpload(e.target.files?.[0], "agreement")} />{uploadingAsset === "agreement" && <small>Uploading agreement...</small>}{form.agreement_file_url && <a href={form.agreement_file_url} target="_blank" rel="noreferrer">View current agreement</a>}</label>
+                  <div className="field">
+                    <span>Company logo</span>
+                    <label
+                      className={`client-upload-card${uploadingAsset === "logo" ? " is-uploading" : ""}`}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        void handleAssetUpload(event.dataTransfer.files?.[0], "logo");
+                      }}
+                    >
+                      <input className="client-upload-card__input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={uploadingAsset !== null} onChange={(event) => void handleAssetUpload(event.target.files?.[0], "logo")} />
+                      {form.logo_url ? (
+                        <img className="client-upload-card__logo" src={form.logo_url} alt="Company logo preview" />
+                      ) : (
+                        <span className="client-upload-card__icon"><ImageUp size={21} /></span>
+                      )}
+                      <span className="client-upload-card__copy">
+                        <b>{uploadingAsset === "logo" ? "Uploading logo..." : form.logo_url ? "Logo ready" : "Drop a logo here"}</b>
+                        <small>{form.logo_url ? "Click to replace image" : "PNG, JPG, WEBP or SVG · up to 10 MB"}</small>
+                      </span>
+                      {uploadingAsset === "logo" ? <span className="client-upload-card__spinner" /> : form.logo_url ? <CheckCircle2 className="client-upload-card__success" size={19} /> : <UploadCloud className="client-upload-card__action" size={20} />}
+                    </label>
+                  </div>
+                  <div className="field">
+                    <span>Agreement file or image</span>
+                    <label
+                      className={`client-upload-card${uploadingAsset === "agreement" ? " is-uploading" : ""}`}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        void handleAssetUpload(event.dataTransfer.files?.[0], "agreement");
+                      }}
+                    >
+                      <input className="client-upload-card__input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" disabled={uploadingAsset !== null} onChange={(event) => void handleAssetUpload(event.target.files?.[0], "agreement")} />
+                      <span className="client-upload-card__icon"><FileText size={21} /></span>
+                      <span className="client-upload-card__copy">
+                        <b>{uploadingAsset === "agreement" ? "Uploading agreement..." : form.agreement_file_url ? "Agreement uploaded" : "Drop signed agreement here"}</b>
+                        <small>{form.agreement_file_url ? "Click to replace file" : "PDF or image · up to 10 MB"}</small>
+                      </span>
+                      {uploadingAsset === "agreement" ? <span className="client-upload-card__spinner" /> : form.agreement_file_url ? <CheckCircle2 className="client-upload-card__success" size={19} /> : <UploadCloud className="client-upload-card__action" size={20} />}
+                    </label>
+                    {form.agreement_file_url && (
+                      <a className="client-upload-card__link" href={form.agreement_file_url} target="_blank" rel="noreferrer">View uploaded agreement</a>
+                    )}
+                  </div>
                 </div>
               </section>
 
