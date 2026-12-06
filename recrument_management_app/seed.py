@@ -103,6 +103,18 @@ DEFAULT_ROLE_MATRIX: dict[str, list[tuple[str, str, str]]] = {
 }
 
 DEFAULT_MASTER_DATA: list[tuple[str, str, str]] = [
+    ("job_department", "TECH_ENGINEERING", "Tech & Engineering"),
+    ("job_department", "PRODUCT_DESIGN", "Product & Design"),
+    ("job_department", "SALES_BUSINESS_DEVELOPMENT", "Sales & Business Development"),
+    ("job_department", "MARKETING_GROWTH", "Marketing & Growth"),
+    ("job_department", "FINANCE_ACCOUNTING", "Finance & Accounting"),
+    ("job_department", "HUMAN_RESOURCES", "Human Resources"),
+    ("job_department", "OPERATIONS_SUPPLY_CHAIN", "Operations & Supply Chain"),
+    ("job_department", "CUSTOMER_SUPPORT", "Customer Support"),
+    ("job_department", "HEALTHCARE_MEDICAL", "Healthcare & Medical"),
+    ("job_department", "HOSPITALITY_F_AND_B", "Hospitality & F&B"),
+    ("job_department", "LEGAL_COMPLIANCE", "Legal & Compliance"),
+    ("job_department", "CONSTRUCTION_REAL_ESTATE", "Construction & Real Estate"),
     ("industry", "IT", "Information Technology"),
     ("industry", "FINANCE", "Banking & Finance"),
     ("lead_source", "LINKEDIN", "LinkedIn"),

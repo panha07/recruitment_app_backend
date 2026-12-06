@@ -1,9 +1,13 @@
 """Telegram endpoints: Telegram Register/Login/Link, Job-Category Channel Routing & CV Deliveries."""
 
 from datetime import datetime, timezone
+from functools import lru_cache
+import json
 import secrets
+from urllib.error import URLError
+from urllib.request import urlopen
 
-from flask import Blueprint, abort, g, jsonify, request
+from flask import Blueprint, abort, current_app, g, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
 
@@ -33,6 +37,33 @@ from recrument_management_app.services.telegram_service import (
 )
 
 telegram_bp = Blueprint("telegram", __name__)
+
+
+@lru_cache(maxsize=4)
+def _telegram_bot_username(bot_token: str) -> str:
+    """Resolve the public bot username without exposing the bot token to the browser."""
+    request_url = f"https://api.telegram.org/bot{bot_token}/getMe"
+    try:
+        with urlopen(request_url, timeout=4) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, URLError, ValueError) as exc:
+        raise RuntimeError("Telegram bot details could not be loaded.") from exc
+    if not payload.get("ok") or not payload.get("result", {}).get("username"):
+        raise RuntimeError("Telegram bot details could not be loaded.")
+    return str(payload["result"]["username"])
+
+
+@telegram_bp.get("/auth/telegram/config")
+def telegram_auth_config():
+    """Return public Telegram sign-in configuration for the browser widget."""
+    bot_token = current_app.config.get("TELEGRAM_BOT_TOKEN", "")
+    if not bot_token:
+        return jsonify({"configured": False, "bot_username": None}), 200
+    try:
+        username = _telegram_bot_username(bot_token)
+    except RuntimeError:
+        abort(502, description="Could not load Telegram sign-in configuration.")
+    return jsonify({"configured": True, "bot_username": username}), 200
 
 
 # --- Register, Login & Link with Telegram ---
