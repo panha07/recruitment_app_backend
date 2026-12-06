@@ -45,6 +45,7 @@ import {
   fetchDepartments,
   fetchJobs,
   fetchLocations,
+  fetchMasterData,
   fetchTelegramChannels,
   getStoredUser,
   reopenJob,
@@ -211,6 +212,7 @@ export function JobsView({
   const [agreements, setAgreements] = useState<AgreementItem[]>(DEMO_AGREEMENTS);
   const [locations, setLocations] = useState<LocationItem[]>(DEMO_LOCATIONS);
   const [apiCategories, setApiCategories] = useState<Array<{ label: string; badge?: string }>>([]);
+  const [categoryDataReady, setCategoryDataReady] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -285,7 +287,7 @@ export function JobsView({
     await Promise.resolve();
     setLoading(true);
     try {
-      const [jobsRes, delRes, cliRes, agrRes, locRes, deptRes, tgRes] = await Promise.all([
+      const [jobsRes, delRes, cliRes, agrRes, locRes, deptRes, tgRes, categoryRes] = await Promise.all([
         fetchJobs(),
         fetchDeletedJobs().catch(() => ({ items: [] })),
         fetchClients().catch(() => ({ items: DEMO_CLIENTS })),
@@ -293,6 +295,7 @@ export function JobsView({
         fetchLocations().catch(() => ({ items: DEMO_LOCATIONS })),
         fetchDepartments().catch(() => ({ items: [] })),
         fetchTelegramChannels().catch(() => ({ items: [] })),
+        fetchMasterData("job_department").catch(() => null),
       ]);
       setJobs(jobsRes.items);
       setDeletedJobs(delRes.items);
@@ -300,6 +303,9 @@ export function JobsView({
       if (agrRes.items?.length) setAgreements(agrRes.items);
       if (locRes.items?.length) setLocations(locRes.items);
       const cats: Array<{ label: string; badge?: string }> = [
+        ...(categoryRes?.items || [])
+          .filter((item) => item.is_active && item.label)
+          .map((item) => ({ label: item.label, badge: "Category" })),
         ...(tgRes.items || [])
           .filter((c) => c.job_category)
           .map((c) => ({ label: c.job_category, badge: "Telegram" })),
@@ -308,6 +314,7 @@ export function JobsView({
           .map((d) => ({ label: d.name, badge: "Dept" })),
       ];
       setApiCategories(cats);
+      setCategoryDataReady(categoryRes !== null);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : "Failed to load jobs from API");
     } finally {
@@ -364,11 +371,11 @@ export function JobsView({
         map.set(c.label, { value: c.label, label: c.label, badge: c.badge });
       }
     });
-    DEFAULT_JOB_CATEGORIES.forEach((name) => {
-      if (!map.has(name)) {
-        map.set(name, { value: name, label: name });
-      }
-    });
+    if (!isLiveConnected || !categoryDataReady) {
+      DEFAULT_JOB_CATEGORIES.forEach((name) => {
+        if (!map.has(name)) map.set(name, { value: name, label: name });
+      });
+    }
     jobs.forEach((j) => {
       if (j.department && !map.has(j.department)) {
         map.set(j.department, { value: j.department, label: j.department });
@@ -378,7 +385,7 @@ export function JobsView({
       map.set(form.department, { value: form.department, label: form.department, badge: "Parsed" });
     }
     return Array.from(map.values());
-  }, [apiCategories, form.department, jobs]);
+  }, [apiCategories, categoryDataReady, form.department, isLiveConnected, jobs]);
 
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();

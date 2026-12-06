@@ -128,6 +128,15 @@ export interface TelegramAuthPayload {
   photo_url?: string;
 }
 
+export async function fetchTelegramAuthConfig(): Promise<{
+  configured: boolean;
+  bot_username: string | null;
+}> {
+  return apiFetch<{ configured: boolean; bot_username: string | null }>(
+    "/api/v1/auth/telegram/config"
+  );
+}
+
 export interface CandidatePortalJob {
   id: number;
   job_code: string;
@@ -339,6 +348,14 @@ export interface LocationItem {
   district: string;
   address_detail: string;
   full_address?: string;
+  is_active: boolean;
+}
+
+export interface MasterDataItem {
+  id: number;
+  category: string;
+  code: string;
+  label: string;
   is_active: boolean;
 }
 
@@ -762,6 +779,33 @@ export async function fetchDepartments(): Promise<{
   items: Array<{ id: number; name: string; code?: string; is_active?: boolean }>;
 }> {
   return apiFetch("/api/v1/departments");
+}
+
+export async function fetchMasterData(category: string): Promise<{ items: MasterDataItem[] }> {
+  return apiFetch<{ items: MasterDataItem[] }>(
+    `/api/v1/master-data?category=${encodeURIComponent(category)}`
+  );
+}
+
+export async function createMasterData(payload: {
+  category: string;
+  code: string;
+  label: string;
+}): Promise<MasterDataItem> {
+  return apiFetch<MasterDataItem>("/api/v1/master-data", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateMasterData(
+  itemId: number,
+  payload: { label?: string; is_active?: boolean }
+): Promise<MasterDataItem> {
+  return apiFetch<MasterDataItem>(`/api/v1/master-data/${itemId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchTelegramChannels(): Promise<{

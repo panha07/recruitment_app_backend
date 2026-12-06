@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
-import { TelegramAuthPayload } from "@/lib/api";
+import React, { useEffect, useRef, useState } from "react";
+import { fetchTelegramAuthConfig, TelegramAuthPayload } from "@/lib/api";
 
 declare global {
   interface Window {
@@ -19,12 +19,33 @@ export function TelegramAuthButton({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onAuthRef = useRef(onAuth);
   const onErrorRef = useRef(onError);
-  const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "");
+  const [botUsername, setBotUsername] = useState(
+    process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") || ""
+  );
+  const [configLoading, setConfigLoading] = useState(!botUsername);
 
   useEffect(() => {
     onAuthRef.current = onAuth;
     onErrorRef.current = onError;
   }, [onAuth, onError]);
+
+  useEffect(() => {
+    if (botUsername) return;
+    let active = true;
+    fetchTelegramAuthConfig()
+      .then((config) => {
+        if (active && config.bot_username) setBotUsername(config.bot_username.replace(/^@/, ""));
+      })
+      .catch(() => {
+        if (active) onErrorRef.current("Telegram sign-in configuration could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setConfigLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [botUsername]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -54,7 +75,7 @@ export function TelegramAuthButton({
   if (!botUsername) {
     return (
       <p className="muted" style={{ margin: 0, textAlign: "center", fontSize: "var(--fs-xs)" }}>
-        Telegram sign-in is not configured. Set <code>NEXT_PUBLIC_TELEGRAM_BOT_USERNAME</code>.
+        {configLoading ? "Loading Telegram sign-in..." : "Telegram sign-in is not configured."}
       </p>
     );
   }

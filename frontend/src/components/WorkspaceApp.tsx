@@ -14,6 +14,7 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
+import { SettingsView } from "@/components/SettingsView";
 import { readLocalJson, writeLocalJson } from "@/lib/localStore";
 import {
   AuthUser,
@@ -422,6 +423,12 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
               onJobsChanged={() => {
                 if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
               }}
+            />
+          ) : activeSection === "settings" ? (
+            <SettingsView
+              isLiveConnected={isLiveConnected}
+              onOpenAuth={() => setAuthOpen(true)}
+              onShowToast={showToast}
             />
           ) : (
             <SectionPlaceholder
