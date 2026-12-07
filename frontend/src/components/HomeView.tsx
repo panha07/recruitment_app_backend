@@ -1,5 +1,6 @@
 "use client";
 
+import { HomeJobCarousel } from "./HomeJobCarousel";
 import { JobIcon } from "./JobIcon";
 import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useMemo, useState } from "react";
@@ -208,6 +209,11 @@ export function HomeView() {
             {t("Search verified full-time and specialist roles across Phnom Penh, Siem Reap, and Preah Sihanouk—backed by transparent screening and a 90-day placement guarantee.")}
           </p>
 
+        </div>
+
+        <HomeJobCarousel jobs={jobs.slice(0, 6)} />
+
+        <div className="career-frame career-hero__inner career-hero__tools">
           <form className="pub-search career-search" onSubmit={handleHeroSearch} role="search">
             <div className="pub-search__field">
               <Search size={17} strokeWidth={1.8} aria-hidden="true" />

@@ -3465,6 +3465,213 @@ input, select, textarea {
   padding-block: clamp(44px, 7vw, 88px);
 }
 
+.career-hero--home {
+  background: color-mix(in srgb, var(--card) 82%, var(--well));
+}
+
+.career-hero--home .career-hero__inner {
+  padding-block: clamp(30px, 4vw, 54px) 12px;
+}
+
+.career-hero--home h1 {
+  font-size: clamp(2.35rem, 5vw, 4.4rem);
+}
+
+.career-hero--home .career-hero__inner > p {
+  max-width: 680px;
+  text-wrap: pretty;
+}
+
+.career-hero--home .career-hero__tools {
+  padding-block: 12px clamp(30px, 4vw, 54px);
+}
+
+.home-job-carousel {
+  position: relative;
+  overflow: clip;
+  margin-top: 4px;
+  padding-bottom: 6px;
+  --cord: color-mix(in srgb, var(--muted) 53%, transparent);
+}
+
+.home-job-carousel__line {
+  position: absolute;
+  top: -311px;
+  left: 50%;
+  width: max(200%, 2240px);
+  height: 360px;
+  transform: translateX(-50%);
+  border: 1px solid var(--cord);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.home-job-carousel__cards {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.12fr 1fr 1fr;
+  gap: clamp(12px, 2vw, 28px);
+  width: min(100% - 72px, 1090px);
+  margin-inline: auto;
+}
+
+.home-job-carousel__slot {
+  --tilt: 0deg;
+  --drop: 42px;
+  position: relative;
+  grid-row: 1;
+  min-width: 0;
+  padding-top: calc(var(--drop) + 36px);
+  transform: rotate(var(--tilt));
+  transform-origin: center calc(var(--drop) + 36px);
+}
+
+.home-job-carousel__slot[data-offset="-2"] { grid-column: 1; --drop: 32px; --tilt: -7deg; }
+.home-job-carousel__slot[data-offset="-1"] { grid-column: 2; --drop: 44px; --tilt: -3deg; }
+.home-job-carousel__slot[data-offset="0"] { grid-column: 3; --drop: 48px; }
+.home-job-carousel__slot[data-offset="1"] { grid-column: 4; --drop: 44px; --tilt: 3deg; }
+.home-job-carousel__slot[data-offset="2"] { grid-column: 5; --drop: 32px; --tilt: 7deg; }
+
+.home-job-carousel__slot::before,
+.home-job-carousel__slot::after {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  content: "";
+}
+
+.home-job-carousel__slot::before {
+  top: var(--drop);
+  width: 1px;
+  height: 46px;
+  background: var(--cord);
+  transform: translateX(-50%) rotate(calc(var(--tilt) * -1));
+  transform-origin: bottom;
+}
+
+.home-job-carousel__slot::after {
+  top: calc(var(--drop) + 43px);
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--cord);
+  border-radius: 50%;
+  background: var(--well);
+}
+
+.home-job-carousel__card {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  padding: 22px 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 8px 18px #151a1520;
+  text-align: start;
+  text-decoration: none;
+}
+
+.home-job-carousel__slot[data-offset="0"] .home-job-carousel__card,
+.home-job-carousel__card:hover {
+  border-color: var(--sage-ink);
+}
+
+.home-job-carousel__card:focus-visible,
+.home-job-carousel__controls button:focus-visible {
+  outline: 2px solid var(--sage-ink);
+  outline-offset: 3px;
+}
+
+.home-job-carousel__card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.25;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.home-job-carousel__card small {
+  margin-top: 2px;
+  color: var(--sage-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 750;
+  letter-spacing: 0.05em;
+}
+
+.home-job-carousel__card span {
+  font: 500 clamp(1rem, 1.65vw, 1.5rem)/1.12 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+
+.home-job-carousel__caption {
+  margin: 8px auto 0;
+  color: var(--muted);
+  font: var(--fs-sm)/1.4 Georgia, serif;
+}
+
+.home-job-carousel__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-job-carousel__controls button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.home-job-carousel__controls button:hover {
+  border-color: var(--sage-ink);
+}
+
+.home-job-carousel__controls > span[aria-hidden] {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+}
+
+@media (width <= 800px) {
+  .home-job-carousel__cards {
+    grid-template-columns: 1fr 1.12fr 1fr;
+    width: min(100% - 52px, 620px);
+  }
+
+  .home-job-carousel__slot[data-offset="-2"],
+  .home-job-carousel__slot[data-offset="2"] { display: none; }
+  .home-job-carousel__slot[data-offset="-1"] { grid-column: 1; }
+  .home-job-carousel__slot[data-offset="0"] { grid-column: 2; }
+  .home-job-carousel__slot[data-offset="1"] { grid-column: 3; }
+}
+
+@media (width <= 480px) {
+  .home-job-carousel__cards {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100% - 48px, 245px);
+  }
+
+  .home-job-carousel__slot[data-offset="-1"],
+  .home-job-carousel__slot[data-offset="1"] { display: none; }
+  .home-job-carousel__slot[data-offset="0"] { grid-column: 1; }
+  .home-job-carousel__card span { font-size: 1.3rem; }
+}
+
 .career-highlight {
   font-style: normal;
   color: var(--ink);
