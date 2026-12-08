@@ -457,7 +457,7 @@ def perform_restore(spec: SoftDeleteSpec, item_id: int, actor: User, scope: str)
 
 
 def ensure_soft_delete_columns() -> None:
-    """Add deleted_at and deleted_by_id columns to existing SQLite tables if missing."""
+    """Add missing compatibility columns to existing tables."""
     inspector = inspect(db.engine)
     existing_tables = set(inspector.get_table_names())
     for spec in SOFT_DELETE_SPECS.values():
@@ -488,6 +488,12 @@ def ensure_soft_delete_columns() -> None:
         ):
             if name not in cols:
                 db.session.execute(text(f"ALTER TABLE clients ADD COLUMN {name} {sql_type} DEFAULT '' NOT NULL"))
+    if "blog_posts" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("blog_posts")}
+        if "cover_url" not in cols:
+            db.session.execute(text("ALTER TABLE blog_posts ADD COLUMN cover_url VARCHAR(1000)"))
+        if "author_name" not in cols:
+            db.session.execute(text("ALTER TABLE blog_posts ADD COLUMN author_name VARCHAR(120)"))
     if "users" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("users")}
         if "telegram_user_id" not in cols:

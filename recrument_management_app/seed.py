@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 from recrument_management_app.extensions import db
+from recrument_management_app.models.blog import BlogPost
 from recrument_management_app.models.crm import Agreement, Client, ClientContact
 from recrument_management_app.models.foundation import (
     Branch,
@@ -207,6 +208,66 @@ def seed_defaults(
 
     db.session.commit()
     return {"organization_id": org.id, "branch_id": branch.id, "team_id": team.id}
+
+
+def seed_demo_blog_posts(organization_id: int) -> int:
+    """Add sample blog posts while preserving existing content and visibility."""
+    samples = (
+        (
+            "company_activity", "Demo: Recruiter skills workshop",
+            "A sample recap of a team workshop on structured interviews and candidate feedback.",
+            "The sample agenda pairs interview practice with a review of how recruiters write feedback. "
+            "Teams compare their notes against a shared scorecard and agree on what evidence to record.",
+            True,
+        ),
+        (
+            "company_activity", "Demo: Behind the scenes of a hiring kickoff",
+            "A sample look at how recruiters and hiring teams define a role before opening applications.",
+            "A kickoff covers the role's responsibilities, the skills candidates need on day one, "
+            "and the interview stages. The team leaves with a shared brief and a point of contact for questions.",
+            True,
+        ),
+        (
+            "csr", "Demo: Career readiness clinic",
+            "A sample CSR story about resume reviews and mock interviews for first-time job seekers.",
+            "In this example, volunteers help participants turn school projects, internships, and community "
+            "work into resume examples. Participants practice introducing themselves and answering interview questions.",
+            True,
+        ),
+        (
+            "csr", "Demo: Skills-based volunteering day",
+            "A sample update about helping community organizations write clearer volunteer role descriptions.",
+            "In this example, staff help community partners define each role's responsibilities, time commitment, "
+            "and support available. The revised descriptions give volunteers enough information to decide whether to apply.",
+            True,
+        ),
+        (
+            "company_activity", "Demo: Staff onboarding story",
+            "A draft outline for introducing the staff onboarding program.",
+            "Add approved details on the first-week schedule, peer support, and the training new team members receive.",
+            False,
+        ),
+        (
+            "csr", "Demo: Community mentoring program",
+            "A draft outline for a community mentoring announcement.",
+            "Add the confirmed partner, mentoring dates, eligibility, and registration information before publishing.",
+            False,
+        ),
+    )
+    added = 0
+    for offset, (category, title, summary, body, published) in enumerate(samples):
+        if BlogPost.query.filter_by(organization_id=organization_id, category=category, title=title).first():
+            continue
+        db.session.add(BlogPost(
+            organization_id=organization_id,
+            category=category,
+            title=title,
+            summary=summary,
+            body=body,
+            published_at=datetime.now(timezone.utc) - timedelta(days=offset) if published else None,
+        ))
+        added += 1
+    return added
 
 
 def seed_demo_data() -> dict[str, int]:
@@ -665,8 +726,10 @@ def seed_demo_data() -> dict[str, int]:
                     )
                 )
 
+    blog_posts_added = seed_demo_blog_posts(org.id) if org is not None else 0
     db.session.commit()
     return {
+        "blog_posts_added": blog_posts_added,
         "clients": Client.query.count(),
         "agreements": Agreement.query.count(),
         "locations": Location.query.count(),

@@ -20,6 +20,8 @@ class BlogPost(TimestampMixin, SoftDeleteMixin, db.Model):
     title: Mapped[str] = mapped_column(String(180))
     category: Mapped[str] = mapped_column(String(32))
     summary: Mapped[str] = mapped_column(String(500))
+    cover_url: Mapped[str | None] = mapped_column(String(1000))
+    author_name: Mapped[str | None] = mapped_column(String(120))
     body: Mapped[str] = mapped_column(Text)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
@@ -32,6 +34,8 @@ class BlogPost(TimestampMixin, SoftDeleteMixin, db.Model):
             "title": self.title,
             "category": self.category,
             "summary": self.summary,
+            "cover_url": self.cover_url,
+            "author_name": self.author_name,
             "status": "published" if self.published_at else "draft",
             "published_at": published_at.isoformat() if published_at else None,
         }

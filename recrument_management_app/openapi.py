@@ -2171,6 +2171,8 @@ def _register_blog_openapi_paths() -> None:
         "category": category,
         "summary": {"type": "string", "minLength": 1, "maxLength": 500},
         "body": {"type": "string", "minLength": 1, "maxLength": 40000},
+        "cover_url": {"type": "string", "format": "uri", "maxLength": 1000, "nullable": True},
+        "author_name": {"type": "string", "maxLength": 120, "nullable": True},
         "status": {"type": "string", "enum": ["draft", "published"], "default": "draft"},
     }
     schemas["BlogPostUpdate"] = {"type": "object", "properties": fields}

@@ -64,7 +64,17 @@ class BlogTestCase(unittest.TestCase):
         self.assertEqual(self.client.get(ADMIN, headers=self.other_admin).json["total"], 0)
         self.assertEqual(self.client.get(admin_item, headers=self.other_admin).status_code, 404)
 
-        published = self.client.patch(admin_item, headers=self.admin, json={"status": "published"})
+        self.assertIsNone(created.json["cover_url"])
+        self.assertIsNone(created.json["author_name"])
+        invalid_cover = self.client.patch(admin_item, headers=self.admin, json={"cover_url": "file:///example.png"})
+        self.assertEqual(invalid_cover.status_code, 400)
+
+        metadata = {
+            "status": "published",
+            "cover_url": "https://example.com/volunteering.webp",
+            "author_name": "Community team",
+        }
+        published = self.client.patch(admin_item, headers=self.admin, json=metadata)
         self.assertEqual(published.status_code, 200)
         self.assertIsNotNone(published.json["published_at"])
         self.assertEqual(self.client.get(public_item).json["body"], payload["body"])
@@ -72,9 +82,12 @@ class BlogTestCase(unittest.TestCase):
         csr = self.client.get(f"{PUBLIC}?category=csr").json
         self.assertEqual(csr["total"], 1)
         self.assertNotIn("body", csr["items"][0])
+        self.assertEqual(csr["items"][0]["cover_url"], metadata["cover_url"])
+        self.assertEqual(csr["items"][0]["author_name"], metadata["author_name"])
 
-        edit = self.client.patch(admin_item, headers=self.admin, json={"title": "Updated title"})
+        edit = self.client.patch(admin_item, headers=self.admin, json={"title": "Updated title", "cover_url": ""})
         self.assertEqual(edit.json["published_at"], published.json["published_at"])
+        self.assertIsNone(self.client.get(public_item).json["cover_url"])
         self.assertEqual(self.client.patch(admin_item, headers=self.admin, json={"title": None}).status_code, 400)
         self.assertEqual(self.client.get(public_item).json["title"], "Updated title")
         self.assertEqual(self.client.patch(admin_item, headers=self.admin, json={"status": "draft"}).status_code, 200)

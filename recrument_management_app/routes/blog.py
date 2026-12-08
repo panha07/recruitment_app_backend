@@ -1,5 +1,7 @@
 """Blog management and public publication endpoints."""
 
+from urllib.parse import urlsplit
+
 from flask import Blueprint, abort, g, jsonify, request
 
 from recrument_management_app.extensions import db
@@ -52,6 +54,28 @@ def _update_post(post, *, creating=False):
         if category not in BLOG_CATEGORIES:
             abort(400, description="Invalid blog category.")
         post.category = category
+
+    for field, limit in (("author_name", 120), ("cover_url", 1000)):
+        if field not in payload:
+            continue
+        value = payload[field]
+        if value is not None and (not isinstance(value, str) or len(value.strip()) > limit):
+            abort(400, description=f"{field} must contain at most {limit} characters.")
+        setattr(post, field, value.strip() or None if isinstance(value, str) else None)
+
+    if post.cover_url:
+        try:
+            url = urlsplit(post.cover_url)
+            valid = (
+                url.scheme in {"http", "https"}
+                and url.hostname
+                and url.username is None
+                and not any(char.isspace() for char in post.cover_url)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            abort(400, description="Cover image URL must be an HTTP or HTTPS image link.")
 
     if "status" in payload:
         status = payload["status"]
