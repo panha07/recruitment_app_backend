@@ -97,3 +97,46 @@ class BlogTestCase(unittest.TestCase):
         self.assertEqual(self.client.delete(admin_item, headers=self.admin).status_code, 204)
         self.assertEqual(self.client.get(public_item).status_code, 404)
         self.assertEqual(self.client.get(admin_item, headers=self.admin).status_code, 404)
+
+    def test_admin_page_sizes_preserve_public_default(self):
+        payload = {
+            "category": "csr", "summary": "A community update.",
+            "body": "Community event report.", "status": "published",
+        }
+        for index in range(26):
+            created = self.client.post(ADMIN, headers=self.admin, json={
+                **payload, "title": f"Community update {index}",
+            })
+            self.assertEqual(created.status_code, 201)
+
+        first = self.client.get(f"{ADMIN}?category=csr&per_page=25", headers=self.admin).json
+        second = self.client.get(f"{ADMIN}?category=csr&per_page=25&page=2", headers=self.admin).json
+        self.assertEqual(first["total"], 26)
+        self.assertEqual(len(first["items"]), 25)
+        self.assertEqual(len(second["items"]), 1)
+        self.assertNotIn(second["items"][0]["id"], {post["id"] for post in first["items"]})
+        self.assertEqual(self.client.get(f"{ADMIN}?per_page=51", headers=self.admin).status_code, 400)
+        self.assertEqual(len(self.client.get(f"{PUBLIC}?per_page=25").json["items"]), 10)
+
+    def test_admin_search_and_filters_combine_before_pagination(self):
+        payload = {"summary": "Local event", "body": "Event report", "category": "csr"}
+        published = self.client.post(ADMIN, headers=self.admin, json={
+            **payload, "title": "Mentoring event", "author_name": "Community Team", "status": "published",
+        }).json
+        self.client.post(ADMIN, headers=self.admin, json={
+            **payload, "title": "Mentoring draft",
+        })
+
+        def list_posts(**params):
+            return self.client.get(ADMIN, headers=self.admin, query_string=params)
+
+        self.assertEqual(list_posts(q="MENTORING").json["total"], 2)
+        self.assertEqual(list_posts(q="local event", status="draft").json["total"], 1)
+        filtered = list_posts(q="community team", status="published", category="csr").json
+        self.assertEqual([post["id"] for post in filtered["items"]], [published["id"]])
+        self.assertEqual(filtered["status_counts"], {"draft": 1, "published": 1})
+        other_org = self.client.get(ADMIN, headers=self.other_admin).json
+        self.assertEqual(other_org["status_counts"], {"draft": 0, "published": 0})
+        self.assertEqual(list_posts(q="mentoring", category="company_activity").json["total"], 0)
+        self.assertEqual(list_posts(q="%").json["total"], 0)
+        self.assertEqual(list_posts(status="invalid").status_code, 400)

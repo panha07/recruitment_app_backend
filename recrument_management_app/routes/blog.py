@@ -3,6 +3,7 @@
 from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, g, jsonify, request
+from sqlalchemy import func, or_
 
 from recrument_management_app.extensions import db
 from recrument_management_app.models.blog import BLOG_CATEGORIES, BlogPost
@@ -30,14 +31,17 @@ def _public_posts():
     )
 
 
-def _list_posts(query):
+def _list_posts(query, *, per_page=10, status_counts=None):
     category = request.args.get("category")
     if category is not None:
         if category not in BLOG_CATEGORIES:
             abort(400, description="Invalid blog category.")
         query = query.filter_by(category=category)
-    page = query.paginate(per_page=10, error_out=False)
-    return jsonify(items=[post.to_dict() for post in page.items], total=page.total)
+    page = query.paginate(per_page=per_page, error_out=False)
+    result = {"items": [post.to_dict() for post in page.items], "total": page.total}
+    if status_counts is not None:
+        result["status_counts"] = status_counts
+    return jsonify(result)
 
 
 def _update_post(post, *, creating=False):
@@ -87,7 +91,31 @@ def _update_post(post, *, creating=False):
 @blog_bp.get("/admin/blog/posts")
 @require_permission("settings", "full")
 def list_admin_posts():
-    return _list_posts(_editable_posts().order_by(BlogPost.id.desc()))
+    per_page = request.args.get("per_page", "10")
+    if per_page not in {"10", "25", "50"}:
+        abort(400, description="Rows per page must be 10, 25, or 50.")
+    query = _editable_posts()
+    published = BlogPost.published_at.is_not(None)
+    counts = dict(query.with_entities(published, func.count(BlogPost.id)).group_by(published).all())
+    status = request.args.get("status")
+    if status == "published":
+        query = query.filter(BlogPost.published_at.is_not(None))
+    elif status == "draft":
+        query = query.filter(BlogPost.published_at.is_(None))
+    elif status is not None:
+        abort(400, description="Status must be draft or published.")
+
+    search = request.args.get("q", "").strip()
+    if search:
+        query = query.filter(or_(
+            BlogPost.title.icontains(search, autoescape=True),
+            BlogPost.summary.icontains(search, autoescape=True),
+            BlogPost.author_name.icontains(search, autoescape=True),
+        ))
+    return _list_posts(
+        query.order_by(BlogPost.id.desc()), per_page=int(per_page),
+        status_counts={"published": counts.get(True, 0), "draft": counts.get(False, 0)},
+    )
 
 
 @blog_bp.post("/admin/blog/posts")
