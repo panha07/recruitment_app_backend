@@ -15,6 +15,18 @@ flask --app app seed-db
 
 This creates `instance/recruitment.db` and seeds baseline organization, branch, departments, team, master data, RBAC roles/permissions, and the initial admin account (`admin@agency.local` / `Admin123!`).
 
+## Company Blog
+
+For an existing database, run `flask --app app init-db` to create the blog table.
+Staff with `settings:full` at `all` scope can open **Blog** in the admin
+workspace at `/admin/blog`. Posts are saved as drafts by default. Set visibility
+to **Published** to show a post at `/blog`, or change it back to **Draft** to
+take it offline.
+
+The management API is at `/api/v1/admin/blog/posts`. The public API is at
+`/api/v1/public/blog/posts`. Both list endpoints accept a one-based `page`
+and an optional `category` of `company_activity` or `csr`.
+
 ## Run the API
 
 ```bash

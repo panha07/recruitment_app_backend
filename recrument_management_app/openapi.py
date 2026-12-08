@@ -2163,7 +2163,96 @@ def _register_soft_delete_openapi_paths() -> None:
         }
 
 
+def _register_blog_openapi_paths() -> None:
+    schemas = OPENAPI_SPEC["components"]["schemas"]
+    category = {"type": "string", "enum": ["company_activity", "csr"]}
+    fields = {
+        "title": {"type": "string", "minLength": 1, "maxLength": 180},
+        "category": category,
+        "summary": {"type": "string", "minLength": 1, "maxLength": 500},
+        "body": {"type": "string", "minLength": 1, "maxLength": 40000},
+        "status": {"type": "string", "enum": ["draft", "published"], "default": "draft"},
+    }
+    schemas["BlogPostUpdate"] = {"type": "object", "properties": fields}
+    schemas["BlogPostCreate"] = {
+        "type": "object", "properties": fields,
+        "required": ["title", "category", "summary", "body"],
+    }
+    schemas["BlogPostSummary"] = {
+        "type": "object",
+        "properties": {
+            **{key: value for key, value in fields.items() if key != "body"},
+            "id": {"type": "integer"},
+            "published_at": {"type": "string", "format": "date-time", "nullable": True},
+        },
+    }
+    schemas["BlogPost"] = {
+        "allOf": [
+            {"$ref": "#/components/schemas/BlogPostSummary"},
+            {"type": "object", "properties": {"body": fields["body"]}},
+        ],
+    }
+    schemas["BlogPostList"] = {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "items": {"$ref": "#/components/schemas/BlogPostSummary"}},
+            "total": {"type": "integer"},
+        },
+    }
+
+    def response(description, schema):
+        return {
+            "description": description,
+            "content": {"application/json": {"schema": {"$ref": f"#/components/schemas/{schema}"}}},
+        }
+
+    paths = OPENAPI_SPEC["paths"]
+    for audience in ("admin", "public"):
+        collection = f"/api/v1/{audience}/blog/posts"
+        item = collection + "/{post_id}"
+        admin = audience == "admin"
+        common = {"tags": ["Blog"], "security": [{"bearerAuth": []}] if admin else []}
+        auth_errors = (401, 403) if admin else ()
+        paths[collection] = {
+            "get": {
+                **common,
+                "summary": "List organization blog posts" if admin else "List published blog posts",
+                "parameters": [
+                    {"name": "category", "in": "query", "schema": category},
+                    {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+                ],
+                "responses": {
+                    "200": response("Page of up to 10 posts", "BlogPostList"),
+                    **_error_responses(400, *auth_errors),
+                },
+            },
+        }
+        paths[item] = {
+            "parameters": [_id_param("post_id")],
+            "get": {
+                **common, "summary": "Get a blog post" if admin else "Get a published blog post",
+                "responses": {"200": response("Blog post", "BlogPost"), **_error_responses(404, *auth_errors)},
+            },
+        }
+        if admin:
+            paths[collection]["post"] = {
+                **common, "summary": "Create a blog post",
+                "requestBody": _json_body("BlogPostCreate"),
+                "responses": {"201": response("Post created", "BlogPost"), **_error_responses(400, 401, 403)},
+            }
+            paths[item]["patch"] = {
+                **common, "summary": "Edit, publish, or unpublish a blog post",
+                "requestBody": _json_body("BlogPostUpdate"),
+                "responses": {"200": response("Post updated", "BlogPost"), **_error_responses(400, 401, 403, 404)},
+            }
+            paths[item]["delete"] = {
+                **common, "summary": "Delete a blog post",
+                "responses": {"204": {"description": "Post deleted"}, **_error_responses(401, 403, 404)},
+            }
+
+
 _register_soft_delete_openapi_paths()
+_register_blog_openapi_paths()
 
 
 @docs_bp.get("/openapi.json")

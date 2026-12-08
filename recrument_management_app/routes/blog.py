@@ -1,0 +1,118 @@
+"""Blog management and public publication endpoints."""
+
+from flask import Blueprint, abort, g, jsonify, request
+
+from recrument_management_app.extensions import db
+from recrument_management_app.models.blog import BLOG_CATEGORIES, BlogPost
+from recrument_management_app.models.foundation import utcnow
+from recrument_management_app.routes.helpers import get_json_object
+from recrument_management_app.security.rbac import require_permission
+from recrument_management_app.services.audit import record_audit_log
+
+
+blog_bp = Blueprint("blog", __name__)
+TEXT_LIMITS = {"title": 180, "summary": 500, "body": 40_000}
+
+
+def _editable_posts():
+    if g.current_user.portal_type != "staff" or g.permission_scope != "all":
+        abort(403, description="Organization-wide settings access is required to manage the blog.")
+    return BlogPost.query.filter_by(
+        organization_id=g.current_user.organization_id, deleted_at=None
+    )
+
+
+def _public_posts():
+    return BlogPost.query.filter(
+        BlogPost.deleted_at.is_(None), BlogPost.published_at.is_not(None)
+    )
+
+
+def _list_posts(query):
+    category = request.args.get("category")
+    if category is not None:
+        if category not in BLOG_CATEGORIES:
+            abort(400, description="Invalid blog category.")
+        query = query.filter_by(category=category)
+    page = query.paginate(per_page=10, error_out=False)
+    return jsonify(items=[post.to_dict() for post in page.items], total=page.total)
+
+
+def _update_post(post, *, creating=False):
+    payload = get_json_object()
+    for field, limit in TEXT_LIMITS.items():
+        if creating or field in payload:
+            value = payload.get(field)
+            if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+                abort(400, description=f"{field.capitalize()} must contain 1 to {limit} characters.")
+            setattr(post, field, value.strip())
+
+    if creating or "category" in payload:
+        category = payload.get("category")
+        if category not in BLOG_CATEGORIES:
+            abort(400, description="Invalid blog category.")
+        post.category = category
+
+    if "status" in payload:
+        status = payload["status"]
+        if status not in ("draft", "published"):
+            abort(400, description="Status must be draft or published.")
+        post.published_at = (post.published_at or utcnow()) if status == "published" else None
+
+
+@blog_bp.get("/admin/blog/posts")
+@require_permission("settings", "full")
+def list_admin_posts():
+    return _list_posts(_editable_posts().order_by(BlogPost.id.desc()))
+
+
+@blog_bp.post("/admin/blog/posts")
+@require_permission("settings", "full")
+def create_post():
+    _editable_posts()
+    post = BlogPost(organization_id=g.current_user.organization_id)
+    _update_post(post, creating=True)
+    db.session.add(post)
+    db.session.flush()
+    record_audit_log("blog_post", "create", post.id, after=post.to_dict())
+    db.session.commit()
+    return jsonify(post.to_dict(include_body=True)), 201
+
+
+@blog_bp.get("/admin/blog/posts/<int:post_id>")
+@require_permission("settings", "full")
+def get_admin_post(post_id):
+    post = _editable_posts().filter_by(id=post_id).first_or_404()
+    return jsonify(post.to_dict(include_body=True))
+
+
+@blog_bp.patch("/admin/blog/posts/<int:post_id>")
+@require_permission("settings", "full")
+def update_post(post_id):
+    post = _editable_posts().filter_by(id=post_id).first_or_404()
+    before = post.to_dict(include_body=True)
+    _update_post(post)
+    record_audit_log("blog_post", "update", post.id, before=before, after=post.to_dict(include_body=True))
+    db.session.commit()
+    return jsonify(post.to_dict(include_body=True))
+
+
+@blog_bp.delete("/admin/blog/posts/<int:post_id>")
+@require_permission("settings", "full")
+def delete_post(post_id):
+    post = _editable_posts().filter_by(id=post_id).first_or_404()
+    post.soft_delete(g.current_user.id)
+    record_audit_log("blog_post", "delete", post.id, before=post.to_dict())
+    db.session.commit()
+    return "", 204
+
+
+@blog_bp.get("/public/blog/posts")
+def list_public_posts():
+    return _list_posts(_public_posts().order_by(BlogPost.published_at.desc(), BlogPost.id.desc()))
+
+
+@blog_bp.get("/public/blog/posts/<int:post_id>")
+def get_public_post(post_id):
+    post = _public_posts().filter_by(id=post_id).first_or_404()
+    return jsonify(post.to_dict(include_body=True))

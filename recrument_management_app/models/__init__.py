@@ -1,5 +1,6 @@
 """SQLAlchemy model registry."""
 
+from recrument_management_app.models.blog import BlogPost
 from recrument_management_app.models.crm import (
     Agreement,
     Client,
@@ -57,6 +58,7 @@ from recrument_management_app.models.telegram import (
 )
 
 __all__ = [
+    "BlogPost",
     "Agreement",
     "Application",
     "ApplicationHistory",

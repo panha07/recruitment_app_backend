@@ -14,6 +14,7 @@ from recrument_management_app.openapi import (
 from recrument_management_app.routes.admin import admin_bp
 from recrument_management_app.routes.ai import ai_bp
 from recrument_management_app.routes.auth import auth_bp
+from recrument_management_app.routes.blog import blog_bp
 from recrument_management_app.routes.crm import crm_bp
 from recrument_management_app.routes.finance import finance_bp
 from recrument_management_app.routes.health import health_bp
@@ -107,6 +108,7 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(docs_bp, url_prefix="/api")
     app.register_blueprint(create_swagger_ui_blueprint(), url_prefix=SWAGGER_URL)
+    app.register_blueprint(blog_bp, url_prefix="/api/v1")
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/v1")
     app.register_blueprint(crm_bp, url_prefix="/api/v1")
