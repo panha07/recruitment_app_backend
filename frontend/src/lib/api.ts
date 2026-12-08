@@ -1345,6 +1345,8 @@ export type BlogPostInput = {
   category: BlogCategory;
   summary: string;
   body: string;
+  cover_url: string | null;
+  author_name: string | null;
   status: "draft" | "published";
 };
 export type BlogPostSummary = Omit<BlogPostInput, "body"> & {

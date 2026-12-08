@@ -11,6 +11,7 @@ import { ConfirmModal } from "./ConfirmModal";
 
 const emptyPost: BlogPostInput = {
   title: "", category: "company_activity", summary: "", body: "", status: "draft",
+  cover_url: null, author_name: null,
 };
 
 export function BlogManagementView({ onShowToast }: { onShowToast: (text: string) => void }) {
@@ -49,8 +50,8 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
     setBusy(true);
     setActionError("");
     try {
-      const { title, category, summary, body, status } = await fetchBlogPost(id, true);
-      setEditor({ id, values: { title, category, summary, body, status } });
+      const { title, category, summary, body, status, cover_url, author_name } = await fetchBlogPost(id, true);
+      setEditor({ id, values: { title, category, summary, body, status, cover_url, author_name } });
     } catch (error) {
       setActionError((error as Error).message);
     } finally {
@@ -117,6 +118,12 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
               onChange={(event) => changeField("category", event.target.value as BlogCategory)}>
               {Object.entries(BLOG_CATEGORIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select></label>
+            <label>Byline<input className="input" maxLength={120} placeholder="Kindro Talent"
+              value={editor.values.author_name ?? ""}
+              onChange={(event) => changeField("author_name", event.target.value)} /></label>
+            <label>Cover image URL<input className="input" type="url" maxLength={1000} placeholder="https://"
+              value={editor.values.cover_url ?? ""}
+              onChange={(event) => changeField("cover_url", event.target.value)} /></label>
             <label>Summary<textarea className="input" required maxLength={500} rows={3} value={editor.values.summary}
               onChange={(event) => changeField("summary", event.target.value)} /></label>
             <label>Article<textarea className="input" required maxLength={40000} rows={10} value={editor.values.body}

@@ -1,9 +1,11 @@
 export const publicKhmer: Readonly<Record<string, string>> = {
   "Blog": "ប្លុក",
-  "Company Blog": "ប្លុកក្រុមហ៊ុន",
+  "Company Activities & CSR": "សកម្មភាព និងទំនួលខុសត្រូវសង្គមរបស់ក្រុមហ៊ុន",
+  "Updates from our team and the communities we work with.": "ព័ត៌មានថ្មីៗពីក្រុមការងារ និងសហគមន៍ដែលយើងធ្វើការជាមួយ។",
+  "All posts": "អត្ថបទទាំងអស់",
+  "Read article": "អានអត្ថបទ",
   "Company Activity": "សកម្មភាពក្រុមហ៊ុន",
   "CSR": "ទំនួលខុសត្រូវសង្គមរបស់ក្រុមហ៊ុន",
-  "Company activities and corporate social responsibility": "សកម្មភាព និងទំនួលខុសត្រូវសង្គមរបស់ក្រុមហ៊ុន",
   "Category": "ប្រភេទ",
   "All categories": "គ្រប់ប្រភេទ",
   "Could not load posts.": "មិនអាចផ្ទុកអត្ថបទបានទេ។",
