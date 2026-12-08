@@ -154,6 +154,8 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
     company_email: Mapped[str] = mapped_column(String(180), default="", nullable=False)
     telegram: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     contact_person: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    contact_phone: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    contact_position: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     referral_source: Mapped[str] = mapped_column(String(180), default="", nullable=False)
     agreement_file_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     billing_info_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -170,7 +172,7 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
         back_populates="client", cascade="all, delete-orphan"
     )
 
-    def to_dict(self, include_contacts: bool = False) -> dict[str, Any]:
+    def to_dict(self, include_contacts: bool = True) -> dict[str, Any]:
         data: dict[str, Any] = {
             "id": self.id,
             "code": self.code,
@@ -182,6 +184,8 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
             "company_email": self.company_email,
             "telegram": self.telegram,
             "contact_person": self.contact_person,
+            "contact_phone": self.contact_phone,
+            "contact_position": self.contact_position,
             "referral_source": self.referral_source,
             "agreement_file_url": self.agreement_file_url,
             "billing_info": self.billing_info_json,
@@ -192,7 +196,9 @@ class Client(TimestampMixin, SoftDeleteMixin, db.Model):
             "updated_at": self.updated_at.isoformat(),
         }
         if include_contacts:
-            data["contacts"] = [c.to_dict() for c in self.contacts]
+            active_contacts = [c for c in self.contacts if not c.is_deleted and c.is_active]
+            active_contacts.sort(key=lambda c: (not c.is_primary, c.id or 0))
+            data["contacts"] = [c.to_dict() for c in active_contacts]
         return data
 
 

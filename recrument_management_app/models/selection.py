@@ -36,6 +36,12 @@ class Interview(TimestampMixin, SoftDeleteMixin, db.Model):
     timezone: Mapped[str] = mapped_column(String(60), default="UTC", nullable=False)
     location_or_link: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     interviewer_names_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    client_contact_id: Mapped[int | None] = mapped_column(
+        ForeignKey("client_contacts.id"), nullable=True
+    )
+    contact_name: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    contact_phone: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    contact_position: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="scheduled", nullable=False, index=True)
     result: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -54,6 +60,10 @@ class Interview(TimestampMixin, SoftDeleteMixin, db.Model):
             "timezone": self.timezone,
             "location_or_link": self.location_or_link,
             "interviewer_names": self.interviewer_names_json,
+            "client_contact_id": self.client_contact_id,
+            "contact_name": self.contact_name,
+            "contact_phone": self.contact_phone,
+            "contact_position": self.contact_position,
             "status": self.status,
             "result": self.result,
             "created_by_id": self.created_by_id,

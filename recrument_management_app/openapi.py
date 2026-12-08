@@ -1762,13 +1762,19 @@ OPENAPI_SPEC: dict = {
             },
         },
         "/api/v1/portal/candidate/documents": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "List candidate uploaded CV/documents",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Documents list"}, **_error_responses(401, 403)},
+            },
             "post": {
                 "tags": ["Candidate Portal"],
-                "summary": "Upload CV/certificate metadata",
+                "summary": "Upload CV/certificate file or metadata",
                 "security": [{"bearerAuth": []}],
-                "requestBody": _json_body("CandidateDocumentInput"),
+                "requestBody": _json_body("CandidateDocumentInput", required=False),
                 "responses": {"201": {"description": "Uploaded"}, **_error_responses(400, 401, 403)},
-            }
+            },
         },
         "/api/v1/portal/candidate/jobs": {
             "get": {
@@ -2039,6 +2045,22 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("TelegramChannelInput"),
                 "responses": {"201": {"description": "Channel created"}, **_error_responses(400, 401, 403, 409)},
             },
+        },
+        "/api/v1/telegram/channels/create-topic": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Create a Telegram Forum Topic and map it to a job category",
+                "security": [{"bearerAuth": []}],
+                "responses": {"201": {"description": "Topic channel created"}, **_error_responses(400, 401, 403, 502, 503)},
+            }
+        },
+        "/api/v1/telegram/channels/sync-categories": {
+            "post": {
+                "tags": ["Telegram Integration"],
+                "summary": "Dynamically create Telegram Forum Topics for active job categories",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Category topics synced"}, **_error_responses(401, 403)},
+            }
         },
         "/api/v1/telegram/channels/{channel_id}": {
             "patch": {

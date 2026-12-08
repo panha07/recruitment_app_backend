@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets
+from typing import Any
 
 from recrument_management_app.dtos.base import apply_dto_updates
 from recrument_management_app.dtos.crm import (
@@ -291,6 +292,62 @@ def list_clients():
     return jsonify({"items": [c.to_dict() for c in clients]}), 200
 
 
+def _sync_client_contacts(client: Client, raw_contacts: list[dict[str, Any]], actor_id: int) -> None:
+    """Replace active client contacts and sync primary contact summary fields."""
+    cleaned = [
+        item for item in raw_contacts
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
+    ]
+    existing_by_id = {c.id: c for c in client.contacts if not c.is_deleted}
+    kept_ids: set[int] = set()
+    primary_picked = any(bool(item.get("is_primary")) for item in cleaned)
+
+    synced: list[ClientContact] = []
+    for idx, entry in enumerate(cleaned):
+        raw_id = entry.get("id")
+        contact = existing_by_id.get(int(raw_id)) if isinstance(raw_id, (int, str)) and str(raw_id).isdigit() else None
+        is_primary = bool(entry.get("is_primary")) if primary_picked else idx == 0
+        name = str(entry.get("name") or "").strip()
+        phone = str(entry.get("phone") or "").strip()
+        title = str(entry.get("title") or entry.get("position") or "").strip()
+        email = str(entry.get("email") or "").strip()
+        if contact is not None:
+            contact.name = name
+            contact.phone = phone
+            contact.title = title
+            contact.email = email
+            contact.is_primary = is_primary
+            contact.is_active = True
+            kept_ids.add(contact.id)
+            synced.append(contact)
+        else:
+            contact = ClientContact(
+                client_id=client.id,
+                name=name,
+                phone=phone,
+                title=title,
+                email=email,
+                is_primary=is_primary,
+                is_active=True,
+            )
+            db.session.add(contact)
+            synced.append(contact)
+
+    for existing_id, contact in existing_by_id.items():
+        if existing_id not in kept_ids:
+            contact.soft_delete(actor_id)
+
+    primary = next((c for c in synced if c.is_primary), synced[0] if synced else None)
+    if primary is not None:
+        client.contact_person = primary.name
+        client.contact_phone = primary.phone
+        client.contact_position = primary.title
+    else:
+        client.contact_person = ""
+        client.contact_phone = ""
+        client.contact_position = ""
+
+
 @crm_bp.post("/clients")
 @require_permission("clients", "manage")
 def create_client():
@@ -312,6 +369,8 @@ def create_client():
         company_email=dto.company_email,
         telegram=dto.telegram,
         contact_person=dto.contact_person,
+        contact_phone=dto.contact_phone,
+        contact_position=dto.contact_position,
         referral_source=dto.referral_source,
         agreement_file_url=dto.agreement_file_url,
         billing_info_json=dto.billing_info,
@@ -319,6 +378,20 @@ def create_client():
         status=dto.status,
     )
     db.session.add(client)
+    db.session.flush()
+    if dto.contacts:
+        _sync_client_contacts(client, dto.contacts, g.current_user.id)
+    elif dto.contact_person or dto.contact_phone or dto.contact_position:
+        db.session.add(
+            ClientContact(
+                client_id=client.id,
+                name=dto.contact_person or "Primary Contact",
+                phone=dto.contact_phone,
+                title=dto.contact_position,
+                is_primary=True,
+                is_active=True,
+            )
+        )
     db.session.flush()
     record_audit_log("client", "create", client.id, None, client.to_dict())
     db.session.commit()
@@ -355,6 +428,8 @@ def update_client(client_id: int):
             "company_email": "company_email",
             "telegram": "telegram",
             "contact_person": "contact_person",
+            "contact_phone": "contact_phone",
+            "contact_position": "contact_position",
             "referral_source": "referral_source",
             "agreement_file_url": "agreement_file_url",
             "billing_info": "billing_info_json",
@@ -362,7 +437,10 @@ def update_client(client_id: int):
     )
     if dto.has_field("account_manager_id") and g.permission_scope == "all":
         client.account_manager_id = dto.account_manager_id
+    if dto.has_field("contacts") and dto.contacts is not None:
+        _sync_client_contacts(client, dto.contacts, g.current_user.id)
 
+    db.session.flush()
     after = client.to_dict()
     record_audit_log("client", "update", client.id, before, after)
     db.session.commit()

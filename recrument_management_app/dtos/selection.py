@@ -21,6 +21,10 @@ class InterviewCreateDTO(RequestDTO):
     timezone: str = dto_field(default="UTC")
     location_or_link: str = dto_field(default="")
     interviewer_names: list[str] = dto_field(default_factory=list)
+    client_contact_id: int | None = dto_field(default=None)
+    contact_name: str = dto_field(default="")
+    contact_phone: str = dto_field(default="")
+    contact_position: str = dto_field(default="")
 
 
 @dataclass
@@ -33,6 +37,10 @@ class InterviewUpdateDTO(RequestDTO):
     round_name: str | None = dto_field(default=None, choices=INTERVIEW_ROUNDS)
     interview_type: str | None = dto_field(default=None, choices=INTERVIEW_TYPES)
     interviewer_names: list[str] | None = dto_field(default=None)
+    client_contact_id: int | None = dto_field(default=None)
+    contact_name: str | None = dto_field(default=None)
+    contact_phone: str | None = dto_field(default=None)
+    contact_position: str | None = dto_field(default=None)
 
 
 @dataclass

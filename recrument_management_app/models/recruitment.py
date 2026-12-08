@@ -309,9 +309,18 @@ class Application(TimestampMixin, SoftDeleteMixin, db.Model):
     )
 
     def to_dict(self, include_history: bool = False, include_internal: bool = True) -> dict[str, Any]:
+        from recrument_management_app.models.crm import Client
+
+        client = (
+            db.session.get(Client, self.job.client_id)
+            if self.job and self.job.client_id
+            else None
+        )
         data: dict[str, Any] = {
             "id": self.id,
             "job_id": self.job_id,
+            "client_id": self.job.client_id if self.job else None,
+            "client_name": client.name if client else None,
             "candidate_id": self.candidate_id,
             "candidate_name": self.candidate.full_name if self.candidate else None,
             "job_title": self.job.title if self.job else None,

@@ -483,6 +483,8 @@ def ensure_soft_delete_columns() -> None:
             ("company_email", "VARCHAR(180)"),
             ("telegram", "VARCHAR(120)"),
             ("contact_person", "VARCHAR(150)"),
+            ("contact_phone", "VARCHAR(50)"),
+            ("contact_position", "VARCHAR(120)"),
             ("referral_source", "VARCHAR(180)"),
             ("agreement_file_url", "VARCHAR(500)"),
         ):
@@ -524,4 +526,14 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN language_skills_json JSON DEFAULT '[]' NOT NULL"))
         if "gender" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN gender VARCHAR(20) DEFAULT 'both' NOT NULL"))
+    if "interviews" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("interviews")}
+        for name, sql_type in (
+            ("client_contact_id", "INTEGER"),
+            ("contact_name", "VARCHAR(150) DEFAULT '' NOT NULL"),
+            ("contact_phone", "VARCHAR(50) DEFAULT '' NOT NULL"),
+            ("contact_position", "VARCHAR(120) DEFAULT '' NOT NULL"),
+        ):
+            if name not in cols:
+                db.session.execute(text(f"ALTER TABLE interviews ADD COLUMN {name} {sql_type}"))
     db.session.commit()

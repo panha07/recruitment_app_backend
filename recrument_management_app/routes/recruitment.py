@@ -57,6 +57,7 @@ from recrument_management_app.services.recruitment_service import (
     transition_job_status,
 )
 from recrument_management_app.services.soft_delete import apply_deleted_filter
+from recrument_management_app.services.telegram_service import save_uploaded_cv_file
 from recrument_management_app.services.state_machine import KANBAN_STAGES
 
 recruitment_bp = Blueprint("recruitment", __name__)
@@ -609,13 +610,20 @@ def add_candidate_document(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
-    dto = CandidateDocumentCreateDTO.from_request()
+    if request.files and "file" in request.files:
+        filename, storage_key = save_uploaded_cv_file(request.files["file"], candidate.id)
+        doc_type = str(request.form.get("doc_type") or "cv").strip() or "cv"
+    else:
+        dto = CandidateDocumentCreateDTO.from_request()
+        doc_type = dto.doc_type
+        filename = dto.filename
+        storage_key = dto.storage_key
 
     doc = CandidateDocument(
         candidate_id=candidate.id,
-        doc_type=dto.doc_type,
-        filename=dto.filename,
-        storage_key=dto.storage_key,
+        doc_type=doc_type,
+        filename=filename,
+        storage_key=storage_key,
         uploaded_by_id=g.current_user.id,
     )
     db.session.add(doc)

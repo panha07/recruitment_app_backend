@@ -15,8 +15,8 @@ from recrument_management_app.dtos.selection import (
     PlacementUpdateDTO,
 )
 from recrument_management_app.extensions import db
-from recrument_management_app.models.crm import Client
-from recrument_management_app.models.recruitment import Application, JobAssignment
+from recrument_management_app.models.crm import Client, ClientContact
+from recrument_management_app.models.recruitment import Application, Job, JobAssignment
 from recrument_management_app.models.selection import (
     Interview,
     InterviewFeedback,
@@ -81,6 +81,43 @@ def list_interviews():
     return jsonify({"items": [i.to_dict() for i in interviews]}), 200
 
 
+def _resolve_interview_contact(
+    app_record: Application,
+    client_contact_id: int | None,
+    contact_name: str = "",
+    contact_phone: str = "",
+    contact_position: str = "",
+    fallback_primary: bool = True,
+) -> tuple[int | None, str, str, str]:
+    """Resolve the single company contact person assigned to an interview."""
+    job = db.session.get(Job, app_record.job_id) if app_record.job_id else None
+    client_id = job.client_id if job else None
+
+    if client_contact_id is not None:
+        contact = db.session.get(ClientContact, client_contact_id)
+        if contact is None or contact.is_deleted:
+            abort(404, description="Selected client contact was not found.")
+        if client_id is not None and contact.client_id != client_id:
+            abort(400, description="Selected contact does not belong to the job's company.")
+        return contact.id, contact.name, contact.phone, contact.title
+
+    if contact_name.strip() or contact_phone.strip() or contact_position.strip():
+        return None, contact_name.strip(), contact_phone.strip(), contact_position.strip()
+
+    if fallback_primary and client_id is not None:
+        client = db.session.get(Client, client_id)
+        if client is not None and not client.is_deleted:
+            active_contacts = [c for c in client.contacts if not c.is_deleted and c.is_active]
+            active_contacts.sort(key=lambda c: (not c.is_primary, c.id or 0))
+            if active_contacts:
+                c = active_contacts[0]
+                return c.id, c.name, c.phone, c.title
+            if client.contact_person or client.contact_phone or client.contact_position:
+                return None, client.contact_person, client.contact_phone, client.contact_position
+
+    return None, "", "", ""
+
+
 @selection_bp.post("/interviews")
 @require_permission("interviews", "manage")
 def create_interview():
@@ -95,6 +132,15 @@ def create_interview():
             ),
         )
 
+    c_id, c_name, c_phone, c_pos = _resolve_interview_contact(
+        app_record,
+        dto.client_contact_id,
+        dto.contact_name,
+        dto.contact_phone,
+        dto.contact_position,
+        fallback_primary=True,
+    )
+
     interview = Interview(
         application_id=app_record.id,
         round_name=dto.round_name,
@@ -103,6 +149,10 @@ def create_interview():
         timezone=dto.timezone,
         location_or_link=dto.location_or_link,
         interviewer_names_json=dto.interviewer_names,
+        client_contact_id=c_id,
+        contact_name=c_name,
+        contact_phone=c_phone,
+        contact_position=c_pos,
         status="scheduled",
         result="pending",
         created_by_id=g.current_user.id,
@@ -168,6 +218,26 @@ def update_interview(interview_id: int):
             "interviewer_names": "interviewer_names_json",
         },
     )
+
+    if (
+        dto.has_field("client_contact_id")
+        or dto.has_field("contact_name")
+        or dto.has_field("contact_phone")
+        or dto.has_field("contact_position")
+    ):
+        app_record = _get_scoped_application(interview.application_id)
+        c_id, c_name, c_phone, c_pos = _resolve_interview_contact(
+            app_record,
+            dto.client_contact_id,
+            dto.contact_name or "",
+            dto.contact_phone or "",
+            dto.contact_position or "",
+            fallback_primary=False,
+        )
+        interview.client_contact_id = c_id
+        interview.contact_name = c_name
+        interview.contact_phone = c_phone
+        interview.contact_position = c_pos
 
     after = interview.to_dict()
     record_audit_log("interview", "update", interview.id, before, after)

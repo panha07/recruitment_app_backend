@@ -19,7 +19,7 @@ from recrument_management_app.dtos.telegram import (
     TelegramRegisterDTO,
 )
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import Organization, Role, User
+from recrument_management_app.models.foundation import MasterData, Organization, Role, User
 from recrument_management_app.models.recruitment import Candidate, CandidateDocument
 from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
 from recrument_management_app.routes.auth import _build_token_claims
@@ -32,6 +32,8 @@ from recrument_management_app.services.recruitment_service import (
 )
 from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.telegram_service import (
+    create_telegram_forum_topic,
+    ensure_telegram_topic_for_category,
     retry_telegram_delivery,
     verify_telegram_auth,
 )
@@ -234,7 +236,11 @@ def list_telegram_channels():
     channels = apply_deleted_filter(TelegramChannel.query, TelegramChannel).order_by(
         TelegramChannel.job_category.asc()
     ).all()
-    return jsonify({"items": [c.to_dict() for c in channels]}), 200
+    return jsonify({
+        "items": [c.to_dict() for c in channels],
+        "default_chat_id": str(current_app.config.get("TELEGRAM_DEFAULT_CHAT_ID", "")).strip(),
+        "bot_configured": bool(str(current_app.config.get("TELEGRAM_BOT_TOKEN", "")).strip()),
+    }), 200
 
 
 @telegram_bp.post("/telegram/channels")
@@ -245,6 +251,14 @@ def create_telegram_channel():
         func.lower(TelegramChannel.job_category) == dto.job_category.lower()
     ).first()
     if existing is not None:
+        if existing.is_deleted:
+            existing.restore()
+            existing.chat_id = dto.chat_id
+            existing.topic_thread_id = dto.topic_thread_id
+            existing.description = dto.description
+            existing.is_active = dto.is_active
+            db.session.commit()
+            return jsonify(existing.to_dict()), 201
         abort(409, description=f"Telegram channel for job_category '{dto.job_category}' already exists.")
 
     channel = TelegramChannel(
@@ -259,6 +273,106 @@ def create_telegram_channel():
     record_audit_log("telegram_channel", "create", channel.id, None, channel.to_dict())
     db.session.commit()
     return jsonify(channel.to_dict()), 201
+
+
+@telegram_bp.post("/telegram/channels/create-topic")
+@require_permission("settings", "full")
+def create_telegram_topic_channel():
+    """Create a real Forum Topic inside a Telegram Supergroup and link it to a job category."""
+    data = request.get_json(silent=True) or {}
+    job_category = str(data.get("job_category") or "").strip()
+    topic_name = str(data.get("topic_name") or job_category).strip()
+    chat_id = str(data.get("chat_id") or current_app.config.get("TELEGRAM_DEFAULT_CHAT_ID", "")).strip()
+    description = str(data.get("description") or "").strip()
+
+    if not job_category:
+        abort(400, description="job_category is required.")
+    if not chat_id:
+        abort(400, description="chat_id (Supergroup Chat ID) is required.")
+
+    bot_token = str(current_app.config.get("TELEGRAM_BOT_TOKEN", "")).strip()
+    if not bot_token:
+        abort(503, description="TELEGRAM_BOT_TOKEN is not configured on the server.")
+
+    thread_id = create_telegram_forum_topic(bot_token, chat_id, topic_name)
+
+    existing = TelegramChannel.query.filter(
+        func.lower(TelegramChannel.job_category) == job_category.lower()
+    ).first()
+    if existing is not None:
+        if existing.is_deleted:
+            existing.restore()
+        existing.chat_id = chat_id
+        existing.topic_thread_id = thread_id
+        if description:
+            existing.description = description
+        existing.is_active = True
+        channel = existing
+    else:
+        channel = TelegramChannel(
+            job_category=job_category,
+            chat_id=chat_id,
+            topic_thread_id=thread_id,
+            description=description or f"Telegram Topic '{topic_name}'",
+            is_active=True,
+        )
+        db.session.add(channel)
+
+    db.session.flush()
+    record_audit_log("telegram_channel", "create_topic", channel.id, None, channel.to_dict())
+    db.session.commit()
+    return jsonify(channel.to_dict()), 201
+
+
+@telegram_bp.post("/telegram/channels/sync-categories")
+@require_permission("settings", "full")
+def sync_job_category_telegram_topics():
+    """Dynamically create Telegram Forum Topics for active job_department categories lacking a route."""
+    categories = (
+        apply_deleted_filter(MasterData.query, MasterData)
+        .filter(
+            MasterData.category == "job_department",
+            MasterData.is_active.is_(True),
+        )
+        .order_by(MasterData.label.asc())
+        .all()
+    )
+
+    created = []
+    existing = []
+    skipped = []
+    failed = []
+
+    for cat in categories:
+        result = ensure_telegram_topic_for_category(cat.label)
+        status = result.get("status")
+        if status == "created":
+            created.append(result["channel"])
+        elif status == "existing":
+            existing.append(result["channel"])
+        elif status == "failed":
+            failed.append({"job_category": cat.label, "error": result.get("error", "")})
+        else:
+            skipped.append({"job_category": cat.label, "reason": result.get("reason", "")})
+
+    db.session.commit()
+    channels = (
+        apply_deleted_filter(TelegramChannel.query, TelegramChannel)
+        .order_by(TelegramChannel.job_category.asc())
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "created": created,
+                "existing": existing,
+                "skipped": skipped,
+                "failed": failed,
+                "items": [c.to_dict() for c in channels],
+            }
+        ),
+        200,
+    )
 
 
 @telegram_bp.patch("/telegram/channels/<int:channel_id>")

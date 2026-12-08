@@ -1,5 +1,6 @@
 """Tests for Telegram Register/Login/Link and job-category CV bot automation."""
 
+import io
 from pathlib import Path
 import tempfile
 import time
@@ -314,6 +315,211 @@ class TelegramIntegrationTestCase(unittest.TestCase):
                 self.assertEqual(retry_res.get_json()["status"], "sent")
         finally:
             Path(tmp_path).unlink(missing_ok=True)
+
+    def test_create_topic_keyword_matching_and_multipart_cv_upload(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        self.app.config["TELEGRAM_DEFAULT_CHAT_ID"] = "-100555555"
+
+        # Register candidate user via Telegram
+        payload = self._signed_telegram_payload(tg_id=881002, username="topic_cand")
+        reg = self.client.post(
+            "/api/v1/auth/telegram/register",
+            json={**payload, "email": "sokha.topic@example.com"},
+        )
+        self.assertEqual(reg.status_code, 201, reg.get_json())
+        cand_hdrs = {"Authorization": f"Bearer {reg.get_json()['access_token']}"}
+
+        created_files: list[Path] = []
+        try:
+            # 1. Admin creates HR topic directly in Telegram via /create-topic
+            def fake_tg_send(bot_token, method, payload=None, file_path=None, filename=None):
+                if method == "createForumTopic":
+                    return {"ok": True, "result": {"message_thread_id": 88, "name": payload["name"]}}
+                return {"ok": True, "result": {"message_id": 901}}
+
+            with patch(
+                "recrument_management_app.services.telegram_service.send_telegram_request",
+                side_effect=fake_tg_send,
+            ):
+                topic_res = self.client.post(
+                    "/api/v1/telegram/channels/create-topic",
+                    json={"job_category": "HR", "topic_name": "HR"},
+                    headers=admin,
+                )
+            self.assertEqual(topic_res.status_code, 201, topic_res.get_json())
+            self.assertEqual(topic_res.get_json()["topic_thread_id"], 88)
+            self.assertEqual(topic_res.get_json()["chat_id"], "-100555555")
+
+            # 2. Candidate uploads multipart PDF CV via portal endpoint
+            up_res = self.client.post(
+                "/api/v1/portal/candidate/documents",
+                data={
+                    "document_type": "cv",
+                    "file": (io.BytesIO(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"), "sokha_cv.pdf"),
+                },
+                content_type="multipart/form-data",
+                headers=cand_hdrs,
+            )
+            self.assertEqual(up_res.status_code, 201, up_res.get_json())
+            doc_data = up_res.get_json()
+            self.assertEqual(doc_data["filename"], "sokha_cv.pdf")
+            saved_cv_path = Path(doc_data["storage_key"])
+            created_files.append(saved_cv_path)
+            self.assertTrue(saved_cv_path.exists())
+
+            list_res = self.client.get("/api/v1/portal/candidate/documents", headers=cand_hdrs)
+            self.assertEqual(list_res.status_code, 200)
+            self.assertEqual(len(list_res.get_json()["items"]), 1)
+
+            # 3. Job with department "HR & Admin" matches short topic token "HR" (thread 88)
+            client_obj = self.client.post(
+                "/api/v1/clients",
+                json={"name": "Bayon Corp", "status": "active"},
+                headers=sales,
+            ).get_json()
+            agr = self.client.post(
+                "/api/v1/agreements",
+                json={
+                    "client_id": client_obj["id"],
+                    "start_date": "2026-12-01",
+                    "expiry_date": "2027-12-01",
+                    "fee_type": "fixed",
+                    "fee_value": 500,
+                },
+                headers=sales,
+            ).get_json()
+            self.client.post(f"/api/v1/agreements/{agr['id']}/submit", headers=sales)
+            self.client.post(f"/api/v1/agreements/{agr['id']}/approve", headers=manager)
+
+            hr_job = self.client.post(
+                "/api/v1/jobs",
+                json={
+                    "client_id": client_obj["id"],
+                    "agreement_id": agr["id"],
+                    "title": "People Partner",
+                    "department": "HR & Admin",
+                    "is_public": True,
+                },
+                headers=sales,
+            ).get_json()
+            self.client.post(f"/api/v1/jobs/{hr_job['id']}/submit", headers=sales)
+            self.client.post(f"/api/v1/jobs/{hr_job['id']}/approve", headers=manager)
+
+            dispatched = []
+
+            def fake_dispatch(bot_token, method, payload=None, file_path=None, filename=None):
+                dispatched.append(
+                    {
+                        "method": method,
+                        "payload": payload,
+                        "file_path": str(file_path) if file_path else None,
+                        "filename": filename,
+                    }
+                )
+                return {"ok": True, "result": {"message_id": 902}}
+
+            with patch(
+                "recrument_management_app.services.telegram_service.send_telegram_request",
+                side_effect=fake_dispatch,
+            ):
+                apply_res = self.client.post(
+                    "/api/v1/portal/candidate/applications",
+                    json={"job_id": hr_job["id"]},
+                    headers=cand_hdrs,
+                )
+            self.assertEqual(apply_res.status_code, 201, apply_res.get_json())
+            self.assertEqual(len(dispatched), 1)
+            self.assertEqual(dispatched[0]["method"], "sendDocument")
+            self.assertEqual(dispatched[0]["payload"]["chat_id"], "-100555555")
+            self.assertEqual(dispatched[0]["payload"]["message_thread_id"], 88)
+            self.assertEqual(dispatched[0]["filename"], "sokha_cv.pdf")
+        finally:
+            for p in created_files:
+                p.unlink(missing_ok=True)
+
+    def test_dynamic_telegram_topic_on_job_department_create_and_sync(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        self.app.config["TELEGRAM_DEFAULT_CHAT_ID"] = "-100777888"
+
+        created_topics: list[dict] = []
+
+        def fake_topic_api(bot_token, method, payload=None, file_path=None, filename=None):
+            if method == "createForumTopic":
+                created_topics.append(payload)
+                return {
+                    "ok": True,
+                    "result": {"message_thread_id": 200 + len(created_topics), "name": payload["name"]},
+                }
+            return {"ok": True, "result": {"message_id": 1}}
+
+        # 1. Creating a job_department automatically creates its Telegram topic
+        with patch(
+            "recrument_management_app.services.telegram_service.send_telegram_request",
+            side_effect=fake_topic_api,
+        ):
+            res = self.client.post(
+                "/api/v1/master-data",
+                json={
+                    "category": "job_department",
+                    "code": "LOGISTICS_OPS",
+                    "label": "Logistics",
+                    "is_active": True,
+                },
+                headers=admin,
+            )
+        self.assertEqual(res.status_code, 201, res.get_json())
+        body = res.get_json()
+        self.assertEqual(body["telegram_topic"]["status"], "created")
+        self.assertEqual(body["telegram_topic"]["channel"]["job_category"], "Logistics")
+        self.assertEqual(body["telegram_topic"]["channel"]["topic_thread_id"], 201)
+
+        # 2. Creating an unmapped category when opt-out or offline leaves DB valid & can sync later
+        off_res = self.client.post(
+            "/api/v1/master-data",
+            json={
+                "category": "job_department",
+                "code": "CYBER_SEC",
+                "label": "Cybersecurity",
+                "is_active": True,
+                "auto_create_telegram_topic": False,
+            },
+            headers=admin,
+        )
+        self.assertEqual(off_res.status_code, 201)
+        self.assertNotIn("telegram_topic", off_res.get_json())
+
+        # Sync creates missing topics (seeded departments + Cybersecurity) without duplicating Logistics
+        with patch(
+            "recrument_management_app.services.telegram_service.send_telegram_request",
+            side_effect=fake_topic_api,
+        ):
+            sync_res = self.client.post("/api/v1/telegram/channels/sync-categories", headers=admin)
+        self.assertEqual(sync_res.status_code, 200, sync_res.get_json())
+        sync_body = sync_res.get_json()
+        created_names = {c["job_category"] for c in sync_body["created"]}
+        existing_names = {c["job_category"] for c in sync_body["existing"]}
+        self.assertIn("Cybersecurity", created_names)
+        self.assertIn("Logistics", existing_names)
+
+        # 3. Network error during master-data create must still succeed cleanly
+        with patch(
+            "recrument_management_app.services.telegram_service.send_telegram_request",
+            side_effect=OSError("Telegram unreachable"),
+        ):
+            res_err = self.client.post(
+                "/api/v1/master-data",
+                json={
+                    "category": "job_department",
+                    "code": "QA_TESTING",
+                    "label": "QA Testing",
+                    "is_active": True,
+                },
+                headers=admin,
+            )
+        self.assertEqual(res_err.status_code, 201)
+        self.assertEqual(res_err.get_json()["telegram_topic"]["status"], "failed")
 
 
 if __name__ == "__main__":

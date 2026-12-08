@@ -31,6 +31,7 @@ from recrument_management_app.models.foundation import (
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.soft_delete import apply_deleted_filter
+from recrument_management_app.services.telegram_service import ensure_telegram_topic_for_category
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -367,8 +368,21 @@ def create_master_data():
     db.session.add(item)
     db.session.flush()
     record_audit_log("master_data", "create", item.id, None, item.to_dict())
+
+    telegram_topic = None
+    raw_body = request.get_json(silent=True) or {}
+    if (
+        dto.category == "job_department"
+        and dto.is_active
+        and raw_body.get("auto_create_telegram_topic", True) is not False
+    ):
+        telegram_topic = ensure_telegram_topic_for_category(dto.label)
+
     db.session.commit()
-    return jsonify(item.to_dict()), 201
+    payload = item.to_dict()
+    if telegram_topic is not None:
+        payload["telegram_topic"] = telegram_topic
+    return jsonify(payload), 201
 
 
 @admin_bp.patch("/master-data/<int:item_id>")
@@ -384,8 +398,20 @@ def update_master_data(item_id: int):
         abort(400, description="No valid fields provided for update.")
 
     record_audit_log("master_data", "update", item.id, diff["before"], diff["after"])
+    telegram_topic = None
+    raw_body = request.get_json(silent=True) or {}
+    if (
+        item.category == "job_department"
+        and item.is_active
+        and raw_body.get("auto_create_telegram_topic", True) is not False
+    ):
+        telegram_topic = ensure_telegram_topic_for_category(item.label)
+
     db.session.commit()
-    return jsonify(item.to_dict()), 200
+    payload = item.to_dict()
+    if telegram_topic is not None:
+        payload["telegram_topic"] = telegram_topic
+    return jsonify(payload), 200
 
 
 # --- Audit Logs ---

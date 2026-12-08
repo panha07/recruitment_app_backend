@@ -47,6 +47,7 @@ from recrument_management_app.services.recruitment_service import (
     transition_application_stage,
 )
 from recrument_management_app.services.selection_service import respond_to_offer
+from recrument_management_app.services.telegram_service import save_uploaded_cv_file
 
 portals_bp = Blueprint("portals", __name__)
 
@@ -195,15 +196,34 @@ def update_candidate_portal_profile():
     return jsonify(candidate.to_dict()), 200
 
 
+@portals_bp.get("/portal/candidate/documents")
+@require_portal("candidate")
+def list_candidate_portal_documents():
+    docs = (
+        CandidateDocument.query.filter_by(candidate_id=g.current_user.candidate_id)
+        .order_by(CandidateDocument.id.desc())
+        .all()
+    )
+    return jsonify({"items": [d.to_dict() for d in docs]}), 200
+
+
 @portals_bp.post("/portal/candidate/documents")
 @require_portal("candidate")
 def upload_candidate_portal_document():
-    dto = CandidateDocumentCreateDTO.from_request()
+    if request.files and "file" in request.files:
+        filename, storage_key = save_uploaded_cv_file(request.files["file"], g.current_user.candidate_id)
+        doc_type = str(request.form.get("doc_type") or "cv").strip() or "cv"
+    else:
+        dto = CandidateDocumentCreateDTO.from_request()
+        doc_type = dto.doc_type
+        filename = dto.filename
+        storage_key = dto.storage_key
+
     doc = CandidateDocument(
         candidate_id=g.current_user.candidate_id,
-        doc_type=dto.doc_type,
-        filename=dto.filename,
-        storage_key=dto.storage_key,
+        doc_type=doc_type,
+        filename=filename,
+        storage_key=storage_key,
         uploaded_by_id=g.current_user.id,
     )
     db.session.add(doc)
