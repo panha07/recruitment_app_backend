@@ -3,7 +3,8 @@
 import { HomeJobCarousel } from "./HomeJobCarousel";
 import { JobIcon } from "./JobIcon";
 import { usePublicLanguage } from "./usePublicLanguage";
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gsap } from "gsap";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -88,6 +89,53 @@ export function HomeView() {
   const [province, setProvince] = useState("all");
   const [department, setDepartment] = useState("all");
   const [featuredDept, setFeaturedDept] = useState("all");
+
+  const heroIntroRef = useRef<HTMLDivElement>(null);
+  const heroToolsRef = useRef<HTMLDivElement>(null);
+  const homeSectionsRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const heroIntro = heroIntroRef.current;
+    const heroTools = heroToolsRef.current;
+    const homeSections = homeSectionsRef.current;
+    if (!heroIntro || !heroTools || !homeSections) return;
+
+    const motion = gsap.matchMedia();
+    motion.add("(prefers-reduced-motion: no-preference)", (context) => {
+      gsap.from(heroIntro.children, {
+        opacity: 0,
+        y: 14,
+        duration: 0.55,
+        stagger: 0.08,
+        ease: "power2.out",
+        clearProps: "opacity,transform",
+      });
+
+      const reveal = context.add("reveal", (target: Element) => {
+        gsap.from(target, {
+          opacity: 0.35,
+          y: 12,
+          duration: 0.45,
+          ease: "power2.out",
+          clearProps: "opacity,transform",
+        });
+      });
+
+      const observer = new IntersectionObserver((entries) => {
+        for (const { isIntersecting, target } of entries) {
+          if (!isIntersecting) continue;
+          observer.unobserve(target);
+          if (!target.contains(document.activeElement)) reveal(target);
+        }
+      });
+
+      for (const element of heroTools.children) observer.observe(element);
+      homeSections.querySelectorAll("[data-home-reveal]").forEach((element) => observer.observe(element));
+      return () => observer.disconnect();
+    });
+
+    return () => motion.revert();
+  }, []);
 
   const { departments, departmentDetails, locations, topDepartments, topLocations } = useMemo(() => {
     const deptMap = new Map<string, number>();
@@ -187,7 +235,7 @@ export function HomeView() {
     <PublicShell openJobsCount={jobs.length}>
       {/* Hero */}
       <section className="career-hero career-hero--home" aria-labelledby="home-title">
-        <div className="career-frame career-hero__inner">
+        <div className="career-frame career-hero__inner" ref={heroIntroRef}>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
             <span className="pill pill--accent">
               <Sparkles size={13} strokeWidth={2} /> {t("Permanent-Placement Recruitment")}
@@ -213,7 +261,7 @@ export function HomeView() {
 
         <HomeJobCarousel jobs={jobs.slice(0, 6)} />
 
-        <div className="career-frame career-hero__inner career-hero__tools">
+        <div className="career-frame career-hero__inner career-hero__tools" ref={heroToolsRef}>
           <form className="pub-search career-search" onSubmit={handleHeroSearch} role="search">
             <div className="pub-search__field">
               <Search size={17} strokeWidth={1.8} aria-hidden="true" />
@@ -286,10 +334,10 @@ export function HomeView() {
         </div>
       </section>
 
-      <div className="career-frame career-home">
+      <div className="career-frame career-home" ref={homeSectionsRef}>
         {/* Featured Jobs with Live Department Tabs */}
         <section className="pub-section" id="featured-jobs">
-          <div className="pub-section__head">
+          <div className="pub-section__head" data-home-reveal>
             <div>
               <h2>{t("Featured open positions")}</h2>
               <p className="muted">
@@ -327,28 +375,30 @@ export function HomeView() {
             </div>
           )}
 
-          {featuredJobs.length > 0 ? (
-            <div className="career-featured">
-              {featuredJobs.map((job) => (
-                <PublicJobCard
-                  key={job.id}
-                  job={job}
-                  applied={appliedJobIds.has(job.id)}
-                  applying={applyingId === job.id}
-                  onApply={() => void handleApply(job)}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="card" style={{ padding: 24 }}>
-              <p className="muted">{t("No positions match this department right now.")}</p>
-            </div>
-          )}
+          <div data-home-reveal>
+            {featuredJobs.length > 0 ? (
+              <div className="career-featured">
+                {featuredJobs.map((job) => (
+                  <PublicJobCard
+                    key={job.id}
+                    job={job}
+                    applied={appliedJobIds.has(job.id)}
+                    applying={applyingId === job.id}
+                    onApply={() => void handleApply(job)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="card" style={{ padding: 24 }}>
+                <p className="muted">{t("No positions match this department right now.")}</p>
+              </div>
+            )}
+          </div>
         </section>
 
         {/* How Kindro Works */}
         <section className="pub-section" aria-labelledby="flow-title">
-          <div className="pub-section__head">
+          <div className="pub-section__head" data-home-reveal>
             <div>
               <h2 id="flow-title">{t("How Kindro Talent works")}</h2>
               <p className="muted">
@@ -358,7 +408,7 @@ export function HomeView() {
           </div>
           <div className="pub-flow-grid">
             {PLACEMENT_STEPS.map((step) => (
-              <div key={step.num} className="pub-flow-step">
+              <div key={step.num} className="pub-flow-step" data-home-reveal>
                 <span className="pub-flow-step__num">{step.num}</span>
                 <b style={{ fontSize: "var(--fs-lg)" }}>{t(step.title)}</b>
                 <p className="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5 }}>
@@ -474,7 +524,7 @@ export function HomeView() {
 
         {/* Dual Portals */}
         <section className="pub-portals-grid career-portals" id="employers">
-          <div className="card">
+          <div className="card" data-home-reveal>
             <span className="pill pill--good">
               <Users size={13} strokeWidth={2} /> {t("For Candidates")}
             </span>
@@ -496,7 +546,7 @@ export function HomeView() {
             </div>
           </div>
 
-          <div className="card">
+          <div className="card" data-home-reveal>
             <span className="pill pill--accent">
               <ShieldCheck size={13} strokeWidth={2} /> {t("For Employers & Staff")}
             </span>

@@ -3488,18 +3488,22 @@ input, select, textarea {
 
 .home-job-carousel {
   position: relative;
+  container-type: inline-size;
   overflow: clip;
   margin-top: 4px;
   padding-bottom: 6px;
   --cord: color-mix(in srgb, var(--muted) 53%, transparent);
+  --cord-radius-x: max(100cqw, 1120px);
+  --cord-radius-y: 180px;
+  --cord-center-y: -131px;
 }
 
 .home-job-carousel__line {
   position: absolute;
-  top: -311px;
+  top: calc(var(--cord-center-y) - var(--cord-radius-y));
   left: 50%;
-  width: max(200%, 2240px);
-  height: 360px;
+  width: calc(2 * var(--cord-radius-x));
+  height: calc(2 * var(--cord-radius-y));
   transform: translateX(-50%);
   border: 1px solid var(--cord);
   border-radius: 50%;
@@ -3513,6 +3517,16 @@ input, select, textarea {
   gap: clamp(12px, 2vw, 28px);
   width: min(100% - 72px, 1090px);
   margin-inline: auto;
+  /* Trim the hangers along the same ellipse that draws the cord. */
+  mask-image: radial-gradient(
+    ellipse var(--cord-radius-x) var(--cord-radius-y) at 50% var(--cord-center-y),
+    transparent 99.5%,
+    black 100%
+  );
+  mask-clip: no-clip;
+  mask-position: center top;
+  mask-repeat: no-repeat;
+  mask-size: calc(100% + 64px) calc(100% + 32px);
 }
 
 .home-job-carousel__slot {
@@ -3543,9 +3557,9 @@ input, select, textarea {
 }
 
 .home-job-carousel__slot::before {
-  top: var(--drop);
+  top: 0;
   width: 1px;
-  height: 46px;
+  height: calc(var(--drop) + 46px);
   background: var(--cord);
   transform: translateX(-50%) rotate(calc(var(--tilt) * -1));
   transform-origin: bottom;
