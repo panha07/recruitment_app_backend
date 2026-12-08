@@ -58,7 +58,7 @@ import {
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 import {
   CAMBODIA_PROVINCES,
   getDistrictsForProvince,
@@ -899,7 +899,7 @@ export function JobsView({
   );
 
   return (
-    <div>
+    <div className="admin-list-page">
       {/* Header */}
       <div className="phead">
         <div className="phead__text">
@@ -1020,6 +1020,20 @@ export function JobsView({
             />
           </>
         )}
+        <div className="admin-list-page-size">
+          <AdminPageSizeSelect
+            pageSize={tab === "deleted" ? deletedJobPageSize : jobPageSize}
+            onPageSizeChange={(size) => {
+              if (tab === "deleted") {
+                setDeletedJobPageSize(size);
+                setDeletedJobPage(1);
+              } else {
+                setJobPageSize(size);
+                setJobPage(1);
+              }
+            }}
+          />
+        </div>
       </div>
 
       {/* Jobs Table or Soft-Deleted Archive */}
@@ -1293,25 +1307,25 @@ export function JobsView({
           </table>
         )}
       </div>
-      {tab === "deleted" ? (
-        <AdminPagination
-          currentPage={deletedJobPage}
-          totalItems={filteredDeleted.length}
-          pageSize={deletedJobPageSize}
-          onPageChange={setDeletedJobPage}
-          onPageSizeChange={(size) => { setDeletedJobPageSize(size); setDeletedJobPage(1); }}
-          itemLabel="deleted jobs"
-        />
-      ) : (
-        <AdminPagination
-          currentPage={jobPage}
-          totalItems={filteredJobs.length}
-          pageSize={jobPageSize}
-          onPageChange={setJobPage}
-          onPageSizeChange={(size) => { setJobPageSize(size); setJobPage(1); }}
-          itemLabel="jobs"
-        />
-      )}
+      <div className="admin-list-pagination">
+        {tab === "deleted" ? (
+          <AdminPagination
+            currentPage={deletedJobPage}
+            totalItems={filteredDeleted.length}
+            pageSize={deletedJobPageSize}
+            onPageChange={setDeletedJobPage}
+            itemLabel="deleted jobs"
+          />
+        ) : (
+          <AdminPagination
+            currentPage={jobPage}
+            totalItems={filteredJobs.length}
+            pageSize={jobPageSize}
+            onPageChange={setJobPage}
+            itemLabel="jobs"
+          />
+        )}
+      </div>
 
       {/* Create / Edit Job Drawer */}
       {drawerOpen && (

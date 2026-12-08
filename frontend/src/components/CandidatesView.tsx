@@ -17,7 +17,7 @@ import {
 } from "@/lib/api";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const EMPTY_FORM: CandidatePayload = {
   full_name: "",
@@ -205,7 +205,7 @@ export function CandidatesView({
   };
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div className="admin-list-page" style={{ gap: 18 }}>
       <div className="phead">
         <div className="phead__text"><h1>Candidates</h1><p>Search and manage candidate profiles in the talent pool.</p></div>
         <div className="phead__actions">
@@ -258,6 +258,20 @@ export function CandidatesView({
           <button type="button" className={showDeleted ? "btn btn--primary" : "btn"} onClick={() => setShowDeleted((value) => !value)}>
             {showDeleted ? "Show talent pool" : `Deleted (${deletedCandidates.length})`}
           </button>
+          <div className="admin-list-page-size">
+            <AdminPageSizeSelect
+              pageSize={showDeleted ? deletedCandidatePageSize : candidatePageSize}
+              onPageSizeChange={(size) => {
+                if (showDeleted) {
+                  setDeletedCandidatePageSize(size);
+                  setDeletedCandidatePage(1);
+                } else {
+                  setCandidatePageSize(size);
+                  setCandidatePage(1);
+                }
+              }}
+            />
+          </div>
         </div>
 
         {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
@@ -325,25 +339,25 @@ export function CandidatesView({
             </table>
           )}
         </div>
-        {showDeleted ? (
-          <AdminPagination
-            currentPage={deletedCandidatePage}
-            totalItems={filteredDeletedCandidates.length}
-            pageSize={deletedCandidatePageSize}
-            onPageChange={setDeletedCandidatePage}
-            onPageSizeChange={(size) => { setDeletedCandidatePageSize(size); setDeletedCandidatePage(1); }}
-            itemLabel="deleted candidates"
-          />
-        ) : (
-          <AdminPagination
-            currentPage={candidatePage}
-            totalItems={candidates.length}
-            pageSize={candidatePageSize}
-            onPageChange={setCandidatePage}
-            onPageSizeChange={(size) => { setCandidatePageSize(size); setCandidatePage(1); }}
-            itemLabel="candidates"
-          />
-        )}
+        <div className="admin-list-pagination">
+          {showDeleted ? (
+            <AdminPagination
+              currentPage={deletedCandidatePage}
+              totalItems={filteredDeletedCandidates.length}
+              pageSize={deletedCandidatePageSize}
+              onPageChange={setDeletedCandidatePage}
+              itemLabel="deleted candidates"
+            />
+          ) : (
+            <AdminPagination
+              currentPage={candidatePage}
+              totalItems={candidates.length}
+              pageSize={candidatePageSize}
+              onPageChange={setCandidatePage}
+              itemLabel="candidates"
+            />
+          )}
+        </div>
       </>}
 
       {formOpen && (

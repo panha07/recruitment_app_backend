@@ -1,32 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
-import Image from "next/image";
+import { ArrowLeft, ArrowRight, Newspaper } from "lucide-react";
 import Link from "next/link";
 import {
-  BLOG_CATEGORIES, BLOG_PAGE_SIZE, fetchBlogPost, fetchBlogPosts,
+  ApiError, BLOG_CATEGORIES, BLOG_PAGE_SIZE, fetchBlogPost, fetchBlogPosts,
   type BlogCategory, type BlogPost, type BlogPostSummary,
 } from "@/lib/api";
+import { BlogCover } from "./BlogCover";
+import { PublicNotFoundView } from "./PublicNotFoundView";
 import { PublicShell } from "./PublicShell";
 import { usePublicLanguage } from "./usePublicLanguage";
-
-const fallbackPhotos = {
-  company_activity: ["/hero-jobs/people.webp", "/hero-jobs/operations.webp"],
-  csr: ["/hero-jobs/creative.webp", "/hero-jobs/sales.webp"],
-};
-
-function BlogCover({ post, sizes }: { post: BlogPostSummary; sizes: string }) {
-  const [failed, setFailed] = useState(false);
-  const photos = fallbackPhotos[post.category];
-  const src = !failed && post.cover_url ? post.cover_url : photos[post.id % photos.length];
-  return (
-    <div className="blog-cover">
-      <Image src={src} alt="" fill sizes={sizes} unoptimized
-        referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-    </div>
-  );
-}
 
 function PostDetails({ post }: { post: BlogPostSummary }) {
   const { language } = usePublicLanguage();
@@ -79,61 +63,65 @@ export function PublicBlogList() {
 
   return (
     <PublicShell>
-      <main className="pub-wrap blog-public">
-        <header className="blog-index-header">
+      <header className="career-hero career-hero--jobs">
+        <div className="career-frame career-hero__inner">
           <h1>{t("Company Activities & CSR")}</h1>
           <p>{t("Updates from our team and the communities we work with.")}</p>
-        </header>
-        <div className="blog-category-filters" role="group" aria-label={t("Category")}>
-          <button type="button" aria-pressed={category === ""} onClick={() => chooseCategory("")}>
-            {t("All posts")}
-          </button>
-          {(Object.keys(BLOG_CATEGORIES) as BlogCategory[]).map((key) => (
-            <button key={key} type="button" aria-pressed={category === key} onClick={() => chooseCategory(key)}>
-              {t(BLOG_CATEGORIES[key])}
+          <div className="blog-category-filters" role="group" aria-label={t("Category")}>
+            <button className="chip" type="button" aria-pressed={category === ""} onClick={() => chooseCategory("")}>
+              {t("All posts")}
             </button>
-          ))}
+            {(Object.keys(BLOG_CATEGORIES) as BlogCategory[]).map((key) => (
+              <button className="chip" key={key} type="button" aria-pressed={category === key} onClick={() => chooseCategory(key)}>
+                {t(BLOG_CATEGORIES[key])}
+              </button>
+            ))}
+          </div>
         </div>
-        {failed ? <p role="alert">{t("Could not load posts.")} <button className="btn" type="button" onClick={() => {
+      </header>
+      <div className="career-frame blog-public">
+        {failed ? <p className="blog-status" role="alert">{t("Could not load posts.")} <button className="btn" type="button" onClick={() => {
           setFailed(false);
           setRevision((value) => value + 1);
         }}>{t("Retry")}</button></p>
-          : !result ? <p role="status">{t("Loading posts…")}</p>
-          : result.items.length === 0 ? <p className="card">{t("No posts in this view.")}</p>
-          : <div className="blog-grid">
-              {result.items.map((post, index) => {
-                const featured = page === 1 && index === 0;
-                return (
-                  <article className={`blog-preview${featured ? " blog-preview--featured" : ""}`} key={post.id}>
-                    <BlogCover post={post} sizes={featured ? "(max-width: 700px) 100vw, 55vw" : "(max-width: 600px) 100vw, (max-width: 900px) 50vw, 33vw"} />
-                    <div className="blog-preview-content">
-                      <span className="blog-category">{t(BLOG_CATEGORIES[post.category])}</span>
-                      <h2><Link href={`/blog/${post.id}`}>{post.title}</Link></h2>
-                      <p className="blog-excerpt">{post.summary}</p>
-                      <PostDetails post={post} />
-                      <span className="blog-read-link" aria-hidden="true">
-                        {t("Read article")} <ArrowRight size={16} />
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
+          : !result ? <p className="blog-status" role="status">{t("Loading posts…")}</p>
+          : result.items.length === 0 ? <p className="blog-status">{t("No posts in this view.")}</p>
+          : <div className="career-featured">
+              {result.items.map((post) => (
+                <article className="card career-job blog-preview" key={post.id}>
+                  <div className="career-job__top">
+                    <span className="career-icon" aria-hidden="true"><Newspaper size={20} /></span>
+                    <span className="pill pill--plain">{t(BLOG_CATEGORIES[post.category])}</span>
+                  </div>
+                  <h2><Link href={`/blog/${post.id}`}>{post.title}</Link></h2>
+                  <p className="blog-excerpt">{post.summary}</p>
+                  <div className="blog-preview-footer">
+                    <PostDetails post={post} />
+                    <span className="btn btn--sm" aria-hidden="true">
+                      {t("Read article")} <ArrowRight size={14} />
+                    </span>
+                  </div>
+                </article>
+              ))}
             </div>}
         {result && result.total > BLOG_PAGE_SIZE && (
-          <nav className="blog-toolbar" aria-label={t("Blog pagination")}>
+          <nav className="blog-pagination" aria-label={t("Blog pagination")}>
             <button type="button" className="btn" disabled={page === 1} onClick={() => goToPage(page - 1)}>{t("Previous")}</button>
             <button type="button" className="btn" disabled={page * BLOG_PAGE_SIZE >= result.total} onClick={() => goToPage(page + 1)}>{t("Next")}</button>
           </nav>
         )}
-      </main>
+      </div>
     </PublicShell>
   );
 }
 
+const RELATED_POST_LIMIT = 3;
+
 export function PublicBlogArticle({ id }: { id: string }) {
   const { t } = usePublicLanguage();
   const [post, setPost] = useState<BlogPost>();
-  const [failed, setFailed] = useState(false);
+  const [relatedPosts, setRelatedPosts] = useState<BlogPostSummary[]>([]);
+  const [failure, setFailure] = useState<"not-found" | "unavailable">();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,27 +129,97 @@ export function PublicBlogArticle({ id }: { id: string }) {
       .then((data) => {
         if (!controller.signal.aborted) setPost(data);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setFailure(error instanceof ApiError && error.status === 404 ? "not-found" : "unavailable");
       });
     return () => controller.abort();
   }, [id]);
 
+  useEffect(() => {
+    if (!post) return;
+    const controller = new AbortController();
+
+    async function loadRelatedPosts(currentPost: BlogPost) {
+      const { signal } = controller;
+      const { items } = await fetchBlogPosts(1, currentPost.category, false, signal);
+      if (signal.aborted) return;
+
+      const matches = items.filter((item) => item.id !== currentPost.id).slice(0, RELATED_POST_LIMIT);
+      setRelatedPosts(matches);
+      if (matches.length === RELATED_POST_LIMIT) return;
+
+      const { items: recent } = await fetchBlogPosts(1, "", false, signal);
+      if (signal.aborted) return;
+
+      const otherPosts = recent.filter((item) => item.id !== currentPost.id && item.category !== currentPost.category);
+      setRelatedPosts([...matches, ...otherPosts].slice(0, RELATED_POST_LIMIT));
+    }
+
+    // A failed sidebar request should leave the article and any loaded matches visible.
+    void loadRelatedPosts(post).catch(() => {});
+    return () => controller.abort();
+  }, [post]);
+
+  if (failure === "not-found") return <PublicNotFoundView missingPost />;
+
   return (
     <PublicShell>
-      <main className="pub-wrap blog-public blog-article">
-        <Link className="btn" href="/blog"><ArrowLeft size={16} aria-hidden="true" />{t("Back to blog")}</Link>
-        {failed ? <p role="alert">{t("This post is unavailable.")}</p>
-          : !post ? <p role="status">{t("Loading post…")}</p>
-          : <article>
-              <span className="blog-category">{t(BLOG_CATEGORIES[post.category])}</span>
-              <h1>{post.title}</h1>
-              <p className="blog-article-summary">{post.summary}</p>
-              <PostDetails post={post} />
-              <BlogCover post={post} sizes="(max-width: 850px) 100vw, 800px" />
-              <div className="blog-article-body">{post.body}</div>
-            </article>}
-      </main>
+      <div className="pub-wrap blog-article">
+        <div className="blog-article-navigation">
+          <nav className="daysum" aria-label={t("Breadcrumb")}>
+            <Link href="/">{t("Home")}</Link>
+            <i aria-hidden="true" />
+            <Link href="/blog">{t("Blog")}</Link>
+            {post && <>
+              <i aria-hidden="true" />
+              <span className="muted" aria-current="page">{post.title}</span>
+            </>}
+          </nav>
+          <Link className="btn btn--sm" href="/blog">
+            <ArrowLeft size={14} aria-hidden="true" /> {t("Back to blog")}
+          </Link>
+        </div>
+        {failure ? <p className="card" role="alert">{t("This post is unavailable.")}</p>
+          : !post ? <p className="card" role="status">{t("Loading post…")}</p>
+          : <div className={relatedPosts.length ? "pub-detail-grid" : undefined}>
+              <article className="card pub-job-detail__info" aria-labelledby="blog-article-title">
+                <header className="blog-article-header">
+                  <div className="blog-article-category">
+                    <span className="career-icon" aria-hidden="true"><Newspaper size={16} /></span>
+                    <span className="pill pill--plain">{t(BLOG_CATEGORIES[post.category])}</span>
+                  </div>
+                  <h1 id="blog-article-title">{post.title}</h1>
+                  <p className="blog-article-summary">{post.summary}</p>
+                  <PostDetails post={post} />
+                </header>
+                <hr className="blog-article-divider" />
+                <BlogCover post={post} sizes="(max-width: 800px) 100vw, (max-width: 1120px) 58vw, (max-width: 1440px) 65vw, 900px" />
+                <div className="pub-prose blog-article-body">{post.body}</div>
+              </article>
+              {relatedPosts.length > 0 && (
+                <aside className="pub-detail-sticky">
+                  <section className="card pub-job-detail__related" aria-labelledby="related-posts-title">
+                    <div className="blog-related-heading">
+                      <h2 id="related-posts-title">{t("Related posts")}</h2>
+                      <Link href="/blog" className="btn btn--sm">{t("View all")}</Link>
+                    </div>
+                    <div className="pub-job-detail__related-list">
+                      {relatedPosts.map((related) => (
+                        <Link key={related.id} href={`/blog/${related.id}`} className="pub-job-detail__related-item blog-related-item">
+                          <BlogCover post={related} sizes="72px" thumbnail />
+                          <span className="blog-related-item__text">
+                            <b>{related.title}</b>
+                            <small className="muted">{t(BLOG_CATEGORIES[related.category])}</small>
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
+                </aside>
+              )}
+            </div>}
+      </div>
     </PublicShell>
   );
 }

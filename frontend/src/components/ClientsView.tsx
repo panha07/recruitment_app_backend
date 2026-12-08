@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, FileText, ImageUp, Plus, RefreshCw, Save, Search, UploadCloud, X } from "lucide-react";
+import { Building2, CheckCircle2, FileText, ImageUp, Pencil, Plus, RefreshCw, Save, Search, UploadCloud, X } from "lucide-react";
 import {
   ClientCreatePayload,
   ClientItem,
@@ -13,9 +13,22 @@ import {
 } from "@/lib/api";
 import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "", logo_url: "", company_email: "", telegram: "", contact_person: "", referral_source: "", agreement_file_url: "" };
+const CLIENT_STATUSES = [
+  { value: "all", label: "All clients" },
+  { value: "active", label: "Active" },
+  { value: "draft", label: "Drafts" },
+  { value: "inactive", label: "Inactive" },
+  { value: "suspended", label: "Suspended" },
+];
+const CLIENT_STATUS_PILLS: Record<string, string> = {
+  active: "pill--good",
+  draft: "pill--warn",
+  suspended: "pill--bad",
+};
+
 type ClientDraft = { form: ClientCreatePayload };
 
 export function ClientsView({
@@ -93,7 +106,6 @@ export function ClientsView({
     () => filteredClients.slice((clientPage - 1) * clientPageSize, clientPage * clientPageSize),
     [clientPage, clientPageSize, filteredClients]
   );
-  useEffect(() => setClientPage(1), [search, statusFilter, industryFilter]);
 
   const startEdit = (client: ClientItem) => {
     setEditingId(client.id);
@@ -183,17 +195,23 @@ export function ClientsView({
   };
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
-      <div className="phead">
+    <div className="admin-list-page">
+      <header className="phead">
         <div className="phead__text">
           <h1>Clients</h1>
-          <p>Manage client accounts from the recruitment API.</p>
+          {isLiveConnected && clients.length > 0 && (
+            <p className="daysum">
+              <span>{clients.length} {clients.length === 1 ? "client" : "clients"}</span>
+              <i aria-hidden="true" />
+              <span>{clients.filter((client) => client.status === "active").length} active</span>
+            </p>
+          )}
         </div>
         <div className="phead__actions">
           {isLiveConnected ? (
             <>
-              <button type="button" className="btn" onClick={() => void loadClients()} disabled={loading}>
-                <RefreshCw size={15} /> {loading ? "Loading..." : "Refresh"}
+              <button type="button" className="ibtn admin-list-refresh" onClick={() => void loadClients()} disabled={loading} title="Reload clients" aria-label="Reload clients">
+                <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" className={loading ? "animate-spin" : undefined} />
               </button>
               <button type="button" className="btn btn--primary" onClick={startCreate}>
                 <Plus size={15} /> Add client
@@ -203,7 +221,7 @@ export function ClientsView({
             <button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button>
           )}
         </div>
-      </div>
+      </header>
 
       {!isLiveConnected ? (
         <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}>
@@ -214,27 +232,19 @@ export function ClientsView({
         </section>
       ) : (
         <>
+          <div className="tabs client-directory-tabs" role="group" aria-label="Client status filter">
+            {CLIENT_STATUSES.map(({ value, label }) => (
+              <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => { setStatusFilter(value); setClientPage(1); }}>
+                <span>{label}</span>
+                <span className="badge">{value === "all" ? clients.length : clients.filter((client) => client.status === value).length}</span>
+              </button>
+            ))}
+          </div>
           <div className="toolbar">
             <div className="toolbar__search inwrap">
               <Search size={16} strokeWidth={1.8} />
-              <input className="input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search client name, code, industry, or address..." />
+              <input className="input" value={search} onChange={(event) => { setSearch(event.target.value); setClientPage(1); }} aria-label="Search clients by name, code, industry, or address" placeholder="Search clients…" />
             </div>
-            <SearchableSelect
-              autoWidth
-              pill
-              ariaLabel="Filter clients by status"
-              placeholder="All statuses"
-              searchPlaceholder="Search status..."
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={[
-                { value: "all", label: "All statuses" },
-                { value: "active", label: "Active" },
-                { value: "draft", label: "Draft" },
-                { value: "inactive", label: "Inactive" },
-                { value: "suspended", label: "Suspended" },
-              ]}
-            />
             <SearchableSelect
               autoWidth
               pill
@@ -242,52 +252,71 @@ export function ClientsView({
               placeholder="All industries"
               searchPlaceholder="Search industry..."
               value={industryFilter}
-              onChange={setIndustryFilter}
+              onChange={(value) => { setIndustryFilter(value); setClientPage(1); }}
               options={[{ value: "all", label: "All industries" }, ...industryOptions.map((industry) => ({ value: industry, label: industry }))]}
             />
+            <div className="admin-list-page-size">
+              <AdminPageSizeSelect pageSize={clientPageSize} onPageSizeChange={(size) => { setClientPageSize(size); setClientPage(1); }} />
+            </div>
           </div>
-          <section className="card" style={{ padding: 0, overflow: "hidden" }}>
-            {loading && clients.length === 0 ? <div style={{ padding: 20 }}>Loading clients...</div> : filteredClients.length === 0 ? (
-              search || statusFilter !== "all" || industryFilter !== "all" ? <div style={{ padding: 22 }} className="muted">No clients match these filters.</div> :
-              <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><Building2 size={22} /><b>No clients yet</b><span className="muted">Add a client above to start building your CRM list.</span></div>
+          <section className="admin-card-grid" aria-label="Client accounts" aria-busy={loading}>
+            {filteredClients.length === 0 ? (
+              <p className="card muted admin-card-grid__empty">
+                {loading ? <span role="status">Loading clients…</span>
+                  : search || statusFilter !== "all" || industryFilter !== "all" ? "No clients match these filters."
+                  : "No clients yet. Add a client to start building your directory."}
+              </p>
             ) : paginatedClients.map((client) => (
-              <div key={client.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "15px 18px", borderBottom: "1px solid var(--line, rgba(120,120,120,.16))" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                  {client.logo_url ? (
-                    <img src={client.logo_url} alt={`${client.name} logo`} style={{ width: 38, height: 38, borderRadius: 10, objectFit: "contain", border: "1px solid var(--line)", background: "var(--well)" }} />
-                  ) : <span className="ibtn" aria-hidden="true"><Building2 size={17} /></span>}
-                  <span className="cell__text">
-                    <b>{client.name}</b>
-                    <small>{client.code} · {client.industry || "Industry not set"} · {client.status}</small>
-                    {(client.company_email || client.telegram || client.contact_person || client.referral_source) && (
-                      <small>
-                        {[client.company_email, client.telegram, client.contact_person, client.referral_source && `Referral: ${client.referral_source}`]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
+              <article className="card admin-record-card" key={client.id}>
+                <div className="admin-record-card__top">
+                  <div className="admin-record-card__icon" aria-hidden="true">
+                    <Building2 size={18} />
+                    {client.logo_url && (
+                      // Uploaded logos can originate from any configured storage host.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={client.logo_url} src={client.logo_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
                     )}
-                  </span>
+                  </div>
+                  <span className={`pill ${CLIENT_STATUS_PILLS[client.status] ?? "pill--plain"}`}>{client.status}</span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  {client.agreement_file_url && <a className="btn btn--sm" href={client.agreement_file_url} target="_blank" rel="noreferrer">Agreement</a>}
-                  <button type="button" className="btn btn--sm" onClick={() => startEdit(client)}>Edit</button>
+                <div>
+                  <h2>{client.name}</h2>
+                  <p className="muted">{client.industry || "Industry not set"}</p>
                 </div>
-              </div>
+                {(client.company_email || client.telegram || client.contact_person || client.referral_source) && (
+                  <p className="muted">
+                    {[client.company_email, client.telegram, client.contact_person, client.referral_source && `Referral: ${client.referral_source}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+                <div className="admin-record-card__footer">
+                  <small className="muted">{client.code}</small>
+                  <div className="admin-record-card__actions">
+                    {client.agreement_file_url && <a className="btn btn--sm" href={client.agreement_file_url} target="_blank" rel="noreferrer" aria-label={`Agreement for ${client.name}`}>Agreement</a>}
+                    <button type="button" className="btn btn--sm" aria-label={`Edit ${client.name}`} onClick={() => startEdit(client)}><Pencil size={14} aria-hidden="true" /> Edit</button>
+                  </div>
+                </div>
+              </article>
             ))}
           </section>
-          <AdminPagination
-            currentPage={clientPage}
-            totalItems={filteredClients.length}
-            pageSize={clientPageSize}
-            onPageChange={setClientPage}
-            onPageSizeChange={(size) => { setClientPageSize(size); setClientPage(1); }}
-            itemLabel="clients"
-          />
         </>
       )}
 
       {error && !drawerOpen && isLiveConnected && (
         <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>
+      )}
+
+      {isLiveConnected && filteredClients.length > 0 && (
+        <div className="admin-list-pagination">
+          <AdminPagination
+            currentPage={clientPage}
+            totalItems={filteredClients.length}
+            pageSize={clientPageSize}
+            onPageChange={setClientPage}
+            itemLabel="clients"
+          />
+        </div>
       )}
 
       {drawerOpen && (

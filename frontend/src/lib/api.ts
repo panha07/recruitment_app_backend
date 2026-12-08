@@ -419,6 +419,12 @@ export interface JobCreatePayload {
   is_public?: boolean;
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getStoredToken();
   const isFormData =
@@ -440,7 +446,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep the response body when the API doesn't return JSON.
     }
-    throw new Error(message || `HTTP ${res.status}`);
+    throw new ApiError(message || `HTTP ${res.status}`, res.status);
   }
   if (res.status === 204) return {} as T;
   return (await res.json()) as T;
@@ -1359,10 +1365,19 @@ const ADMIN_BLOG = "/api/v1/admin/blog/posts";
 const PUBLIC_BLOG = "/api/v1/public/blog/posts";
 export const BLOG_PAGE_SIZE = 10;
 
-export function fetchBlogPosts(page: number, category: BlogCategory | "", admin = false, signal?: AbortSignal) {
+export function fetchBlogPosts(page: number, category: BlogCategory | "", admin = false, signal?: AbortSignal, options?: {
+  pageSize?: number;
+  search?: string;
+  status?: BlogPostInput["status"] | "";
+}) {
   const params = new URLSearchParams({ page: String(page) });
   if (category) params.set("category", category);
-  return apiFetch<{ items: BlogPostSummary[]; total: number }>(
+  if (admin && options) {
+    if (options.pageSize !== undefined) params.set("per_page", String(options.pageSize));
+    if (options.search?.trim()) params.set("q", options.search.trim());
+    if (options.status) params.set("status", options.status);
+  }
+  return apiFetch<{ items: BlogPostSummary[]; total: number; status_counts?: Record<BlogPostInput["status"], number> }>(
     `${admin ? ADMIN_BLOG : PUBLIC_BLOG}?${params}`, { signal, cache: "no-store" }
   );
 }

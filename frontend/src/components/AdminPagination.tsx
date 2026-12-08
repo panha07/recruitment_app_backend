@@ -5,12 +5,28 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export const ADMIN_PAGE_SIZE = 10;
 
+export function AdminPageSizeSelect({
+  pageSize,
+  onPageSizeChange,
+}: {
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+}) {
+  return (
+    <label className="admin-pagination__size">
+      Rows
+      <select value={pageSize} onChange={(event) => onPageSizeChange(Number(event.target.value))} aria-label="Rows per page">
+        {[10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function AdminPagination({
   currentPage,
   totalItems,
   pageSize,
   onPageChange,
-  onPageSizeChange,
   itemLabel = "records",
   compact = false,
 }: {
@@ -18,7 +34,6 @@ export function AdminPagination({
   totalItems: number;
   pageSize: number;
   onPageChange: (page: number) => void;
-  onPageSizeChange: (size: number) => void;
   itemLabel?: string;
   compact?: boolean;
 }) {
@@ -36,12 +51,6 @@ export function AdminPagination({
   return (
     <nav className="admin-pagination" aria-label={`${itemLabel} pagination`}>
       <span className="admin-pagination__summary">Showing <b>{start}–{end}</b> of <b>{totalItems}</b> {itemLabel}</span>
-      {!compact && <label className="admin-pagination__size">
-        Rows
-        <select value={pageSize} onChange={(event) => onPageSizeChange(Number(event.target.value))} aria-label="Rows per page">
-          {[10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-        </select>
-      </label>}
       <div className="admin-pagination__controls">
         <button type="button" className="btn btn--sm" onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page <= 1} aria-label="Previous page">
           <ChevronLeft size={15} /> Previous

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 import { PublicBlogArticle } from "@/components/PublicBlogView";
+import { PublicNotFoundView } from "@/components/PublicNotFoundView";
 
 export default function BlogPostPage({ params }: { params: Promise<{ id: string }> }) {
   return (
@@ -12,6 +12,6 @@ export default function BlogPostPage({ params }: { params: Promise<{ id: string 
 
 async function BlogPostContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) notFound();
+  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) return <PublicNotFoundView missingPost />;
   return <PublicBlogArticle key={id} id={id} />;
 }

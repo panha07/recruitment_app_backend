@@ -16,7 +16,7 @@ import {
   transitionApplication,
 } from "@/lib/api";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
 
 const STAGES = ["applied", "screening", "shortlisted", "submitted", "interviewing", "offered", "accepted", "placed"];
 const STAGE_LABELS: Record<string, string> = {
@@ -62,6 +62,7 @@ export function PipelineView({
   const [candidates, setCandidates] = useState<CandidateItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
+  const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZE);
   const [jobFilter, setJobFilter] = useState("all");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [jobId, setJobId] = useState("");
@@ -216,7 +217,7 @@ export function PipelineView({
   }
 
   return (
-    <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+    <div className="admin-list-page" style={{ gap: 16, minWidth: 0 }}>
       <div className="phead">
         <div className="phead__text"><h1>ATS Pipeline</h1><p>{filtered.length} application{filtered.length === 1 ? "" : "s"} · drag a card to move it or use its stage menu.</p></div>
         <div className="phead__actions">
@@ -237,14 +238,17 @@ export function PipelineView({
           onChange={setJobFilter}
           options={[{ value: "all", label: "All jobs" }, ...jobs.map((job) => ({ value: String(job.id), label: job.title, sub: job.job_code }))]}
         />
+        <div className="admin-list-page-size">
+          <AdminPageSizeSelect pageSize={pageSize} onPageSizeChange={setPageSize} />
+        </div>
       </div>
 
       {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
 
       {loading && applications.length === 0 ? <section className="card" style={{ padding: 20 }}>Loading pipeline...</section> : (
-        <div className="pipeline-board" style={{ display: "flex", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
-          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} />)}
-          <StageColumn stage="outcomes" applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} />
+        <div className="pipeline-board" style={{ display: "flex", flex: "1 0 auto", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
+          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} pageSize={pageSize} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} />)}
+          <StageColumn stage="outcomes" pageSize={pageSize} applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} />
         </div>
       )}
 
@@ -321,6 +325,7 @@ export function PipelineView({
 
 function StageColumn({
   stage,
+  pageSize,
   applications,
   movingId,
   draggedId,
@@ -331,6 +336,7 @@ function StageColumn({
   onView,
 }: {
   stage: string;
+  pageSize: number;
   applications: KanbanApplication[];
   movingId: number | null;
   draggedId: number | null;
@@ -341,10 +347,9 @@ function StageColumn({
   onView: (application: KanbanApplication) => Promise<void>;
 }) {
   const [page, setPage] = useState(1);
-  const pageSize = ADMIN_PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(applications.length / pageSize));
   const visibleApplications = applications.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => setPage(1), [applications]);
+  useEffect(() => setPage(1), [applications, pageSize]);
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
@@ -356,7 +361,7 @@ function StageColumn({
         event.preventDefault();
         if (draggedId !== null && !isOutcome) onDrop();
       }}
-      style={{ flex: "0 0 260px", width: 260, minHeight: 320, borderRadius: 18, background: "var(--well)", padding: 12, display: "grid", gridTemplateRows: "auto 1fr", alignContent: "start", gap: 10 }}
+      style={{ flex: "0 0 260px", width: 260, minHeight: 320, borderRadius: 18, background: "var(--well)", padding: 12, display: "grid", gridTemplateRows: "auto 1fr auto", alignContent: "start", gap: 10 }}
     >
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "3px 3px 7px" }}>
         <b>{isOutcome ? "Outcomes" : STAGE_LABELS[stage]}</b><span className="badge">{applications.length}</span>
@@ -381,7 +386,6 @@ function StageColumn({
         totalItems={applications.length}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => undefined}
         itemLabel="applications"
       />
     </section>
