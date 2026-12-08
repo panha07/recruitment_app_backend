@@ -7,6 +7,7 @@ import {
   ApiError, BLOG_CATEGORIES, BLOG_PAGE_SIZE, fetchBlogPost, fetchBlogPosts,
   type BlogCategory, type BlogPost, type BlogPostSummary,
 } from "@/lib/api";
+import { Pagination } from "./AdminPagination";
 import { BlogCover } from "./BlogCover";
 import { PublicNotFoundView } from "./PublicNotFoundView";
 import { PublicShell } from "./PublicShell";
@@ -104,11 +105,18 @@ export function PublicBlogList() {
                 </article>
               ))}
             </div>}
-        {result && result.total > BLOG_PAGE_SIZE && (
-          <nav className="blog-pagination" aria-label={t("Blog pagination")}>
-            <button type="button" className="btn" disabled={page === 1} onClick={() => goToPage(page - 1)}>{t("Previous")}</button>
-            <button type="button" className="btn" disabled={page * BLOG_PAGE_SIZE >= result.total} onClick={() => goToPage(page + 1)}>{t("Next")}</button>
-          </nav>
+        {result && (
+          <Pagination
+            variant="simple"
+            hideWhenSinglePage
+            currentPage={page}
+            totalItems={result.total}
+            pageSize={BLOG_PAGE_SIZE}
+            onPageChange={goToPage}
+            ariaLabel={t("Blog pagination")}
+            previousLabel={t("Previous")}
+            nextLabel={t("Next")}
+          />
         )}
       </div>
     </PublicShell>

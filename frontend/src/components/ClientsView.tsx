@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, FileText, ImageUp, Pencil, Plus, RefreshCw, Save, Search, UploadCloud, X } from "lucide-react";
+import { Building2, CheckCircle2, FileText, ImageUp, Pencil, Plus, Save, Star, Trash2, UploadCloud, Users, X } from "lucide-react";
 import {
+  ClientContactItem,
   ClientCreatePayload,
   ClientItem,
   createClient,
@@ -11,11 +12,50 @@ import {
   uploadClientAsset,
   updateClient,
 } from "@/lib/api";
-import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
+import { readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { DraftNotice, EmptyState, FilterTabs, FilterToolbar, PageHeader, ResumeDraftButton } from "./AdminListControls";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPagination, usePagination } from "./AdminPagination";
 
-const EMPTY_FORM: ClientCreatePayload = { name: "", industry: "", company_reg: "", address: "", logo_url: "", company_email: "", telegram: "", contact_person: "", referral_source: "", agreement_file_url: "" };
+const EMPTY_CONTACT: ClientContactItem = { name: "", title: "", phone: "", is_primary: true };
+const EMPTY_FORM: ClientCreatePayload = {
+  name: "",
+  industry: "",
+  company_reg: "",
+  address: "",
+  logo_url: "",
+  company_email: "",
+  telegram: "",
+  contact_person: "",
+  contact_phone: "",
+  contact_position: "",
+  contacts: [{ ...EMPTY_CONTACT }],
+  referral_source: "",
+  agreement_file_url: "",
+};
+
+function hasClientDraftContent(draft: ClientDraft | null | undefined): boolean {
+  if (!draft?.form) return false;
+  const f = draft.form;
+  const hasAnyContact = (f.contacts ?? []).some(
+    (c) => Boolean(c.name?.trim() || c.phone?.trim() || c.title?.trim())
+  );
+  return Boolean(
+    f.name?.trim() ||
+      f.industry?.trim() ||
+      f.company_reg?.trim() ||
+      f.address?.trim() ||
+      f.company_email?.trim() ||
+      f.telegram?.trim() ||
+      f.contact_person?.trim() ||
+      f.contact_phone?.trim() ||
+      f.contact_position?.trim() ||
+      hasAnyContact ||
+      f.referral_source?.trim() ||
+      f.logo_url?.trim() ||
+      f.agreement_file_url?.trim()
+  );
+}
 const CLIENT_STATUSES = [
   { value: "all", label: "All clients" },
   { value: "active", label: "Active" },
@@ -44,8 +84,6 @@ export function ClientsView({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [industryFilter, setIndustryFilter] = useState("all");
-  const [clientPage, setClientPage] = useState(1);
-  const [clientPageSize, setClientPageSize] = useState(ADMIN_PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<ClientCreatePayload>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -54,21 +92,18 @@ export function ClientsView({
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "agreement" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const clientDraftKey = `kindro:client-create-draft:${getStoredUser()?.id ?? "guest"}`;
-  const [draftReady, setDraftReady] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const hasSavedDraft = useLocalDraftPresence<ClientDraft>(
+    clientDraftKey,
+    hasClientDraftContent
+  );
 
   useEffect(() => {
-    const draft = readLocalJson<ClientDraft>(clientDraftKey);
-    if (draft?.form && typeof draft.form.name === "string") {
-      setForm(draft.form);
-      setDrawerOpen(true);
+    if (!drawerOpen || editingId !== null) return;
+    if (hasClientDraftContent({ form })) {
+      writeLocalJson<ClientDraft>(clientDraftKey, { form });
     }
-    setDraftReady(true);
-  }, [clientDraftKey]);
-
-  useEffect(() => {
-    if (!draftReady || !drawerOpen || editingId !== null) return;
-    writeLocalJson<ClientDraft>(clientDraftKey, { form });
-  }, [clientDraftKey, draftReady, drawerOpen, editingId, form]);
+  }, [clientDraftKey, drawerOpen, editingId, form]);
 
   const loadClients = useCallback(async () => {
     if (!isLiveConnected) return;
@@ -102,13 +137,23 @@ export function ClientsView({
         .some((value) => value?.toLowerCase().includes(query));
     });
   }, [clients, industryFilter, search, statusFilter]);
-  const paginatedClients = useMemo(
-    () => filteredClients.slice((clientPage - 1) * clientPageSize, clientPage * clientPageSize),
-    [clientPage, clientPageSize, filteredClients]
-  );
+  const clientPagination = usePagination(filteredClients, {
+    resetKey: `${statusFilter}|${industryFilter}|${search}`,
+  });
 
   const startEdit = (client: ClientItem) => {
     setEditingId(client.id);
+    const initialContacts: ClientContactItem[] =
+      client.contacts && client.contacts.length > 0
+        ? client.contacts.map((c) => ({ ...c }))
+        : client.contact_person || client.contact_phone || client.contact_position
+          ? [{
+              name: client.contact_person || "",
+              phone: client.contact_phone || "",
+              title: client.contact_position || "",
+              is_primary: true,
+            }]
+          : [{ ...EMPTY_CONTACT }];
     setForm({
       name: client.name,
       industry: client.industry || "",
@@ -118,6 +163,9 @@ export function ClientsView({
       company_email: client.company_email || "",
       telegram: client.telegram || "",
       contact_person: client.contact_person || "",
+      contact_phone: client.contact_phone || "",
+      contact_position: client.contact_position || "",
+      contacts: initialContacts,
       referral_source: client.referral_source || "",
       agreement_file_url: client.agreement_file_url || "",
     });
@@ -134,9 +182,25 @@ export function ClientsView({
 
   const startCreate = () => {
     setEditingId(null);
+    setDraftRestored(false);
+    setForm(EMPTY_FORM);
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const resumeDraft = () => {
+    setEditingId(null);
+    setDraftRestored(true);
     setForm(readLocalJson<ClientDraft>(clientDraftKey)?.form ?? EMPTY_FORM);
     setError(null);
     setDrawerOpen(true);
+  };
+
+  const discardDraft = () => {
+    removeLocalValue(clientDraftKey);
+    setDraftRestored(false);
+    setForm(EMPTY_FORM);
+    onShowToast("Client draft discarded");
   };
 
   const saveClient = async (event: React.FormEvent) => {
@@ -148,7 +212,24 @@ export function ClientsView({
     setSaving(true);
     setError(null);
     try {
-      const payload = { ...form, name: form.name.trim() };
+      const cleanedContacts = (form.contacts ?? [])
+        .map((c) => ({
+          ...c,
+          name: c.name?.trim() || "",
+          phone: c.phone?.trim() || "",
+          title: c.title?.trim() || "",
+        }))
+        .filter((c) => Boolean(c.name));
+      const primary =
+        cleanedContacts.find((c) => c.is_primary) ?? cleanedContacts[0];
+      const payload: ClientCreatePayload = {
+        ...form,
+        name: form.name.trim(),
+        contacts: cleanedContacts,
+        contact_person: primary?.name || "",
+        contact_phone: primary?.phone || "",
+        contact_position: primary?.title || "",
+      };
       if (editingId !== null) {
         const updated = await updateClient(editingId, payload);
         setClients((current) => current.map((client) => client.id === updated.id ? updated : client));
@@ -196,32 +277,33 @@ export function ClientsView({
 
   return (
     <div className="admin-list-page">
-      <header className="phead">
-        <div className="phead__text">
-          <h1>Clients</h1>
-          {isLiveConnected && clients.length > 0 && (
-            <p className="daysum">
-              <span>{clients.length} {clients.length === 1 ? "client" : "clients"}</span>
-              <i aria-hidden="true" />
-              <span>{clients.filter((client) => client.status === "active").length} active</span>
-            </p>
-          )}
-        </div>
-        <div className="phead__actions">
-          {isLiveConnected ? (
+      <PageHeader
+        title="Clients"
+        meta={
+          isLiveConnected && clients.length > 0
+            ? [
+                `${clients.length} ${clients.length === 1 ? "client" : "clients"}`,
+                `${clients.filter((client) => client.status === "active").length} active`,
+              ]
+            : undefined
+        }
+        onRefresh={isLiveConnected ? () => void loadClients() : undefined}
+        refreshing={loading}
+        refreshDisabled={loading}
+        refreshLabel="Reload clients"
+        actions={
+          isLiveConnected ? (
             <>
-              <button type="button" className="ibtn admin-list-refresh" onClick={() => void loadClients()} disabled={loading} title="Reload clients" aria-label="Reload clients">
-                <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" className={loading ? "animate-spin" : undefined} />
-              </button>
+              <ResumeDraftButton visible={hasSavedDraft} onClick={resumeDraft} />
               <button type="button" className="btn btn--primary" onClick={startCreate}>
                 <Plus size={15} /> Add client
               </button>
             </>
           ) : (
             <button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
       {!isLiveConnected ? (
         <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}>
@@ -232,41 +314,86 @@ export function ClientsView({
         </section>
       ) : (
         <>
-          <div className="tabs client-directory-tabs" role="group" aria-label="Client status filter">
-            {CLIENT_STATUSES.map(({ value, label }) => (
-              <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => { setStatusFilter(value); setClientPage(1); }}>
-                <span>{label}</span>
-                <span className="badge">{value === "all" ? clients.length : clients.filter((client) => client.status === value).length}</span>
-              </button>
-            ))}
-          </div>
-          <div className="toolbar">
-            <div className="toolbar__search inwrap">
-              <Search size={16} strokeWidth={1.8} />
-              <input className="input" value={search} onChange={(event) => { setSearch(event.target.value); setClientPage(1); }} aria-label="Search clients by name, code, industry, or address" placeholder="Search clients…" />
-            </div>
-            <SearchableSelect
-              autoWidth
-              pill
-              ariaLabel="Filter clients by industry"
-              placeholder="All industries"
-              searchPlaceholder="Search industry..."
-              value={industryFilter}
-              onChange={(value) => { setIndustryFilter(value); setClientPage(1); }}
-              options={[{ value: "all", label: "All industries" }, ...industryOptions.map((industry) => ({ value: industry, label: industry }))]}
-            />
-            <div className="admin-list-page-size">
-              <AdminPageSizeSelect pageSize={clientPageSize} onPageSizeChange={(size) => { setClientPageSize(size); setClientPage(1); }} />
-            </div>
-          </div>
+          <FilterTabs
+            tone="dark"
+            ariaLabel="Client status filter"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            tabs={CLIENT_STATUSES.map(({ value, label }) => ({
+              value,
+              label,
+              count: value === "all" ? clients.length : clients.filter((client) => client.status === value).length,
+            }))}
+          />
+          <FilterToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchLabel="Search clients by name, code, industry, or address"
+            searchPlaceholder="Search clients…"
+            filters={
+              <SearchableSelect
+                autoWidth
+                pill
+                ariaLabel="Filter clients by industry"
+                placeholder="All industries"
+                searchPlaceholder="Search industry..."
+                value={industryFilter}
+                onChange={setIndustryFilter}
+                options={[{ value: "all", label: "All industries" }, ...industryOptions.map((industry) => ({ value: industry, label: industry }))]}
+              />
+            }
+            pagination={clientPagination}
+          />
           <section className="admin-card-grid" aria-label="Client accounts" aria-busy={loading}>
             {filteredClients.length === 0 ? (
-              <p className="card muted admin-card-grid__empty">
-                {loading ? <span role="status">Loading clients…</span>
-                  : search || statusFilter !== "all" || industryFilter !== "all" ? "No clients match these filters."
-                  : "No clients yet. Add a client to start building your directory."}
-              </p>
-            ) : paginatedClients.map((client) => (
+              loading ? (
+                <EmptyState
+                  loading
+                  icon={<Building2 size={20} strokeWidth={1.8} />}
+                  title="Loading clients…"
+                  description="Syncing client accounts from your workspace."
+                />
+              ) : search || statusFilter !== "all" || industryFilter !== "all" ? (
+                <EmptyState
+                  icon={<Building2 size={20} strokeWidth={1.8} />}
+                  title={
+                    statusFilter !== "all"
+                      ? `No ${CLIENT_STATUSES.find((s) => s.value === statusFilter)?.label.toLowerCase() ?? statusFilter} clients`
+                      : "No clients match these filters"
+                  }
+                  description="Try clearing your search or switching status filters to view other client accounts."
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setSearch("");
+                          setStatusFilter("all");
+                          setIndustryFilter("all");
+                        }}
+                      >
+                        Reset filters
+                      </button>
+                      <button type="button" className="btn btn--primary" onClick={startCreate}>
+                        <Plus size={15} /> Add client
+                      </button>
+                    </>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Building2 size={20} strokeWidth={1.8} />}
+                  title="No clients yet"
+                  description="Add your first client account to track hiring agreements and open roles."
+                  actions={
+                    <button type="button" className="btn btn--primary" onClick={startCreate}>
+                      <Plus size={15} /> Add client
+                    </button>
+                  }
+                />
+              )
+            ) : clientPagination.pagedItems.map((client) => (
               <article className="card admin-record-card" key={client.id}>
                 <div className="admin-record-card__top">
                   <div className="admin-record-card__icon" aria-hidden="true">
@@ -283,9 +410,16 @@ export function ClientsView({
                   <h2>{client.name}</h2>
                   <p className="muted">{client.industry || "Industry not set"}</p>
                 </div>
-                {(client.company_email || client.telegram || client.contact_person || client.referral_source) && (
+                {(client.company_email || client.telegram || client.contact_person || client.contact_phone || client.contact_position || (client.contacts && client.contacts.length > 0) || client.referral_source) && (
                   <p className="muted">
-                    {[client.company_email, client.telegram, client.contact_person, client.referral_source && `Referral: ${client.referral_source}`]
+                    {[
+                      client.contact_person && (client.contact_position ? `${client.contact_person} (${client.contact_position})` : client.contact_person),
+                      client.contact_phone,
+                      client.contacts && client.contacts.length > 1 ? `+${client.contacts.length - 1} more contact${client.contacts.length > 2 ? "s" : ""}` : "",
+                      client.company_email,
+                      client.telegram,
+                      client.referral_source && `Referral: ${client.referral_source}`,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -307,16 +441,12 @@ export function ClientsView({
         <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>
       )}
 
-      {isLiveConnected && filteredClients.length > 0 && (
-        <div className="admin-list-pagination">
-          <AdminPagination
-            currentPage={clientPage}
-            totalItems={filteredClients.length}
-            pageSize={clientPageSize}
-            onPageChange={setClientPage}
-            itemLabel="clients"
-          />
-        </div>
+      {isLiveConnected && (
+        <AdminPagination
+          footer
+          pagination={clientPagination}
+          itemLabel="clients"
+        />
       )}
 
       {drawerOpen && (
@@ -333,6 +463,7 @@ export function ClientsView({
               </button>
             </div>
             <form className="drawer__body" onSubmit={saveClient}>
+              {editingId === null && <DraftNotice visible={draftRestored} onDiscard={discardDraft} />}
               <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
                 <div><b>Company profile</b><small className="muted" style={{ display: "block", marginTop: 3 }}>Basic details for this client account.</small></div>
                 <label className="field">
@@ -347,7 +478,6 @@ export function ClientsView({
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
                   <label className="field"><span>Company email</span><input className="input" type="email" value={form.company_email || ""} onChange={(e) => setForm((current) => ({ ...current, company_email: e.target.value }))} placeholder="contact@company.com" /></label>
                   <label className="field"><span>Telegram</span><input className="input" value={form.telegram || ""} onChange={(e) => setForm((current) => ({ ...current, telegram: e.target.value }))} placeholder="@username or phone" /></label>
-                  <label className="field"><span>Contact person</span><input className="input" value={form.contact_person || ""} onChange={(e) => setForm((current) => ({ ...current, contact_person: e.target.value }))} placeholder="Primary client contact" /></label>
                   <label className="field"><span>Referral source</span><input className="input" value={form.referral_source || ""} onChange={(e) => setForm((current) => ({ ...current, referral_source: e.target.value }))} placeholder="Where did this client come from?" /></label>
                   <div className="field">
                     <span>Company logo</span>
@@ -395,6 +525,141 @@ export function ClientsView({
                     )}
                   </div>
                 </div>
+              </section>
+
+              <section className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div>
+                    <b style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <Users size={15} /> Contact Persons
+                    </b>
+                    <small className="muted" style={{ display: "block", marginTop: 2 }}>
+                      Add one or more contacts. Recruiters pick one contact per candidate interview.
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() =>
+                      setForm((current) => ({
+                        ...current,
+                        contacts: [
+                          ...(current.contacts ?? []),
+                          { name: "", title: "", phone: "", is_primary: (current.contacts ?? []).length === 0 },
+                        ],
+                      }))
+                    }
+                  >
+                    <Plus size={13} /> Add contact
+                  </button>
+                </div>
+
+                {(form.contacts ?? [{ ...EMPTY_CONTACT }]).map((contact, idx, list) => (
+                  <div
+                    key={contact.id ?? idx}
+                    style={{
+                      display: "grid",
+                      gap: 10,
+                      padding: 12,
+                      borderRadius: 14,
+                      border: contact.is_primary ? "1px solid var(--act)" : "1px solid var(--line)",
+                      background: "var(--well)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--ink-2)" }}>
+                        Contact #{idx + 1}
+                      </span>
+                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className={contact.is_primary ? "btn btn--sm btn--lime" : "btn btn--sm"}
+                          onClick={() =>
+                            setForm((current) => ({
+                              ...current,
+                              contacts: (current.contacts ?? []).map((item, itemIdx) => ({
+                                ...item,
+                                is_primary: itemIdx === idx,
+                              })),
+                            }))
+                          }
+                        >
+                          <Star size={12} /> {contact.is_primary ? "Primary" : "Set primary"}
+                        </button>
+                        {list.length > 1 && (
+                          <button
+                            type="button"
+                            className="ibtn"
+                            aria-label={`Remove contact ${idx + 1}`}
+                            onClick={() =>
+                              setForm((current) => {
+                                const remaining = (current.contacts ?? []).filter((_, itemIdx) => itemIdx !== idx);
+                                if (remaining.length > 0 && !remaining.some((item) => item.is_primary)) {
+                                  remaining[0] = { ...remaining[0], is_primary: true };
+                                }
+                                return { ...current, contacts: remaining };
+                              })
+                            }
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+                      <label className="field">
+                        <span>Name</span>
+                        <input
+                          className="input"
+                          value={contact.name}
+                          onChange={(e) =>
+                            setForm((current) => ({
+                              ...current,
+                              contacts: (current.contacts ?? []).map((item, itemIdx) =>
+                                itemIdx === idx ? { ...item, name: e.target.value } : item
+                              ),
+                            }))
+                          }
+                          placeholder="e.g. Sophea Chea"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Position</span>
+                        <input
+                          className="input"
+                          value={contact.title || ""}
+                          onChange={(e) =>
+                            setForm((current) => ({
+                              ...current,
+                              contacts: (current.contacts ?? []).map((item, itemIdx) =>
+                                itemIdx === idx ? { ...item, title: e.target.value } : item
+                              ),
+                            }))
+                          }
+                          placeholder="e.g. HR Manager"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Contact number</span>
+                        <input
+                          className="input"
+                          type="tel"
+                          value={contact.phone || ""}
+                          onChange={(e) =>
+                            setForm((current) => ({
+                              ...current,
+                              contacts: (current.contacts ?? []).map((item, itemIdx) =>
+                                itemIdx === idx ? { ...item, phone: e.target.value } : item
+                              ),
+                            }))
+                          }
+                          placeholder="+855 12 345 678"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
               </section>
 
               {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}

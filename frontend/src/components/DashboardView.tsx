@@ -17,14 +17,17 @@ import {
   X,
 } from "lucide-react";
 import {
+  ClientItem,
   createInterview,
   fetchApplications,
+  fetchClients,
   DashboardResponse,
   InterviewCreatePayload,
   KanbanApplication,
   ScheduleEvent,
   TaskItem,
 } from "@/lib/api";
+import { CompanyContactPreview, getClientContactKey, getClientContacts } from "./AdminListControls";
 import {
   AnimatedNumber,
   AreaSparkChart,
@@ -33,6 +36,7 @@ import {
   HBarsChart,
   StackBar,
 } from "./Charts";
+import { DateTimePicker } from "./DateTimePicker";
 import { SearchableSelect } from "./SearchableSelect";
 
 function toLocalDateTimeValue(date: Date) {
@@ -83,7 +87,10 @@ export function DashboardView({
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [eligibleApplications, setEligibleApplications] = useState<KanbanApplication[]>([]);
+  const [clients, setClients] = useState<ClientItem[]>([]);
+  const [interviewCompanyId, setInterviewCompanyId] = useState("");
   const [interviewApplicationId, setInterviewApplicationId] = useState("");
+  const [interviewContactKey, setInterviewContactKey] = useState("");
   const [interviewAt, setInterviewAt] = useState("");
   const [interviewRound, setInterviewRound] = useState<NonNullable<InterviewCreatePayload["round_name"]>>("hr");
   const [interviewType, setInterviewType] = useState<NonNullable<InterviewCreatePayload["interview_type"]>>("online");
@@ -276,12 +283,19 @@ export function DashboardView({
     }
     setScheduleError(null);
     setEligibleApplications([]);
+    setClients([]);
+    setInterviewCompanyId("");
     setInterviewApplicationId("");
+    setInterviewContactKey("");
     setInterviewAt(toLocalDateTimeValue(new Date(Date.now() + 24 * 60 * 60 * 1000)));
     setScheduleOpen(true);
     try {
-      const result = await fetchApplications();
-      setEligibleApplications(result.items.filter((application) => ["submitted", "interviewing"].includes(application.stage)));
+      const [appRes, clientRes] = await Promise.all([
+        fetchApplications(),
+        fetchClients().catch(() => ({ items: [] })),
+      ]);
+      setEligibleApplications(appRes.items.filter((application) => ["submitted", "interviewing"].includes(application.stage)));
+      setClients(clientRes.items || []);
     } catch (err) {
       setScheduleError(err instanceof Error ? err.message : "Could not load eligible applications");
     }
@@ -295,6 +309,18 @@ export function DashboardView({
     }
     setSavingInterview(true);
     setScheduleError(null);
+    const activeCompany =
+      clients.find((c) => String(c.id) === interviewCompanyId) ??
+      clients.find(
+        (c) =>
+          c.id === eligibleApplications.find((a) => String(a.id) === interviewApplicationId)?.client_id
+      ) ??
+      null;
+    const companyContacts = getClientContacts(activeCompany);
+    const chosenContact =
+      companyContacts.find((c, idx) => getClientContactKey(c, idx) === interviewContactKey) ??
+      companyContacts[0] ??
+      null;
     try {
       await createInterview({
         application_id: Number(interviewApplicationId),
@@ -304,6 +330,14 @@ export function DashboardView({
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         location_or_link: interviewLocation.trim(),
         interviewer_names: interviewers.split(",").map((name) => name.trim()).filter(Boolean),
+        ...(chosenContact
+          ? {
+              client_contact_id: chosenContact.id ?? null,
+              contact_name: chosenContact.name,
+              contact_phone: chosenContact.phone || "",
+              contact_position: chosenContact.title || "",
+            }
+          : {}),
       });
       setScheduleOpen(false);
       onScheduleChanged();
@@ -754,8 +788,9 @@ export function DashboardView({
                 <button
                   type="button"
                   className="ibtn ibtn--line"
-                  title="View full pipeline"
-                  onClick={() => onNavigate("pipeline")}
+                  title="Open interview calendar"
+                  aria-label="Open interview calendar"
+                  onClick={() => onNavigate("interviews")}
                 >
                   <Calendar size={16} strokeWidth={1.8} />
                 </button>
@@ -1049,15 +1084,15 @@ export function DashboardView({
                       ]}
                     />
                   </div>
-                  <label style={{ display: "grid", gap: 6, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
+                  <div className="field">
                     <span>Due date and time</span>
-                    <input
-                      type="datetime-local"
-                      className="input"
+                    <DateTimePicker
+                      ariaLabel="Select due date and time"
+                      placeholder="Optional due date..."
                       value={newDue}
-                      onChange={(e) => setNewDue(e.target.value)}
+                      onChange={setNewDue}
                     />
-                  </label>
+                  </div>
                 </div>
 
                 {taskError && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 12px", fontSize: "var(--fs-sm)" }}>{taskError}</div>}
@@ -1087,22 +1122,120 @@ export function DashboardView({
               </div>
               <form className="modal__body" onSubmit={handleCreateInterview}>
                 <div className="field">
+                  <span>Company</span>
+                  <SearchableSelect
+                    ariaLabel="Select company for interview"
+                    placeholder="All companies"
+                    searchPlaceholder="Search company or contact..."
+                    value={interviewCompanyId || "all"}
+                    onChange={(val) => {
+                      const nextCompanyId = val === "all" ? "" : val;
+                      setInterviewCompanyId(nextCompanyId);
+                      const nextContacts = getClientContacts(
+                        nextCompanyId ? clients.find((c) => String(c.id) === nextCompanyId) : undefined
+                      );
+                      setInterviewContactKey(nextContacts[0] ? getClientContactKey(nextContacts[0], 0) : "");
+                      const currentApp = eligibleApplications.find((a) => String(a.id) === interviewApplicationId);
+                      if (nextCompanyId && String(currentApp?.client_id ?? "") !== nextCompanyId) {
+                        const firstMatch = eligibleApplications.find((a) => String(a.client_id ?? "") === nextCompanyId);
+                        setInterviewApplicationId(firstMatch ? String(firstMatch.id) : "");
+                      }
+                    }}
+                    options={[
+                      { value: "all", label: "All companies" },
+                      ...clients.map((client) => ({
+                        value: String(client.id),
+                        label: client.name,
+                        sub: [client.industry, `${getClientContacts(client).length} contact${getClientContacts(client).length === 1 ? "" : "s"}`].filter(Boolean).join(" · "),
+                      })),
+                    ]}
+                  />
+                </div>
+                <div className="field">
                   <span>Application *</span>
                   <SearchableSelect
                     ariaLabel="Select an application for interview"
                     placeholder="Select an application..."
                     searchPlaceholder="Search candidates or jobs..."
                     value={interviewApplicationId}
-                    onChange={setInterviewApplicationId}
-                    options={eligibleApplications.map((application) => ({
+                    onChange={(nextAppId) => {
+                      setInterviewApplicationId(nextAppId);
+                      const app = eligibleApplications.find((a) => String(a.id) === nextAppId);
+                      if (app?.client_id) {
+                        setInterviewCompanyId(String(app.client_id));
+                        const nextContacts = getClientContacts(clients.find((c) => c.id === app.client_id));
+                        setInterviewContactKey(nextContacts[0] ? getClientContactKey(nextContacts[0], 0) : "");
+                      }
+                    }}
+                    options={(interviewCompanyId
+                      ? eligibleApplications.filter((a) => String(a.client_id ?? "") === interviewCompanyId)
+                      : eligibleApplications
+                    ).map((application) => ({
                       value: String(application.id),
                       label: application.candidate_name || `Candidate #${application.candidate_id}`,
-                      sub: `${application.job_title || `Job #${application.job_id}`} · ${application.stage}`,
+                      sub: `${application.job_title || `Job #${application.job_id}`}${application.client_name ? ` · ${application.client_name}` : ""} · ${application.stage}`,
                     }))}
                   />
                   {eligibleApplications.length === 0 && <small className="muted">Only applications in Submitted or Interviewing can be scheduled.</small>}
                 </div>
-                <label className="field"><span>Date and time *</span><input required type="datetime-local" className="input" value={interviewAt} onChange={(event) => setInterviewAt(event.target.value)} /></label>
+                {(() => {
+                  const activeCompany =
+                    clients.find((c) => String(c.id) === interviewCompanyId) ??
+                    clients.find(
+                      (c) =>
+                        c.id ===
+                        eligibleApplications.find((a) => String(a.id) === interviewApplicationId)?.client_id
+                    ) ??
+                    null;
+                  const companyContacts = getClientContacts(activeCompany);
+                  const chosenContact =
+                    companyContacts.find((c, idx) => getClientContactKey(c, idx) === interviewContactKey) ??
+                    companyContacts[0] ??
+                    null;
+                  return (
+                    <>
+                      {companyContacts.length > 1 && (
+                        <div className="field">
+                          <span>Contact Person for Candidate *</span>
+                          <SearchableSelect
+                            ariaLabel="Select one company contact for candidate"
+                            placeholder="Select contact person..."
+                            searchPlaceholder="Search name or position..."
+                            value={
+                              chosenContact
+                                ? getClientContactKey(chosenContact, companyContacts.indexOf(chosenContact))
+                                : ""
+                            }
+                            onChange={setInterviewContactKey}
+                            options={companyContacts.map((contact, idx) => ({
+                              value: getClientContactKey(contact, idx),
+                              label: contact.name,
+                              sub: [contact.title, contact.phone].filter(Boolean).join(" · ") || undefined,
+                              badge: contact.is_primary ? "Primary" : undefined,
+                            }))}
+                          />
+                        </div>
+                      )}
+                      <CompanyContactPreview
+                        client={activeCompany}
+                        contact={chosenContact}
+                        onUseAddress={(address) => {
+                          setInterviewType("onsite");
+                          setInterviewLocation(address);
+                        }}
+                      />
+                    </>
+                  );
+                })()}
+                <div className="field">
+                  <span>Date and time *</span>
+                  <DateTimePicker
+                    required
+                    ariaLabel="Select interview date and time"
+                    value={interviewAt}
+                    onChange={setInterviewAt}
+                  />
+                </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div className="field"><span>Round</span><SearchableSelect ariaLabel="Interview round" value={interviewRound} onChange={(value) => setInterviewRound(value as NonNullable<InterviewCreatePayload["round_name"]>)} options={[{ value: "hr", label: "HR" }, { value: "technical", label: "Technical" }, { value: "management", label: "Management" }, { value: "final", label: "Final" }]} /></div>
                   <div className="field"><span>Interview type</span><SearchableSelect ariaLabel="Interview type" value={interviewType} onChange={(value) => setInterviewType(value as NonNullable<InterviewCreatePayload["interview_type"]>)} options={[{ value: "online", label: "Online" }, { value: "phone", label: "Phone" }, { value: "onsite", label: "On-site" }]} /></div>

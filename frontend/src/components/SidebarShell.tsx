@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Bell,
   Building2,
+  CalendarDays,
   Globe,
   Kanban,
   LayoutDashboard,
@@ -34,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "candidates", label: "Candidates" },
   { id: "jobs", label: "Jobs" },
   { id: "pipeline", label: "Pipeline", count: 8 },
+  { id: "interviews", label: "Interviews" },
   { id: "finance", label: "Finance" },
   { id: "blog", label: "Blog" },
   { id: "settings", label: "Settings" },
@@ -135,6 +137,8 @@ export function SidebarShell({
         return <JobIcon size={size} />;
       case "pipeline":
         return <Kanban size={size} strokeWidth={1.7} />;
+      case "interviews":
+        return <CalendarDays size={size} strokeWidth={1.7} />;
       case "blog":
         return <Newspaper size={size} strokeWidth={1.7} />;
       case "finance":

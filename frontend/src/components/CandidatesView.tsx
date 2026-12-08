@@ -2,7 +2,7 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { MapPin, Plus, RefreshCw, RotateCcw, Search, Trash2, UserRound, X } from "lucide-react";
+import { FileText, MapPin, Plus, RotateCcw, Trash2, UploadCloud, UserRound, X } from "lucide-react";
 import {
   CandidateItem,
   CandidatePayload,
@@ -14,10 +14,14 @@ import {
   restoreCandidate,
   softDeleteCandidate,
   updateCandidate,
+  uploadCandidateDocument,
 } from "@/lib/api";
-import { readLocalJson, removeLocalValue, writeLocalJson } from "@/lib/localStore";
+import { readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { BulkActionBar, DraftNotice, EmptyState, FilterToolbar, PageHeader, ResumeDraftButton, SelectCheckbox, useSelection } from "./AdminListControls";
+import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
+import { DataTable, DataTableColumn } from "./DataTable";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPagination, usePagination } from "./AdminPagination";
 
 const EMPTY_FORM: CandidatePayload = {
   full_name: "",
@@ -31,6 +35,20 @@ const EMPTY_FORM: CandidatePayload = {
   notice_period_days: 0,
 };
 type CandidateDraft = { form: CandidatePayload; skillsText: string };
+
+function hasCandidateDraftContent(draft: CandidateDraft | null | undefined): boolean {
+  if (!draft?.form) return false;
+  const f = draft.form;
+  return Boolean(
+    f.full_name?.trim() ||
+      f.email?.trim() ||
+      f.phone?.trim() ||
+      f.current_position?.trim() ||
+      f.current_company?.trim() ||
+      f.location?.trim() ||
+      draft.skillsText?.trim()
+  );
+}
 
 export function CandidatesView({
   isLiveConnected,
@@ -46,35 +64,36 @@ export function CandidatesView({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
-  const [candidatePage, setCandidatePage] = useState(1);
-  const [deletedCandidatePage, setDeletedCandidatePage] = useState(1);
-  const [candidatePageSize, setCandidatePageSize] = useState(ADMIN_PAGE_SIZE);
-  const [deletedCandidatePageSize, setDeletedCandidatePageSize] = useState(ADMIN_PAGE_SIZE);
   const [loading, setLoading] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CandidateItem | null>(null);
   const [form, setForm] = useState<CandidatePayload>(EMPTY_FORM);
-  const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<number>>(() => new Set());
   const [skillsText, setSkillsText] = useState("");
+  const [cvFile, setCvFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: ConfirmTone;
+    icon: "alert" | "restore";
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const candidateDraftKey = `kindro:candidate-create-draft:${getStoredUser()?.id ?? "guest"}`;
-  const [draftReady, setDraftReady] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const hasSavedDraft = useLocalDraftPresence<CandidateDraft>(
+    candidateDraftKey,
+    hasCandidateDraftContent
+  );
 
   useEffect(() => {
-    const draft = readLocalJson<CandidateDraft>(candidateDraftKey);
-    if (draft?.form && typeof draft.form.full_name === "string") {
-      setForm(draft.form);
-      setSkillsText(draft.skillsText || "");
-      setFormOpen(true);
+    if (!formOpen || editing) return;
+    if (hasCandidateDraftContent({ form, skillsText })) {
+      writeLocalJson<CandidateDraft>(candidateDraftKey, { form, skillsText });
     }
-    setDraftReady(true);
-  }, [candidateDraftKey]);
-
-  useEffect(() => {
-    if (!draftReady || !formOpen || editing) return;
-    writeLocalJson<CandidateDraft>(candidateDraftKey, { form, skillsText });
-  }, [candidateDraftKey, draftReady, editing, form, formOpen, skillsText]);
+  }, [candidateDraftKey, editing, form, formOpen, skillsText]);
 
   const loadCandidates = useCallback(async () => {
     if (!isLiveConnected) return;
@@ -100,42 +119,46 @@ export function CandidatesView({
     return () => window.clearTimeout(timer);
   }, [isLiveConnected, loadCandidates]);
 
-  useEffect(() => {
-    setSelectedCandidateIds(new Set());
-  }, [search, status, showDeleted]);
-
-  const allVisibleCandidatesSelected = candidates.length > 0 &&
-    candidates.every((candidate) => selectedCandidateIds.has(candidate.id));
-
-  const toggleSelectAllCandidates = () => {
-    setSelectedCandidateIds((current) => {
-      const next = new Set(current);
-      if (allVisibleCandidatesSelected) candidates.forEach((candidate) => next.delete(candidate.id));
-      else candidates.forEach((candidate) => next.add(candidate.id));
-      return next;
-    });
-  };
-
   const filteredDeletedCandidates = deletedCandidates.filter((candidate) => {
     const query = search.trim().toLowerCase();
     return !query || [candidate.full_name, candidate.code, candidate.email]
       .some((value) => value?.toLowerCase().includes(query));
   });
-  const paginatedCandidates = candidates.slice((candidatePage - 1) * candidatePageSize, candidatePage * candidatePageSize);
-  const paginatedDeletedCandidates = filteredDeletedCandidates.slice((deletedCandidatePage - 1) * deletedCandidatePageSize, deletedCandidatePage * deletedCandidatePageSize);
-
-  useEffect(() => {
-    setCandidatePage(1);
-    setDeletedCandidatePage(1);
-  }, [search, status, showDeleted]);
+  const resetKey = `${search}|${status}|${showDeleted}`;
+  const candidateSelection = useSelection(candidates, (candidate) => candidate.id, resetKey);
+  const deletedCandidateSelection = useSelection(filteredDeletedCandidates, (candidate) => candidate.id, resetKey);
+  const activeSelection = showDeleted ? deletedCandidateSelection : candidateSelection;
+  const candidatePagination = usePagination(candidates, { resetKey });
+  const deletedCandidatePagination = usePagination(filteredDeletedCandidates, { resetKey });
+  const activePagination = showDeleted ? deletedCandidatePagination : candidatePagination;
 
   const openCreate = () => {
     setEditing(null);
-    const draft = readLocalJson<CandidateDraft>(candidateDraftKey);
-    setForm(draft?.form ?? EMPTY_FORM);
-    setSkillsText(draft?.skillsText || "");
+    setDraftRestored(false);
+    setForm(EMPTY_FORM);
+    setSkillsText("");
+    setCvFile(null);
     setError(null);
     setFormOpen(true);
+  };
+
+  const resumeDraft = () => {
+    const draft = readLocalJson<CandidateDraft>(candidateDraftKey);
+    setEditing(null);
+    setDraftRestored(true);
+    setForm(draft?.form ?? EMPTY_FORM);
+    setSkillsText(draft?.skillsText || "");
+    setCvFile(null);
+    setError(null);
+    setFormOpen(true);
+  };
+
+  const discardDraft = () => {
+    removeLocalValue(candidateDraftKey);
+    setDraftRestored(false);
+    setForm(EMPTY_FORM);
+    setSkillsText("");
+    onShowToast("Candidate draft discarded");
   };
 
   const openEdit = (candidate: CandidateItem) => {
@@ -154,6 +177,7 @@ export function CandidatesView({
       source: candidate.source || "",
     });
     setSkillsText((candidate.skills || []).join(", "));
+    setCvFile(null);
     setError(null);
     setFormOpen(true);
   };
@@ -167,13 +191,19 @@ export function CandidatesView({
       const payload = { ...form, full_name: form.full_name.trim(), email: form.email.trim(), skills };
       if (editing) {
         const updated = await updateCandidate(editing.id, payload);
+        if (cvFile) {
+          await uploadCandidateDocument(updated.id, cvFile, "cv");
+        }
         setCandidates((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
-        onShowToast(`Updated ${updated.full_name}`);
+        onShowToast(cvFile ? `Updated ${updated.full_name} & uploaded CV` : `Updated ${updated.full_name}`);
       } else {
         const created = await createCandidate(payload);
+        if (cvFile) {
+          await uploadCandidateDocument(created.id, cvFile, "cv");
+        }
         setCandidates((current) => [created, ...current]);
         removeLocalValue(candidateDraftKey);
-        onShowToast(`Added ${created.full_name} to the talent pool`);
+        onShowToast(cvFile ? `Added ${created.full_name} & uploaded CV` : `Added ${created.full_name} to the talent pool`);
       }
       setFormOpen(false);
     } catch (err) {
@@ -183,20 +213,72 @@ export function CandidatesView({
     }
   };
 
-  const deleteCandidate = async (candidate: CandidateItem) => {
-    if (!window.confirm(`Move ${candidate.full_name} to deleted candidates?`)) return;
-    try {
-      await softDeleteCandidate(candidate.id);
-      onShowToast(`Moved ${candidate.full_name} to deleted candidates`);
-      await loadCandidates();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete candidate");
-    }
+  const deleteCandidate = (candidate: CandidateItem) => {
+    setConfirmAction({
+      title: `Move ${candidate.full_name} to deleted?`,
+      description: "This moves the candidate profile into the deleted archive, where you can restore it later.",
+      confirmLabel: "Yes, Delete",
+      tone: "danger",
+      icon: "alert",
+      run: async () => {
+        try {
+          await softDeleteCandidate(candidate.id);
+          candidateSelection.clear();
+          onShowToast(`Moved ${candidate.full_name} to deleted candidates`);
+          await loadCandidates();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Could not delete candidate");
+        }
+      },
+    });
+  };
+
+  const deleteSelectedCandidates = (items: CandidateItem[]) => {
+    if (!items.length) return;
+    setConfirmAction({
+      title: `Delete ${items.length} selected ${items.length === 1 ? "candidate" : "candidates"}?`,
+      description: "Selected candidate profiles will move to the deleted archive and can be restored anytime.",
+      confirmLabel: `Delete (${items.length})`,
+      tone: "danger",
+      icon: "alert",
+      run: async () => {
+        try {
+          await Promise.all(items.map((item) => softDeleteCandidate(item.id)));
+          candidateSelection.clear();
+          onShowToast(`Moved ${items.length} candidates to deleted archive`);
+          await loadCandidates();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Bulk delete failed");
+        }
+      },
+    });
+  };
+
+  const restoreSelectedCandidates = (items: DeletedCandidateItem[]) => {
+    if (!items.length) return;
+    setConfirmAction({
+      title: `Restore ${items.length} selected ${items.length === 1 ? "candidate" : "candidates"}?`,
+      description: "Selected profiles will return from the deleted archive to the active talent pool.",
+      confirmLabel: `Restore (${items.length})`,
+      tone: "lime",
+      icon: "restore",
+      run: async () => {
+        try {
+          await Promise.all(items.map((item) => restoreCandidate(item.id)));
+          deletedCandidateSelection.clear();
+          onShowToast(`Restored ${items.length} candidates`);
+          await loadCandidates();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Bulk restore failed");
+        }
+      },
+    });
   };
 
   const restore = async (candidate: DeletedCandidateItem) => {
     try {
       await restoreCandidate(candidate.id);
+      deletedCandidateSelection.clear();
       onShowToast(`Restored ${candidate.full_name || candidate.code || "candidate"}`);
       await loadCandidates();
     } catch (err) {
@@ -204,17 +286,173 @@ export function CandidatesView({
     }
   };
 
+  const deletedCandidateColumns: DataTableColumn<DeletedCandidateItem>[] = [
+    {
+      key: "candidate",
+      header: filteredDeletedCandidates.length > 0 ? (
+        <span className="dt-select-head">
+          <SelectCheckbox
+            checked={deletedCandidateSelection.allSelected}
+            indeterminate={deletedCandidateSelection.isPartial}
+            onChange={deletedCandidateSelection.toggleAll}
+            ariaLabel="Select all deleted candidates"
+          />
+          <span>Candidate</span>
+        </span>
+      ) : "Candidate",
+      className: "td-main",
+      render: (candidate) => (
+        <div className="cell" style={{ gap: 10 }}>
+          <SelectCheckbox
+            checked={deletedCandidateSelection.isSelected(candidate.id)}
+            onChange={() => deletedCandidateSelection.toggleItem(candidate.id)}
+            ariaLabel={`Select ${candidate.full_name || candidate.code || "candidate"}`}
+          />
+          <span className="ibtn"><UserRound size={16} /></span>
+          <span className="cell__text">
+            <b>{candidate.full_name || "Candidate"}</b>
+            <small>{candidate.code} · {candidate.email || "No email"}</small>
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "deleted_at",
+      header: "Deleted At",
+      className: "muted",
+      render: (candidate) => (candidate.deleted_at ? new Date(candidate.deleted_at).toLocaleDateString() : "—"),
+    },
+    {
+      key: "action",
+      header: "Action",
+      align: "right",
+      className: "td-actions",
+      render: (candidate) => (
+        <button type="button" className="btn btn--sm" onClick={() => void restore(candidate)}>
+          <RotateCcw size={14} /> Restore
+        </button>
+      ),
+    },
+  ];
+
+  const candidateColumns: DataTableColumn<CandidateItem>[] = [
+    {
+      key: "candidate",
+      header: candidates.length > 0 ? (
+        <span className="dt-select-head">
+          <SelectCheckbox
+            checked={candidateSelection.allSelected}
+            indeterminate={candidateSelection.isPartial}
+            onChange={candidateSelection.toggleAll}
+            ariaLabel="Select all filtered candidates"
+          />
+          <span>Candidate</span>
+        </span>
+      ) : "Candidate",
+      className: "td-main",
+      render: (candidate) => (
+        <div className="cell" style={{ gap: 10 }}>
+          <SelectCheckbox
+            checked={candidateSelection.isSelected(candidate.id)}
+            onChange={() => candidateSelection.toggleItem(candidate.id)}
+            ariaLabel={`Select ${candidate.full_name}`}
+          />
+          <span className="ibtn"><UserRound size={16} /></span>
+          <span className="cell__text" style={{ gap: 4 }}>
+            <b>{candidate.full_name}</b>
+            <small>{candidate.code} · {candidate.email || "Email hidden by permission"}</small>
+            {candidate.skills?.length > 0 && (
+              <span style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
+                {candidate.skills.slice(0, 4).map((skill) => (
+                  <span key={skill} className="tag">{skill}</span>
+                ))}
+              </span>
+            )}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "role",
+      header: "Current Role",
+      render: (candidate) => (
+        <div className="cell">
+          <JobIcon size={14} className="muted" />
+          <span>
+            {candidate.current_position || "Position not set"}
+            {candidate.current_company ? ` at ${candidate.current_company}` : ""}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "location",
+      header: "Location",
+      render: (candidate) => (
+        <div className="cell">
+          <MapPin size={14} className="muted" />
+          <span>{candidate.location || "Location not set"}</span>
+        </div>
+      ),
+    },
+    {
+      key: "experience",
+      header: "Experience",
+      render: (candidate) => (
+        <>
+          <b>{candidate.experience_years}</b> <small className="muted">years</small>
+        </>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (candidate) => <span className="pill pill--plain">{candidate.status}</span>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      className: "td-actions",
+      render: (candidate) => (
+        <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
+          <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
+          <button
+            type="button"
+            className="ibtn"
+            onClick={() => void deleteCandidate(candidate)}
+            aria-label={`Delete ${candidate.full_name}`}
+            title="Move to deleted"
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="admin-list-page" style={{ gap: 18 }}>
-      <div className="phead">
-        <div className="phead__text"><h1>Candidates</h1><p>Search and manage candidate profiles in the talent pool.</p></div>
-        <div className="phead__actions">
-          {isLiveConnected ? <>
-            <button type="button" className="btn" onClick={() => void loadCandidates()} disabled={loading}><RefreshCw size={15} /> Refresh</button>
-            <button type="button" className="btn btn--primary" onClick={openCreate}><Plus size={15} /> Add candidate</button>
-          </> : <button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button>}
-        </div>
-      </div>
+      <PageHeader
+        title="Candidates"
+        subtitle="Search and manage candidate profiles in the talent pool."
+        onRefresh={isLiveConnected ? () => void loadCandidates() : undefined}
+        refreshing={loading}
+        refreshDisabled={loading}
+        refreshLabel="Reload candidates"
+        actions={
+          isLiveConnected ? (
+            <>
+              <ResumeDraftButton visible={hasSavedDraft} onClick={resumeDraft} />
+              <button type="button" className="btn btn--primary" onClick={openCreate}>
+                <Plus size={15} /> Add candidate
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button>
+          )
+        }
+      />
 
       {!isLiveConnected ? (
         <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}>
@@ -223,141 +461,143 @@ export function CandidatesView({
           <button type="button" className="btn btn--primary" onClick={onOpenAuth}>Sign in</button>
         </section>
       ) : <>
-        <div className="toolbar">
-          <div className="toolbar__search inwrap">
-            <Search size={16} strokeWidth={1.8} />
-            <input className="input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search candidate name, email, or role..." />
-          </div>
-          {!showDeleted && <SearchableSelect
-            autoWidth
-            pill
-            ariaLabel="Filter candidates by status"
-            placeholder="All statuses"
-            searchPlaceholder="Search status..."
-            value={status || "all"}
-            onChange={(value) => setStatus(value === "all" ? "" : value)}
-            options={[
-              { value: "all", label: "All statuses" },
-              { value: "active", label: "Active" },
-              { value: "unavailable", label: "Unavailable" },
-              { value: "archived", label: "Archived" },
-            ]}
-          />}
-          {!showDeleted && candidates.length > 0 && (
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "0 8px", fontSize: "var(--fs-sm)", fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>
-              <input
-                type="checkbox"
-                checked={allVisibleCandidatesSelected}
-                onChange={toggleSelectAllCandidates}
-                aria-label="Select all filtered candidates"
-              />
-              Select all ({candidates.length})
-            </label>
-          )}
-          {!showDeleted && selectedCandidateIds.size > 0 && <span className="pill pill--info">{selectedCandidateIds.size} selected</span>}
-          <button type="button" className={showDeleted ? "btn btn--primary" : "btn"} onClick={() => setShowDeleted((value) => !value)}>
-            {showDeleted ? "Show talent pool" : `Deleted (${deletedCandidates.length})`}
-          </button>
-          <div className="admin-list-page-size">
-            <AdminPageSizeSelect
-              pageSize={showDeleted ? deletedCandidatePageSize : candidatePageSize}
-              onPageSizeChange={(size) => {
-                if (showDeleted) {
-                  setDeletedCandidatePageSize(size);
-                  setDeletedCandidatePage(1);
-                } else {
-                  setCandidatePageSize(size);
-                  setCandidatePage(1);
-                }
-              }}
-            />
-          </div>
-        </div>
+        <FilterToolbar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search candidate name, email, or role..."
+          filters={
+            <>
+              {!showDeleted && <SearchableSelect
+                autoWidth
+                pill
+                ariaLabel="Filter candidates by status"
+                placeholder="All statuses"
+                searchPlaceholder="Search status..."
+                value={status || "all"}
+                onChange={(value) => setStatus(value === "all" ? "" : value)}
+                options={[
+                  { value: "all", label: "All statuses" },
+                  { value: "active", label: "Active" },
+                  { value: "unavailable", label: "Unavailable" },
+                  { value: "archived", label: "Archived" },
+                ]}
+              />}
+              <button type="button" className={showDeleted ? "btn btn--primary" : "btn"} onClick={() => setShowDeleted((value) => !value)}>
+                {showDeleted ? "Show talent pool" : `Deleted (${deletedCandidates.length})`}
+              </button>
+            </>
+          }
+          pagination={activePagination}
+        />
+
+        <BulkActionBar
+          selectedCount={activeSelection.selectedCount}
+          itemLabel={showDeleted ? (activeSelection.selectedCount === 1 ? "deleted candidate" : "deleted candidates") : (activeSelection.selectedCount === 1 ? "candidate" : "candidates")}
+          onClear={activeSelection.clear}
+          actions={
+            showDeleted ? (
+              <button
+                type="button"
+                className="btn btn--lime btn--sm"
+                onClick={() => restoreSelectedCandidates(deletedCandidateSelection.selectedItems)}
+              >
+                <RotateCcw size={13} /> Restore selected ({deletedCandidateSelection.selectedCount})
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--danger btn--sm"
+                onClick={() => deleteSelectedCandidates(candidateSelection.selectedItems)}
+              >
+                <Trash2 size={13} /> Delete selected ({candidateSelection.selectedCount})
+              </button>
+            )
+          }
+        />
 
         {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
 
         <div className="table-wrap">
-          {loading && candidates.length === 0 && !showDeleted ? <div style={{ padding: 20 }} className="muted">Loading candidates...</div> : showDeleted ? (
-            <table className="table table--cards">
-              <thead><tr><th>Candidate</th><th>Deleted At</th><th style={{ textAlign: "right" }}>Action</th></tr></thead>
-              <tbody>
-                {filteredDeletedCandidates.length === 0 ? (
-                  <tr className="tr-empty"><td colSpan={3} style={{ textAlign: "center", padding: 36 }} className="muted">No deleted candidates match this search.</td></tr>
-                ) : paginatedDeletedCandidates.map((candidate) => (
-                  <tr key={candidate.id}>
-                    <td className="td-main"><div className="cell"><span className="ibtn"><UserRound size={16} /></span><span className="cell__text"><b>{candidate.full_name || "Candidate"}</b><small>{candidate.code} · {candidate.email || "No email"}</small></span></div></td>
-                    <td className="muted">{candidate.deleted_at ? new Date(candidate.deleted_at).toLocaleDateString() : "—"}</td>
-                    <td className="td-actions" style={{ textAlign: "right" }}><button type="button" className="btn btn--sm" onClick={() => void restore(candidate)}><RotateCcw size={14} /> Restore</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : candidates.length === 0 ? (
-            <div style={{ padding: 22, display: "grid", justifyItems: "start", gap: 8 }}><UserRound size={22} /><b>No candidates found</b><span className="muted">Try a different search or add a candidate profile.</span></div>
-          ) : (
-            <table className="table table--cards">
-              <thead>
-                <tr><th>Candidate</th><th>Current Role</th><th>Location</th><th>Experience</th><th>Status</th><th style={{ textAlign: "right" }}>Actions</th></tr>
-              </thead>
-              <tbody>
-                {paginatedCandidates.map((candidate) => (
-                  <tr key={candidate.id}>
-                    <td className="td-main">
-                      <div className="cell" style={{ gap: 10 }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedCandidateIds.has(candidate.id)}
-                          onChange={() => setSelectedCandidateIds((current) => {
-                            const next = new Set(current);
-                            if (next.has(candidate.id)) next.delete(candidate.id);
-                            else next.add(candidate.id);
-                            return next;
-                          })}
-                          aria-label={`Select ${candidate.full_name}`}
-                        />
-                        <span className="ibtn"><UserRound size={16} /></span>
-                        <span className="cell__text" style={{ gap: 4 }}>
-                          <b>{candidate.full_name}</b>
-                          <small>{candidate.code} · {candidate.email || "Email hidden by permission"}</small>
-                          {candidate.skills?.length > 0 && <span style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>{candidate.skills.slice(0, 4).map((skill) => <span key={skill} className="tag">{skill}</span>)}</span>}
-                        </span>
-                      </div>
-                    </td>
-                    <td><div className="cell"><JobIcon size={14} className="muted" /><span>{candidate.current_position || "Position not set"}{candidate.current_company ? ` at ${candidate.current_company}` : ""}</span></div></td>
-                    <td><div className="cell"><MapPin size={14} className="muted" /><span>{candidate.location || "Location not set"}</span></div></td>
-                    <td><b>{candidate.experience_years}</b> <small className="muted">years</small></td>
-                    <td><span className="pill pill--plain">{candidate.status}</span></td>
-                    <td className="td-actions" style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
-                        <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
-                        <button type="button" className="ibtn" onClick={() => void deleteCandidate(candidate)} aria-label={`Delete ${candidate.full_name}`} title="Move to deleted"><Trash2 size={15} /></button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-        <div className="admin-list-pagination">
-          {showDeleted ? (
-            <AdminPagination
-              currentPage={deletedCandidatePage}
-              totalItems={filteredDeletedCandidates.length}
-              pageSize={deletedCandidatePageSize}
-              onPageChange={setDeletedCandidatePage}
-              itemLabel="deleted candidates"
+          {loading && candidates.length === 0 && !showDeleted ? (
+            <EmptyState
+              variant="table"
+              loading
+              icon={<UserRound size={20} strokeWidth={1.8} />}
+              title="Loading candidates…"
+              description="Fetching talent pool profiles."
+            />
+          ) : showDeleted ? (
+            <DataTable
+              columns={deletedCandidateColumns}
+              rows={deletedCandidatePagination.pagedItems}
+              rowKey={(candidate) => candidate.id}
+              rowClassName={(candidate) => (deletedCandidateSelection.isSelected(candidate.id) ? "is-selected" : undefined)}
+              emptyMessage={
+                <EmptyState
+                  variant="table"
+                  icon={<Trash2 size={20} strokeWidth={1.8} />}
+                  title={search ? "No deleted candidates match this search" : "Deleted candidates archive is empty"}
+                  description={
+                    search
+                      ? "Try a different search keyword or return to the talent pool."
+                      : "Candidates moved to the deleted archive appear here for one-click restore."
+                  }
+                  actions={
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setSearch("");
+                        setShowDeleted(false);
+                      }}
+                    >
+                      Show talent pool
+                    </button>
+                  }
+                />
+              }
             />
           ) : (
-            <AdminPagination
-              currentPage={candidatePage}
-              totalItems={candidates.length}
-              pageSize={candidatePageSize}
-              onPageChange={setCandidatePage}
-              itemLabel="candidates"
+            <DataTable
+              columns={candidateColumns}
+              rows={candidatePagination.pagedItems}
+              rowKey={(candidate) => candidate.id}
+              rowClassName={(candidate) => (candidateSelection.isSelected(candidate.id) ? "is-selected" : undefined)}
+              emptyMessage={
+                <EmptyState
+                  variant="table"
+                  icon={<UserRound size={20} strokeWidth={1.8} />}
+                  title={search || status ? "No candidates match these filters" : "No candidates yet"}
+                  description="Reset search filters or add a new candidate profile to your talent pool."
+                  actions={
+                    <>
+                      {(search || status) && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setSearch("");
+                            setStatus("");
+                          }}
+                        >
+                          Reset filters
+                        </button>
+                      )}
+                      <button type="button" className="btn btn--primary" onClick={openCreate}>
+                        <Plus size={15} /> Add candidate
+                      </button>
+                    </>
+                  }
+                />
+              }
             />
           )}
         </div>
+        <AdminPagination
+          footer
+          pagination={activePagination}
+          itemLabel={showDeleted ? "deleted candidates" : "candidates"}
+        />
       </>}
 
       {formOpen && (
@@ -369,6 +609,7 @@ export function CandidatesView({
               <button type="button" className="ibtn ibtn--line" onClick={() => setFormOpen(false)} aria-label="Close candidate drawer"><X size={16} /></button>
             </div>
             <form className="drawer__body" onSubmit={saveCandidate}>
+              {!editing && <DraftNotice visible={draftRestored} onDiscard={discardDraft} />}
               <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
                 <div><b>Candidate profile</b><small className="muted" style={{ display: "block", marginTop: 3 }}>Contact details and current work information.</small></div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
@@ -408,6 +649,23 @@ export function CandidatesView({
                   </div>
                 )}
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Skills (comma separated)</span><input className="input" value={skillsText} onChange={(event) => setSkillsText(event.target.value)} placeholder="React, Product design, SQL" /></label>
+                <div className="field" style={{ gridColumn: "1 / -1" }}>
+                  <span>CV / Resume file (sent with applications to Telegram Topics)</span>
+                  <label className="client-upload-card">
+                    <input
+                      className="client-upload-card__input"
+                      type="file"
+                      accept=".pdf,.doc,.docx,application/pdf"
+                      onChange={(event) => setCvFile(event.target.files?.[0] ?? null)}
+                    />
+                    <span className="client-upload-card__icon"><FileText size={20} /></span>
+                    <span className="client-upload-card__copy">
+                      <b>{cvFile ? cvFile.name : "Attach candidate CV (PDF, DOC, DOCX)"}</b>
+                      <small>{cvFile ? "Click to choose a different file" : "Optional · auto-sent when candidate applies"}</small>
+                    </span>
+                    <UploadCloud className="client-upload-card__action" size={20} />
+                  </label>
+                </div>
               </div>
               </section>
               {error && <div role="alert" style={{ color: "var(--bad)" }}>{error}</div>}
@@ -416,6 +674,29 @@ export function CandidatesView({
           </aside>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ""}
+        description={confirmAction?.description || ""}
+        confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+        tone={confirmAction?.tone || "primary"}
+        icon={confirmAction?.icon || "alert"}
+        loading={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmAction(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          setConfirmBusy(true);
+          try {
+            await confirmAction.run();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmAction(null);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -46,6 +46,17 @@ export interface TaskItem {
   related_id?: number | null;
 }
 
+export interface InterviewFeedbackItem {
+  id: number;
+  interview_id: number;
+  reviewer_user_id: number;
+  score?: number | null;
+  recommendation: string;
+  comments: string;
+  is_internal: boolean;
+  created_at: string;
+}
+
 export interface InterviewItem {
   id: number;
   application_id: number;
@@ -55,8 +66,20 @@ export interface InterviewItem {
   timezone: string;
   location_or_link: string;
   interviewer_names: string[];
+  client_contact_id?: number | null;
+  contact_name?: string;
+  contact_phone?: string;
+  contact_position?: string;
   status: string;
   result: string;
+  feedbacks?: InterviewFeedbackItem[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DeletedInterviewItem extends InterviewItem {
+  deleted_at?: string | null;
+  deleted_by_id?: number | null;
 }
 
 export interface InterviewCreatePayload {
@@ -67,6 +90,33 @@ export interface InterviewCreatePayload {
   timezone?: string;
   location_or_link?: string;
   interviewer_names?: string[];
+  client_contact_id?: number | null;
+  contact_name?: string;
+  contact_phone?: string;
+  contact_position?: string;
+}
+
+export interface InterviewUpdatePayload {
+  scheduled_at?: string;
+  status?: "scheduled" | "rescheduled" | "completed" | "cancelled" | "no_show";
+  result?: "pending" | "passed" | "failed" | "no_show";
+  round_name?: "hr" | "technical" | "management" | "final";
+  interview_type?: "online" | "phone" | "onsite";
+  timezone?: string;
+  location_or_link?: string;
+  interviewer_names?: string[];
+  client_contact_id?: number | null;
+  contact_name?: string;
+  contact_phone?: string;
+  contact_position?: string;
+}
+
+export interface InterviewFeedbackPayload {
+  recommendation: "pass" | "fail" | "hold";
+  score?: number | null;
+  comments?: string;
+  is_internal?: boolean;
+  result?: "pending" | "passed" | "failed" | "no_show";
 }
 
 export interface ScheduleEvent {
@@ -85,6 +135,43 @@ export interface ScheduleEvent {
   avatarTone: number;
 }
 
+export interface CandidateDocumentItem {
+  id: number;
+  candidate_id: number;
+  doc_type: string;
+  filename: string;
+  storage_key: string;
+  uploaded_by_id?: number | null;
+  created_at?: string;
+}
+
+export interface TelegramChannelItem {
+  id: number;
+  job_category: string;
+  chat_id: string;
+  topic_thread_id?: number | null;
+  description: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface TelegramDeliveryItem {
+  id: number;
+  application_id: number;
+  job_id: number;
+  candidate_id: number;
+  channel_id?: number | null;
+  job_category: string;
+  chat_id: string;
+  cv_document_id?: number | null;
+  message_text: string;
+  status: string;
+  telegram_message_id?: string | null;
+  error_message: string;
+  created_at: string;
+}
+
 export interface NotificationItem {
   id: number;
   title: string;
@@ -99,6 +186,8 @@ export interface KanbanApplication {
   candidate_id: number;
   candidate_name?: string | null;
   job_id: number;
+  client_id?: number | null;
+  client_name?: string | null;
   job_title?: string | null;
   assigned_recruiter_id?: number | null;
   stage: string;
@@ -315,6 +404,17 @@ export interface DeletedJobItem {
   deleted_at: string | null;
 }
 
+export interface ClientContactItem {
+  id?: number;
+  client_id?: number;
+  name: string;
+  email?: string;
+  phone?: string;
+  title?: string;
+  is_primary?: boolean;
+  is_active?: boolean;
+}
+
 export interface ClientItem {
   id: number;
   code: string;
@@ -327,6 +427,9 @@ export interface ClientItem {
   company_email?: string;
   telegram?: string;
   contact_person?: string;
+  contact_phone?: string;
+  contact_position?: string;
+  contacts?: ClientContactItem[];
   referral_source?: string;
   agreement_file_url?: string;
   account_manager_id?: number | null;
@@ -341,6 +444,9 @@ export interface ClientCreatePayload {
   company_email?: string;
   telegram?: string;
   contact_person?: string;
+  contact_phone?: string;
+  contact_position?: string;
+  contacts?: ClientContactItem[];
   referral_source?: string;
   agreement_file_url?: string;
   status?: string;
@@ -365,12 +471,25 @@ export interface LocationItem {
   is_active: boolean;
 }
 
+export interface TelegramTopicSyncResult {
+  status: string;
+  channel?: TelegramChannelItem;
+  error?: string;
+  reason?: string;
+}
+
 export interface MasterDataItem {
   id: number;
   category: string;
   code: string;
   label: string;
   is_active: boolean;
+  telegram_topic?: TelegramTopicSyncResult;
+}
+
+export interface DeletedMasterDataItem extends MasterDataItem {
+  deleted_at?: string | null;
+  deleted_by_id?: number | null;
 }
 
 export interface AiJobFormResult {
@@ -541,6 +660,43 @@ export async function fetchCandidateApplications(): Promise<{
   return apiFetch<{ items: CandidatePortalApplication[] }>("/api/v1/portal/candidate/applications");
 }
 
+export async function fetchCandidateInterviews(): Promise<{ items: InterviewItem[] }> {
+  return apiFetch<{ items: InterviewItem[] }>("/api/v1/portal/candidate/interviews");
+}
+
+export async function fetchCandidatePortalDocuments(): Promise<{
+  items: CandidateDocumentItem[];
+}> {
+  return apiFetch<{ items: CandidateDocumentItem[] }>("/api/v1/portal/candidate/documents");
+}
+
+export async function uploadCandidatePortalDocument(
+  file: File,
+  docType = "cv"
+): Promise<CandidateDocumentItem> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("doc_type", docType);
+  return apiFetch<CandidateDocumentItem>("/api/v1/portal/candidate/documents", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function uploadCandidateDocument(
+  candidateId: number,
+  file: File,
+  docType = "cv"
+): Promise<CandidateDocumentItem> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("doc_type", docType);
+  return apiFetch<CandidateDocumentItem>(`/api/v1/candidates/${candidateId}/documents`, {
+    method: "POST",
+    body: form,
+  });
+}
+
 export async function fetchCandidates(filters?: { q?: string; status?: string }): Promise<{ items: CandidateItem[] }> {
   const qs = new URLSearchParams();
   if (filters?.q) qs.set("q", filters.q);
@@ -619,10 +775,44 @@ export async function fetchInterviews(): Promise<{ items: InterviewItem[] }> {
   return apiFetch<{ items: InterviewItem[] }>("/api/v1/interviews");
 }
 
+export async function fetchDeletedInterviews(): Promise<{ items: DeletedInterviewItem[] }> {
+  return apiFetch<{ items: DeletedInterviewItem[] }>("/api/v1/interviews/deleted");
+}
+
 export async function createInterview(payload: InterviewCreatePayload): Promise<InterviewItem> {
   return apiFetch<InterviewItem>("/api/v1/interviews", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function updateInterview(
+  interviewId: number,
+  payload: InterviewUpdatePayload
+): Promise<InterviewItem> {
+  return apiFetch<InterviewItem>(`/api/v1/interviews/${interviewId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function addInterviewFeedback(
+  interviewId: number,
+  payload: InterviewFeedbackPayload
+): Promise<InterviewItem> {
+  return apiFetch<InterviewItem>(`/api/v1/interviews/${interviewId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function softDeleteInterview(interviewId: number): Promise<void> {
+  await apiFetch(`/api/v1/interviews/${interviewId}`, { method: "DELETE" });
+}
+
+export async function restoreInterview(interviewId: number): Promise<InterviewItem> {
+  return apiFetch<InterviewItem>(`/api/v1/interviews/${interviewId}/restore`, {
+    method: "POST",
   });
 }
 
@@ -820,6 +1010,8 @@ export async function createMasterData(payload: {
   category: string;
   code: string;
   label: string;
+  is_active?: boolean;
+  auto_create_telegram_topic?: boolean;
 }): Promise<MasterDataItem> {
   return apiFetch<MasterDataItem>("/api/v1/master-data", {
     method: "POST",
@@ -829,7 +1021,7 @@ export async function createMasterData(payload: {
 
 export async function updateMasterData(
   itemId: number,
-  payload: { label?: string; is_active?: boolean }
+  payload: { label?: string; is_active?: boolean; auto_create_telegram_topic?: boolean }
 ): Promise<MasterDataItem> {
   return apiFetch<MasterDataItem>(`/api/v1/master-data/${itemId}`, {
     method: "PATCH",
@@ -837,10 +1029,106 @@ export async function updateMasterData(
   });
 }
 
+export async function fetchDeletedMasterData(
+  category?: string
+): Promise<{ items: DeletedMasterDataItem[] }> {
+  const result = await apiFetch<{ items: DeletedMasterDataItem[] }>("/api/v1/master-data/deleted");
+  if (!category) return result;
+  return {
+    items: (result.items || []).filter((item) => item.category === category),
+  };
+}
+
+export async function softDeleteMasterData(itemId: number): Promise<void> {
+  await apiFetch(`/api/v1/master-data/${itemId}`, { method: "DELETE" });
+}
+
+export async function restoreMasterData(itemId: number): Promise<DeletedMasterDataItem> {
+  return apiFetch<DeletedMasterDataItem>(`/api/v1/master-data/${itemId}/restore`, {
+    method: "POST",
+  });
+}
+
 export async function fetchTelegramChannels(): Promise<{
-  items: Array<{ id: number; job_category: string; description?: string; is_active?: boolean }>;
+  items: TelegramChannelItem[];
+  default_chat_id?: string;
+  bot_configured?: boolean;
 }> {
   return apiFetch("/api/v1/telegram/channels");
+}
+
+export async function createTelegramChannel(payload: {
+  job_category: string;
+  chat_id: string;
+  topic_thread_id?: number | null;
+  description?: string;
+  is_active?: boolean;
+}): Promise<TelegramChannelItem> {
+  return apiFetch<TelegramChannelItem>("/api/v1/telegram/channels", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateTelegramChannel(
+  channelId: number,
+  payload: {
+    job_category?: string;
+    chat_id?: string;
+    topic_thread_id?: number | null;
+    description?: string;
+    is_active?: boolean;
+  }
+): Promise<TelegramChannelItem> {
+  return apiFetch<TelegramChannelItem>(`/api/v1/telegram/channels/${channelId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createTelegramTopicChannel(payload: {
+  job_category: string;
+  chat_id?: string;
+  topic_name?: string;
+  description?: string;
+}): Promise<TelegramChannelItem> {
+  return apiFetch<TelegramChannelItem>("/api/v1/telegram/channels/create-topic", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function syncTelegramCategoryTopics(): Promise<{
+  created: TelegramChannelItem[];
+  existing: TelegramChannelItem[];
+  skipped: Array<{ job_category: string; reason: string }>;
+  failed: Array<{ job_category: string; error: string }>;
+  items: TelegramChannelItem[];
+}> {
+  return apiFetch("/api/v1/telegram/channels/sync-categories", {
+    method: "POST",
+  });
+}
+
+export async function softDeleteTelegramChannel(channelId: number): Promise<void> {
+  await apiFetch(`/api/v1/telegram/channels/${channelId}`, { method: "DELETE" });
+}
+
+export async function fetchTelegramDeliveries(filters?: {
+  status?: string;
+  job_category?: string;
+}): Promise<{ items: TelegramDeliveryItem[] }> {
+  const qs = new URLSearchParams();
+  if (filters?.status) qs.set("status", filters.status);
+  if (filters?.job_category) qs.set("job_category", filters.job_category);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch(`/api/v1/telegram/deliveries${suffix}`);
+}
+
+export async function retryTelegramDelivery(deliveryId: number): Promise<TelegramDeliveryItem> {
+  return apiFetch<TelegramDeliveryItem>(`/api/v1/telegram/deliveries/${deliveryId}/retry`, {
+    method: "POST",
+  });
 }
 
 export async function aiGenerateJobContent(payload: {
@@ -867,9 +1155,93 @@ export async function aiParseJobFiles(formData: FormData): Promise<AiJobFormResu
 }
 
 export const DEMO_CLIENTS: ClientItem[] = [
-  { id: 1, code: "CLI-001", name: "Wing Digital", industry: "FinTech", status: "active" },
-  { id: 2, code: "CLI-002", name: "Mekong Cloud", industry: "Cloud & SaaS", status: "active" },
-  { id: 3, code: "CLI-003", name: "Bayon Retail", industry: "E-Commerce", status: "active" },
+  {
+    id: 1,
+    code: "CLI-001",
+    name: "Wing Digital",
+    industry: "FinTech",
+    status: "active",
+    address: "Preah Monivong Blvd, Phnom Penh",
+    contact_person: "Sophea Chea",
+    contact_phone: "+855 12 456 789",
+    contact_position: "Head of Talent Acquisition",
+    contacts: [
+      {
+        id: 101,
+        client_id: 1,
+        name: "Sophea Chea",
+        phone: "+855 12 456 789",
+        title: "Head of Talent Acquisition",
+        is_primary: true,
+      },
+      {
+        id: 102,
+        client_id: 1,
+        name: "Vannak Sok",
+        phone: "+855 16 778 900",
+        title: "Engineering Manager",
+        is_primary: false,
+      },
+    ],
+  },
+  {
+    id: 2,
+    code: "CLI-002",
+    name: "Mekong Cloud",
+    industry: "Cloud & SaaS",
+    status: "active",
+    address: "Sisowath Quay, Tech Hub Floor 8, Phnom Penh",
+    contact_person: "Virak Noun",
+    contact_phone: "+855 17 902 340",
+    contact_position: "VP of Engineering",
+    contacts: [
+      {
+        id: 201,
+        client_id: 2,
+        name: "Virak Noun",
+        phone: "+855 17 902 340",
+        title: "VP of Engineering",
+        is_primary: true,
+      },
+      {
+        id: 202,
+        client_id: 2,
+        name: "Channy Keo",
+        phone: "+855 15 224 190",
+        title: "Finance Controller",
+        is_primary: false,
+      },
+    ],
+  },
+  {
+    id: 3,
+    code: "CLI-003",
+    name: "Bayon Retail",
+    industry: "E-Commerce",
+    status: "active",
+    address: "Russian Federation Blvd, Sen Sok, Phnom Penh",
+    contact_person: "Kalyan Meas",
+    contact_phone: "+855 98 331 210",
+    contact_position: "HR Business Partner",
+    contacts: [
+      {
+        id: 301,
+        client_id: 3,
+        name: "Kalyan Meas",
+        phone: "+855 98 331 210",
+        title: "HR Business Partner",
+        is_primary: true,
+      },
+      {
+        id: 302,
+        client_id: 3,
+        name: "Visal Lim",
+        phone: "+855 11 540 882",
+        title: "Product Design Lead",
+        is_primary: false,
+      },
+    ],
+  },
 ];
 
 export const DEMO_AGREEMENTS: AgreementItem[] = [

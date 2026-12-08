@@ -1,6 +1,7 @@
 "use client";
 
 import { JobIcon } from "./JobIcon";
+import { Pagination, usePagination } from "./AdminPagination";
 import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -132,7 +133,6 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const filterKey = JSON.stringify([query.trim(), province, district, department, empType, expBand, minSalary, sortBy]);
-  const [pagination, setPagination] = useState({ filterKey, page: 1 });
 
   const { jobs, appliedJobIds, loading, isLiveApi, applyingId, reload, handleApply } =
     usePublicJobsFeed();
@@ -252,23 +252,15 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     return [...list].sort((a, b) => b.id - a.id);
   }, [department, district, empType, expBand, jobs, minSalary, province, query, sortBy, t]);
 
-  const pageCount = Math.max(1, Math.ceil(filteredJobs.length / JOBS_PER_PAGE));
-  const currentPage = pagination.filterKey === filterKey ? Math.min(pagination.page, pageCount) : 1;
-  if (pagination.page !== currentPage || pagination.filterKey !== filterKey) {
-    setPagination({ filterKey, page: currentPage });
-  }
-
-  const firstPageButton = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
-  const pageButtons = Array.from(
-    { length: Math.min(pageCount, 5) },
-    (_, index) => firstPageButton + index
-  );
-  const pageStart = (currentPage - 1) * JOBS_PER_PAGE;
-  const visibleJobs = filteredJobs.slice(pageStart, pageStart + JOBS_PER_PAGE);
+  const jobPagination = usePagination(filteredJobs, {
+    initialPageSize: JOBS_PER_PAGE,
+    resetKey: filterKey,
+  });
+  const visibleJobs = jobPagination.pagedItems;
   const activeJob = visibleJobs.find((job) => job.id === selectedId) ?? null;
 
   function changePage(page: number) {
-    setPagination({ filterKey, page });
+    jobPagination.setPage(page);
     setSelectedId(null);
     resultsHeadingRef.current?.focus({ preventScroll: true });
     resultsHeadingRef.current?.scrollIntoView({ block: "nearest" });
@@ -838,43 +830,18 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
             </div>
           )}
 
-          {filteredJobs.length > 0 && (
-            <nav className="career-pagination" aria-label={t("Job results pagination")}>
-              <button
-                type="button"
-                className="btn"
-                disabled={currentPage === 1}
-                onClick={() => changePage(currentPage - 1)}
-              >
-                {t("Previous")}
-              </button>
-              {pageButtons.map((page) => (
-                <button
-                  key={page}
-                  type="button"
-                  className={page === currentPage ? "btn btn--primary" : "btn"}
-                  aria-label={t("Page {page}", { page })}
-                  aria-current={page === currentPage ? "page" : undefined}
-                  onClick={() => {
-                    if (page !== currentPage) changePage(page);
-                  }}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="btn"
-                disabled={currentPage === pageCount}
-                onClick={() => changePage(currentPage + 1)}
-              >
-                {t("Next")}
-              </button>
-              <p className="career-pagination__summary muted" role="status">
-                {t("Showing {first}–{last} of {total} jobs", { first: pageStart + 1, last: pageStart + visibleJobs.length, total: filteredJobs.length })}
-              </p>
-            </nav>
-          )}
+          <Pagination
+            variant="career"
+            pagination={jobPagination}
+            onPageChange={changePage}
+            ariaLabel={t("Job results pagination")}
+            previousLabel={t("Previous")}
+            nextLabel={t("Next")}
+            formatPageLabel={(page) => t("Page {page}", { page })}
+            renderSummary={({ start, end, total }) =>
+              t("Showing {first}–{last} of {total} jobs", { first: start, last: end, total })
+            }
+          />
         </section>
       </div>
     </PublicShell>

@@ -8,6 +8,7 @@ const ADMIN_SECTIONS = new Set([
   "candidates",
   "jobs",
   "pipeline",
+  "interviews",
   "finance",
   "blog",
   "settings",

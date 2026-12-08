@@ -16,7 +16,7 @@ import {
   transitionApplication,
 } from "@/lib/api";
 import { SearchableSelect } from "./SearchableSelect";
-import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE } from "./AdminPagination";
+import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE, usePagination } from "./AdminPagination";
 
 const STAGES = ["applied", "screening", "shortlisted", "submitted", "interviewing", "offered", "accepted", "placed"];
 const STAGE_LABELS: Record<string, string> = {
@@ -346,13 +346,11 @@ function StageColumn({
   onMove: (application: KanbanApplication, stage: string) => Promise<void>;
   onView: (application: KanbanApplication) => Promise<void>;
 }) {
-  const [page, setPage] = useState(1);
-  const pageCount = Math.max(1, Math.ceil(applications.length / pageSize));
-  const visibleApplications = applications.slice((page - 1) * pageSize, page * pageSize);
-  useEffect(() => setPage(1), [applications, pageSize]);
-  useEffect(() => {
-    if (page > pageCount) setPage(pageCount);
-  }, [page, pageCount]);
+  const paginationResetKey = applications.map((item) => `${item.id}:${item.stage}`).join(",");
+  const stagePagination = usePagination(applications, {
+    pageSize,
+    resetKey: paginationResetKey,
+  });
   const isOutcome = stage === "outcomes";
   return (
     <section
@@ -367,7 +365,7 @@ function StageColumn({
         <b>{isOutcome ? "Outcomes" : STAGE_LABELS[stage]}</b><span className="badge">{applications.length}</span>
       </header>
       <div style={{ display: "grid", alignContent: "start", gap: 9 }}>
-        {applications.length === 0 ? <div className="muted" style={{ padding: "18px 8px", textAlign: "center", fontSize: "var(--fs-xs)" }}>{isOutcome ? "No closed applications" : "Drop application here"}</div> : visibleApplications.map((application) => (
+        {applications.length === 0 ? <div className="muted" style={{ padding: "18px 8px", textAlign: "center", fontSize: "var(--fs-xs)" }}>{isOutcome ? "No closed applications" : "Drop application here"}</div> : stagePagination.pagedItems.map((application) => (
           <article key={application.id} draggable={!isOutcome && movingId !== application.id} onDragStart={() => onDragStart(application.id)} onDragEnd={onDragEnd} style={{ borderRadius: 14, background: "var(--card)", padding: 12, boxShadow: "var(--shadow)", opacity: draggedId === application.id ? 0.5 : 1, display: "grid", gap: 9 }}>
             <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 8 }}>
               <div style={{ minWidth: 0 }}><b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{application.candidate_name || `Candidate #${application.candidate_id}`}</b><small className="muted">Application #{application.id}</small></div>
@@ -382,10 +380,7 @@ function StageColumn({
       </div>
       <AdminPagination
         compact
-        currentPage={page}
-        totalItems={applications.length}
-        pageSize={pageSize}
-        onPageChange={setPage}
+        pagination={stagePagination}
         itemLabel="applications"
       />
     </section>

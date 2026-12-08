@@ -2,12 +2,22 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Newspaper, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   BLOG_CATEGORIES, BLOG_PAGE_SIZE, deleteBlogPost, fetchBlogPost, fetchBlogPosts, saveBlogPost,
   type BlogCategory, type BlogPostInput, type BlogPostSummary,
 } from "@/lib/api";
-import { AdminPageSizeSelect, AdminPagination } from "./AdminPagination";
+import {
+  BulkActionBar,
+  EmptyState,
+  FilterTabs,
+  FilterToolbar,
+  PageHeader,
+  SelectAllControl,
+  SelectCheckbox,
+  useSelection,
+} from "./AdminListControls";
+import { AdminPagination } from "./AdminPagination";
 import { BlogCover } from "./BlogCover";
 import { SearchableSelect } from "./SearchableSelect";
 import { ConfirmModal } from "./ConfirmModal";
@@ -34,11 +44,17 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState<{ id?: number; values: BlogPostInput }>();
   const [pendingDelete, setPendingDelete] = useState<BlogPostSummary>();
+  const [pendingBulkDelete, setPendingBulkDelete] = useState<BlogPostSummary[]>();
   const [busy, setBusy] = useState(false);
   const [listError, setListError] = useState("");
   const [actionError, setActionError] = useState("");
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const editorOpen = Boolean(editor);
+  const postSelection = useSelection(
+    result?.items ?? [],
+    (post) => post.id,
+    `${status}|${category}|${search}|${page}|${pageSize}`
+  );
 
   useEffect(() => {
     if (!editorOpen) return;
@@ -116,17 +132,20 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
   }
 
   async function remove() {
-    if (!pendingDelete || busy) return;
+    const targets = pendingBulkDelete ?? (pendingDelete ? [pendingDelete] : []);
+    if (!targets.length || busy) return;
     setBusy(true);
     setActionError("");
     try {
-      await deleteBlogPost(pendingDelete.id);
+      await Promise.all(targets.map((post) => deleteBlogPost(post.id)));
+      postSelection.clear();
       reload();
-      onShowToast("Post deleted");
+      onShowToast(targets.length === 1 ? "Post deleted" : `${targets.length} posts deleted`);
     } catch (error) {
       setActionError((error as Error).message);
     } finally {
       setPendingDelete(undefined);
+      setPendingBulkDelete(undefined);
       setBusy(false);
     }
   }
@@ -137,90 +156,158 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
 
   return (
     <section className="blog-management admin-list-page">
-      <header className="phead">
-        <div className="phead__text">
-          <h1>Blog Management</h1>
-          {statusCounts && (
-            <p className="daysum">
-              <span>{statusCounts.published} published</span>
-              <i aria-hidden="true" />
-              <span>{statusCounts.draft} {statusCounts.draft === 1 ? "draft" : "drafts"}</span>
-            </p>
-          )}
-        </div>
-        <div className="phead__actions">
-          <Link className="btn" href="/blog">View public blog</Link>
-          <button type="button" className="ibtn admin-list-refresh" onClick={reload} disabled={busy || !!editor}
-            title="Reload posts" aria-label="Reload posts">
-            <RefreshCw size={16} strokeWidth={1.8} aria-hidden="true" className={!result && !listError ? "animate-spin" : undefined} />
+      <PageHeader
+        title="Blog Management"
+        meta={
+          statusCounts
+            ? [
+                `${statusCounts.published} published`,
+                `${statusCounts.draft} ${statusCounts.draft === 1 ? "draft" : "drafts"}`,
+              ]
+            : undefined
+        }
+        onRefresh={reload}
+        refreshing={!result && !listError}
+        refreshDisabled={busy || !!editor}
+        refreshLabel="Reload posts"
+        actions={
+          <>
+            <Link className="btn" href="/blog">View public blog</Link>
+            <button className="btn btn--primary" type="button" disabled={busy || !!editor || !result} onClick={() => {
+              setActionError("");
+              setEditor({ values: emptyPost });
+            }}><Plus size={16} aria-hidden="true" /> New post</button>
+          </>
+        }
+      />
+      <FilterTabs
+        className="blog-status-tabs"
+        ariaLabel="Blog post status filter"
+        value={status}
+        onChange={(nextStatus) => {
+          if (status === nextStatus) return;
+          resetListPage();
+          setStatus(nextStatus);
+        }}
+        tabs={STATUS_TABS.map(({ value, label }) => ({
+          value,
+          label,
+          count: statusCounts ? (value ? statusCounts[value] : statusCounts.published + statusCounts.draft) : undefined,
+        }))}
+      />
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={(val) => {
+          resetListPage();
+          setSearch(val);
+        }}
+        searchType="search"
+        searchLabel="Search blog posts"
+        searchPlaceholder="Search title, summary, or author…"
+        filters={
+          <>
+            <SearchableSelect
+              autoWidth
+              pill
+              ariaLabel="Filter posts by category"
+              placeholder="All categories"
+              searchPlaceholder="Search categories…"
+              value={category || "all"}
+              onChange={(value) => {
+                const nextCategory = value === "all" ? "" : value as BlogCategory;
+                if (category === nextCategory) return;
+                resetListPage();
+                setCategory(nextCategory);
+              }}
+              options={[{ value: "all", label: "All categories" }, ...Object.entries(BLOG_CATEGORIES).map(([value, label]) => ({ value, label }))]}
+            />
+            <SelectAllControl selection={postSelection} ariaLabel="Select all visible blog posts" />
+          </>
+        }
+        pageSize={pageSize}
+        onPageSizeChange={(size) => {
+          if (size === pageSize) return;
+          resetListPage();
+          setPageSize(size);
+        }}
+      />
+      <BulkActionBar
+        selectedCount={postSelection.selectedCount}
+        itemLabel={postSelection.selectedCount === 1 ? "post" : "posts"}
+        onClear={postSelection.clear}
+        actions={
+          <button
+            type="button"
+            className="btn btn--danger btn--sm"
+            disabled={busy}
+            onClick={() => setPendingBulkDelete(postSelection.selectedItems)}
+          >
+            <Trash2 size={13} aria-hidden="true" /> Delete selected ({postSelection.selectedCount})
           </button>
-          <button className="btn btn--primary" type="button" disabled={busy || !!editor || !result} onClick={() => {
-            setActionError("");
-            setEditor({ values: emptyPost });
-          }}><Plus size={16} aria-hidden="true" /> New post</button>
-        </div>
-      </header>
-      <div className="tabs blog-status-tabs" role="group" aria-label="Blog post status filter">
-        {STATUS_TABS.map(({ value, label }) => (
-          <button type="button" key={value} aria-pressed={status === value} onClick={() => {
-            if (status === value) return;
-            resetListPage();
-            setStatus(value);
-          }}>
-            <span>{label}</span>
-            {statusCounts && <span className="badge">{value ? statusCounts[value] : statusCounts.published + statusCounts.draft}</span>}
-          </button>
-        ))}
-      </div>
-      <div className="toolbar">
-        <div className="toolbar__search inwrap">
-          <Search size={16} strokeWidth={1.8} aria-hidden="true" />
-          <input
-            className="input"
-            type="search"
-            value={search}
-            onChange={(event) => {
-              resetListPage();
-              setSearch(event.target.value);
-            }}
-            aria-label="Search blog posts"
-            placeholder="Search title, summary, or author…"
-          />
-        </div>
-        <SearchableSelect
-          autoWidth
-          pill
-          ariaLabel="Filter posts by category"
-          placeholder="All categories"
-          searchPlaceholder="Search categories…"
-          value={category || "all"}
-          onChange={(value) => {
-            const nextCategory = value === "all" ? "" : value as BlogCategory;
-            if (category === nextCategory) return;
-            resetListPage();
-            setCategory(nextCategory);
-          }}
-          options={[{ value: "all", label: "All categories" }, ...Object.entries(BLOG_CATEGORIES).map(([value, label]) => ({ value, label }))]}
-        />
-        <div className="admin-list-page-size">
-          <AdminPageSizeSelect pageSize={pageSize} onPageSizeChange={(size) => {
-            if (size === pageSize) return;
-            resetListPage();
-            setPageSize(size);
-          }} />
-        </div>
-      </div>
+        }
+      />
       {!editor && actionError && <p role="alert">{actionError}</p>}
       {listError ? <p role="alert">{listError} <button className="btn" onClick={reload}>Retry</button></p>
-        : !result ? <p role="status">Loading posts…</p>
-        : <section className="admin-card-grid" aria-label="Blog posts">
+        : !result ? (
+          <section className="admin-card-grid" aria-label="Blog posts" aria-busy="true">
+            <EmptyState
+              loading
+              icon={<Newspaper size={20} strokeWidth={1.8} />}
+              title="Loading blog posts…"
+              description="Fetching articles and drafts from your workspace."
+            />
+          </section>
+        ) : <section className="admin-card-grid" aria-label="Blog posts">
             {result.items.length === 0 ? (
-              <p className="card muted admin-card-grid__empty">No posts in this view.</p>
+              <EmptyState
+                icon={<Newspaper size={20} strokeWidth={1.8} />}
+                title={search || status || category ? "No posts match this view" : "No blog posts yet"}
+                description="Clear active filters or publish a new story for your journal."
+                actions={
+                  <>
+                    {(search || status || category) && (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          resetListPage();
+                          setSearch("");
+                          setStatus("");
+                          setCategory("");
+                        }}
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      disabled={busy || !!editor}
+                      onClick={() => {
+                        setActionError("");
+                        setEditor({ values: emptyPost });
+                      }}
+                    >
+                      <Plus size={15} /> New post
+                    </button>
+                  </>
+                }
+              />
             ) : result.items.map((post) => (
-              <article className="card admin-record-card blog-admin-card" key={post.id}>
+              <article
+                className={`card admin-record-card blog-admin-card${postSelection.isSelected(post.id) ? " is-selected" : ""}`}
+                key={post.id}
+              >
                 <BlogCover post={post} sizes="(max-width: 600px) 100vw, 340px" thumbnail />
                 <div className="admin-record-card__top">
-                  <span className="muted">{BLOG_CATEGORIES[post.category]}</span>
+                  <div className="admin-record-card__select">
+                    <SelectCheckbox
+                      checked={postSelection.isSelected(post.id)}
+                      onChange={() => postSelection.toggleItem(post.id)}
+                      ariaLabel={`Select ${post.title}`}
+                    />
+                    <span className="muted">{BLOG_CATEGORIES[post.category]}</span>
+                  </div>
                   <span className={`pill ${post.status === "published" ? "pill--good" : "pill--warn"}`}>
                     {post.status === "published" ? "Published" : "Draft"}
                   </span>
@@ -237,14 +324,18 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
             ))}
           </section>}
       {result && (
-        <div className="admin-list-pagination">
-          <AdminPagination currentPage={page} totalItems={result.total} pageSize={pageSize}
-            itemLabel="posts" onPageChange={(nextPage) => {
-              if (page === nextPage) return;
-              setResult(undefined);
-              setPage(nextPage);
-            }} />
-        </div>
+        <AdminPagination
+          footer
+          currentPage={page}
+          totalItems={result.total}
+          pageSize={pageSize}
+          itemLabel="posts"
+          onPageChange={(nextPage) => {
+            if (page === nextPage) return;
+            setResult(undefined);
+            setPage(nextPage);
+          }}
+        />
       )}
       {editor && (
         <dialog
@@ -340,10 +431,31 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
           </div>
         </dialog>
       )}
-      <ConfirmModal open={!!pendingDelete} title="Delete blog post?"
-        description={`“${pendingDelete?.title ?? ""}” will be removed from the blog and workspace.`}
-        confirmLabel="Delete post" tone="danger" loading={busy}
-        onCancel={() => setPendingDelete(undefined)} onConfirm={() => void remove()} />
+      <ConfirmModal
+        open={!!pendingDelete || Boolean(pendingBulkDelete?.length)}
+        title={
+          pendingBulkDelete?.length
+            ? `Delete ${pendingBulkDelete.length} selected ${pendingBulkDelete.length === 1 ? "post" : "posts"}?`
+            : "Delete blog post?"
+        }
+        description={
+          pendingBulkDelete?.length
+            ? "Selected posts will be permanently removed from the blog and workspace."
+            : `“${pendingDelete?.title ?? ""}” will be removed from the blog and workspace.`
+        }
+        confirmLabel={
+          pendingBulkDelete?.length
+            ? `Delete (${pendingBulkDelete.length})`
+            : "Delete post"
+        }
+        tone="danger"
+        loading={busy}
+        onCancel={() => {
+          setPendingDelete(undefined);
+          setPendingBulkDelete(undefined);
+        }}
+        onConfirm={() => void remove()}
+      />
     </section>
   );
 }

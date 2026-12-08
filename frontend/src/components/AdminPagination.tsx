@@ -1,10 +1,99 @@
 "use client";
 
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 export const ADMIN_PAGE_SIZE = 10;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+
+export interface PaginationController<T = unknown> {
+  currentPage: number;
+  pageSize: number;
+  totalItems: number;
+  pageCount: number;
+  startIndex: number;
+  endIndex: number;
+  pagedItems: T[];
+  setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
+}
+
+/**
+ * Computes a bounded page-number window centered around the current page.
+ */
+export function getPaginationWindow(
+  currentPage: number,
+  pageCount: number,
+  maxButtons = 5
+): number[] {
+  const safeCount = Math.max(1, pageCount);
+  const safeMax = Math.max(1, maxButtons);
+  const offset = Math.floor(safeMax / 2);
+  const first = Math.max(1, Math.min(currentPage - offset, safeCount - (safeMax - 1)));
+  return Array.from({ length: Math.min(safeMax, safeCount) }, (_, index) => first + index);
+}
+
+/**
+ * Reusable client-side pagination state + slicing hook.
+ * Automatically clamps pages when items shrink and resets to page 1 when `resetKey` or `pageSize` changes.
+ */
+export function usePagination<T>(
+  items: readonly T[],
+  options?: {
+    initialPageSize?: number;
+    pageSize?: number;
+    resetKey?: string | number | boolean;
+  }
+): PaginationController<T> {
+  const initialPageSize = options?.initialPageSize ?? ADMIN_PAGE_SIZE;
+  const controlledPageSize = options?.pageSize;
+  const rawResetKey = options?.resetKey ?? "";
+  const effectiveResetKey =
+    controlledPageSize !== undefined ? `${controlledPageSize}:${rawResetKey}` : rawResetKey;
+
+  const [pageState, setPageState] = useState({ page: 1, resetKey: effectiveResetKey });
+  const [internalPageSize, setInternalPageSize] = useState(initialPageSize);
+  const pageSize = Math.max(1, controlledPageSize ?? internalPageSize);
+
+  const totalItems = items.length;
+  const pageCount = Math.max(1, Math.ceil(totalItems / pageSize));
+  const rawPage = pageState.resetKey === effectiveResetKey ? pageState.page : 1;
+  const currentPage = Math.min(Math.max(1, rawPage), pageCount);
+  const startIndex = (currentPage - 1) * pageSize;
+  const endIndex = Math.min(currentPage * pageSize, totalItems);
+
+  const pagedItems = useMemo(
+    () => items.slice(startIndex, startIndex + pageSize),
+    [items, startIndex, pageSize]
+  );
+
+  const setPage = useCallback(
+    (nextPage: number) => {
+      setPageState({ page: Math.max(1, nextPage), resetKey: effectiveResetKey });
+    },
+    [effectiveResetKey]
+  );
+
+  const setPageSize = useCallback(
+    (nextSize: number) => {
+      setInternalPageSize(Math.max(1, nextSize));
+      setPageState({ page: 1, resetKey: effectiveResetKey });
+    },
+    [effectiveResetKey]
+  );
+
+  return {
+    currentPage,
+    pageSize,
+    totalItems,
+    pageCount,
+    startIndex,
+    endIndex,
+    pagedItems,
+    setPage,
+    setPageSize,
+  };
+}
 
 export function AdminPageSizeSelect({
   pageSize,
@@ -121,55 +210,200 @@ export function AdminPageSizeSelect({
   );
 }
 
-export function AdminPagination({
+export interface PaginationProps {
+  pagination?: Pick<PaginationController, "currentPage" | "totalItems" | "pageSize" | "setPage">;
+  currentPage?: number;
+  totalItems?: number;
+  pageSize?: number;
+  onPageChange?: (page: number) => void;
+  itemLabel?: string;
+  ariaLabel?: string;
+  variant?: "admin" | "career" | "simple";
+  compact?: boolean;
+  footer?: boolean;
+  hideWhenSinglePage?: boolean;
+  maxButtons?: number;
+  className?: string;
+  previousLabel?: React.ReactNode;
+  nextLabel?: React.ReactNode;
+  formatPageLabel?: (page: number) => string;
+  renderSummary?: (info: {
+    start: number;
+    end: number;
+    total: number;
+    page: number;
+    pageCount: number;
+  }) => React.ReactNode;
+}
+
+/**
+ * Unified reusable pagination bar supporting admin tables/grids, public career lists, and compact prev/next layouts.
+ * Accepts either a `usePagination()` controller via `pagination` or explicit page/total props for server-side lists.
+ */
+export function Pagination({
+  pagination,
   currentPage,
   totalItems,
   pageSize,
   onPageChange,
   itemLabel = "records",
+  ariaLabel,
+  variant = "admin",
   compact = false,
-}: {
-  currentPage: number;
-  totalItems: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
-  itemLabel?: string;
-  compact?: boolean;
-}) {
-  const pageCount = Math.max(1, Math.ceil(totalItems / pageSize));
-  const page = Math.min(currentPage, pageCount);
-  const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
-  const end = Math.min(page * pageSize, totalItems);
-  const pages = useMemo(() => {
-    const first = Math.max(1, Math.min(page - 2, pageCount - 4));
-    return Array.from({ length: Math.min(5, pageCount) }, (_, index) => first + index);
-  }, [page, pageCount]);
+  footer = false,
+  hideWhenSinglePage = false,
+  maxButtons = 5,
+  className = "",
+  previousLabel,
+  nextLabel,
+  formatPageLabel,
+  renderSummary,
+}: PaginationProps) {
+  const resolvedPage = pagination?.currentPage ?? currentPage ?? 1;
+  const resolvedTotal = pagination?.totalItems ?? totalItems ?? 0;
+  const resolvedPageSize = Math.max(1, pagination?.pageSize ?? pageSize ?? ADMIN_PAGE_SIZE);
+  const handlePageChange = onPageChange ?? pagination?.setPage;
 
-  if (totalItems === 0) return null;
+  const pageCount = Math.max(1, Math.ceil(resolvedTotal / resolvedPageSize));
+  const page = Math.min(Math.max(1, resolvedPage), pageCount);
+  const start = resolvedTotal === 0 ? 0 : (page - 1) * resolvedPageSize + 1;
+  const end = Math.min(page * resolvedPageSize, resolvedTotal);
+  const pages = useMemo(
+    () => getPaginationWindow(page, pageCount, maxButtons),
+    [page, pageCount, maxButtons]
+  );
+
+  if (resolvedTotal === 0 || (hideWhenSinglePage && pageCount <= 1)) {
+    return null;
+  }
+
+  const navAriaLabel = ariaLabel || `${itemLabel} pagination`;
+
+  if (variant === "simple") {
+    return (
+      <nav className={`blog-pagination${className ? ` ${className}` : ""}`} aria-label={navAriaLabel}>
+        <button
+          type="button"
+          className="btn"
+          disabled={page <= 1}
+          onClick={() => handlePageChange?.(Math.max(1, page - 1))}
+        >
+          {previousLabel ?? "Previous"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={page >= pageCount}
+          onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
+        >
+          {nextLabel ?? "Next"}
+        </button>
+      </nav>
+    );
+  }
+
+  if (variant === "career") {
+    return (
+      <nav className={`career-pagination${className ? ` ${className}` : ""}`} aria-label={navAriaLabel}>
+        <button
+          type="button"
+          className="btn"
+          disabled={page <= 1}
+          onClick={() => handlePageChange?.(Math.max(1, page - 1))}
+        >
+          {previousLabel ?? "Previous"}
+        </button>
+        {!compact &&
+          pages.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={value === page ? "btn btn--primary" : "btn"}
+              aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
+              aria-current={value === page ? "page" : undefined}
+              onClick={() => {
+                if (value !== page) handlePageChange?.(value);
+              }}
+            >
+              {value}
+            </button>
+          ))}
+        <button
+          type="button"
+          className="btn"
+          disabled={page >= pageCount}
+          onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
+        >
+          {nextLabel ?? "Next"}
+        </button>
+        {renderSummary ? (
+          <p className="career-pagination__summary muted" role="status">
+            {renderSummary({ start, end, total: resolvedTotal, page, pageCount })}
+          </p>
+        ) : null}
+      </nav>
+    );
+  }
 
   return (
-    <nav className="admin-pagination" aria-label={`${itemLabel} pagination`}>
-      <span className="admin-pagination__summary">Showing <b>{start}–{end}</b> of <b>{totalItems}</b> {itemLabel}</span>
+    <nav
+      className={`admin-pagination${footer ? " admin-list-pagination" : ""}${className ? ` ${className}` : ""}`}
+      aria-label={navAriaLabel}
+    >
+      <span className="admin-pagination__summary">
+        {renderSummary ? (
+          renderSummary({ start, end, total: resolvedTotal, page, pageCount })
+        ) : (
+          <>
+            Showing <b>{start}–{end}</b> of <b>{resolvedTotal}</b> {itemLabel}
+          </>
+        )}
+      </span>
       <div className="admin-pagination__controls">
-        <button type="button" className="btn btn--sm" onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page <= 1} aria-label="Previous page">
-          <ChevronLeft size={15} /> Previous
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={() => handlePageChange?.(Math.max(1, page - 1))}
+          disabled={page <= 1}
+          aria-label="Previous page"
+        >
+          {previousLabel ?? (
+            <>
+              <ChevronLeft size={15} /> Previous
+            </>
+          )}
         </button>
-        {!compact && pages.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className={`admin-pagination__page${value === page ? " is-current" : ""}`}
-            onClick={() => onPageChange(value)}
-            aria-current={value === page ? "page" : undefined}
-            aria-label={`Page ${value}`}
-          >
-            {value}
-          </button>
-        ))}
-        <button type="button" className="btn btn--sm" onClick={() => onPageChange(Math.min(pageCount, page + 1))} disabled={page >= pageCount} aria-label="Next page">
-          Next <ChevronRight size={15} />
+        {!compact &&
+          pages.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`admin-pagination__page${value === page ? " is-current" : ""}`}
+              onClick={() => handlePageChange?.(value)}
+              aria-current={value === page ? "page" : undefined}
+              aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
+            >
+              {value}
+            </button>
+          ))}
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
+          disabled={page >= pageCount}
+          aria-label="Next page"
+        >
+          {nextLabel ?? (
+            <>
+              Next <ChevronRight size={15} />
+            </>
+          )}
         </button>
       </div>
     </nav>
   );
+}
+
+export function AdminPagination(props: PaginationProps) {
+  return <Pagination {...props} variant={props.variant ?? "admin"} />;
 }

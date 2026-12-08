@@ -3,6 +3,7 @@
 import { JobIcon } from "./JobIcon";
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  CalendarDays,
   ChevronRight,
   LayoutDashboard,
   Palette,
@@ -17,7 +18,7 @@ interface QuickCommand {
   group: string;
   title: string;
   sub: string;
-  icon: "dash" | "users" | "jobs" | "finance" | "palette" | "ai";
+  icon: "dash" | "users" | "jobs" | "calendar" | "finance" | "palette" | "ai";
   action: () => void;
 }
 
@@ -78,6 +79,17 @@ export function CommandFinder({
         icon: "ai",
         action: () => {
           onNavigate("pipeline");
+          onClose();
+        },
+      },
+      {
+        id: "nav-interviews",
+        group: "Workspace",
+        title: "Interview Calendar & Schedule",
+        sub: "Monthly interview calendar, rescheduling & scorecards",
+        icon: "calendar",
+        action: () => {
+          onNavigate("interviews");
           onClose();
         },
       },
@@ -151,6 +163,8 @@ export function CommandFinder({
         return <Users size={17} strokeWidth={1.7} />;
       case "jobs":
         return <JobIcon size={17} />;
+      case "calendar":
+        return <CalendarDays size={17} strokeWidth={1.7} />;
       case "finance":
         return <Wallet size={17} strokeWidth={1.7} />;
       case "palette":

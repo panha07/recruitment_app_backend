@@ -2,21 +2,30 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { LogOut, MapPin, RefreshCw, Send } from "lucide-react";
+import { Calendar, CheckCircle2, FileText, LogOut, MapPin, Phone, RefreshCw, Send, UploadCloud, UserRound } from "lucide-react";
 import { splitJdAndJr } from "@/lib/jobHelpers";
 import { JobContentEmptyState } from "./JobContentEmptyState";
 import {
   AuthUser,
+  CandidateDocumentItem,
   CandidatePortalApplication,
   CandidatePortalJob,
+  InterviewItem,
   applyToCandidateJob,
   fetchCandidateApplications,
+  fetchCandidateInterviews,
   fetchCandidateJobs,
+  fetchCandidatePortalDocuments,
+  uploadCandidatePortalDocument,
 } from "@/lib/api";
 
 export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   const [jobs, setJobs] = useState<CandidatePortalJob[]>([]);
   const [applications, setApplications] = useState<CandidatePortalApplication[]>([]);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
+  const [documents, setDocuments] = useState<CandidateDocumentItem[]>([]);
+  const [uploadingCv, setUploadingCv] = useState(false);
+  const [cvSuccess, setCvSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyJobId, setBusyJobId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,12 +35,16 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
     setLoading(true);
     setError(null);
     try {
-      const [jobsResult, applicationsResult] = await Promise.all([
+      const [jobsResult, applicationsResult, interviewsResult, docsResult] = await Promise.all([
         fetchCandidateJobs(),
         fetchCandidateApplications(),
+        fetchCandidateInterviews().catch(() => ({ items: [] })),
+        fetchCandidatePortalDocuments().catch(() => ({ items: [] })),
       ]);
       setJobs(jobsResult.items || []);
       setApplications(applicationsResult.items || []);
+      setInterviews(interviewsResult.items || []);
+      setDocuments(docsResult.items || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load candidate portal data");
     } finally {
@@ -40,6 +53,22 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
   }, []);
 
   useEffect(() => { void Promise.resolve().then(loadPortal); }, [loadPortal]);
+
+  const handleCvUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingCv(true);
+    setError(null);
+    setCvSuccess(null);
+    try {
+      const doc = await uploadCandidatePortalDocument(file, "cv");
+      setDocuments((current) => [doc, ...current]);
+      setCvSuccess(`Uploaded "${doc.filename}". It will automatically attach when you apply!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload CV");
+    } finally {
+      setUploadingCv(false);
+    }
+  };
 
   const apply = async (job: CandidatePortalJob) => {
     setBusyJobId(job.id);
@@ -54,6 +83,8 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
     }
   };
 
+  const latestCv = documents.find((doc) => doc.doc_type === "cv") ?? documents[0];
+
   return (
     <main style={{ minHeight: "100vh", padding: "clamp(18px, 4vw, 48px)", background: "var(--bg)", color: "var(--ink)", display: "grid", alignContent: "start", gap: 22 }}>
       <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, maxWidth: 1100, width: "100%", margin: "0 auto" }}>
@@ -62,6 +93,66 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
       </header>
 
       <div style={{ maxWidth: 1100, width: "100%", margin: "0 auto", display: "grid", gap: 20 }}>
+        <section className="card" style={{ padding: 18, display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <h2 style={{ margin: 0 }}>My CV / Resume</h2>
+              <small className="muted">Upload your CV (PDF, DOC, or DOCX) once so it goes directly to the hiring team on Telegram when you apply.</small>
+            </div>
+            {latestCv && (
+              <span className="pill pill--good">
+                <CheckCircle2 size={13} /> {latestCv.filename}
+              </span>
+            )}
+          </div>
+          <label
+            className={`client-upload-card${uploadingCv ? " is-uploading" : ""}`}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              void handleCvUpload(event.dataTransfer.files?.[0]);
+            }}
+          >
+            <input
+              className="client-upload-card__input"
+              type="file"
+              accept=".pdf,.doc,.docx,application/pdf"
+              disabled={uploadingCv}
+              onChange={(event) => {
+                void handleCvUpload(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <span className="client-upload-card__icon">
+              <FileText size={21} />
+            </span>
+            <span className="client-upload-card__copy">
+              <b>
+                {uploadingCv
+                  ? "Uploading CV..."
+                  : latestCv
+                    ? `Current CV: ${latestCv.filename}`
+                    : "Drop or choose your CV file here"}
+              </b>
+              <small>
+                {latestCv
+                  ? "Click or drop a new file anytime to replace"
+                  : "PDF, DOC, or DOCX · max 15 MB"}
+              </small>
+            </span>
+            {uploadingCv ? (
+              <span className="client-upload-card__spinner" />
+            ) : (
+              <UploadCloud className="client-upload-card__action" size={20} />
+            )}
+          </label>
+          {cvSuccess && (
+            <div role="status" style={{ color: "var(--good)", fontSize: "var(--fs-sm)", fontWeight: 600 }}>
+              {cvSuccess}
+            </div>
+          )}
+        </section>
+
         <section className="card" style={{ padding: 18 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
             <h2 style={{ margin: 0 }}>Open jobs</h2>
@@ -89,6 +180,39 @@ export function CandidatePortalView({ user, onSignOut }: { user: AuthUser; onSig
                   </article>
                 );
               })}
+            </div>
+          )}
+        </section>
+
+        <section className="card" style={{ padding: 18 }}>
+          <h2 style={{ margin: "0 0 14px" }}>My interviews</h2>
+          {interviews.length === 0 ? <p className="muted">Scheduled interviews and your assigned contact person will appear here.</p> : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {interviews.map((iv) => (
+                <div key={iv.id} style={{ display: "grid", gap: 6, padding: "12px 14px", borderRadius: 12, border: "1px solid var(--line, rgba(120,120,120,.16))" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <b style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <Calendar size={14} /> {new Date(iv.scheduled_at).toLocaleString()}
+                    </b>
+                    <span className="pill pill--plain">{iv.round_name} · {iv.interview_type} · {iv.status}</span>
+                  </div>
+                  {iv.location_or_link && <small className="muted">{iv.location_or_link}</small>}
+                  {iv.contact_name && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: "var(--fs-sm)", paddingTop: 4 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <UserRound size={13} />
+                        <b>{iv.contact_name}</b>
+                        {iv.contact_position ? ` (${iv.contact_position})` : ""}
+                      </span>
+                      {iv.contact_phone && (
+                        <a href={`tel:${iv.contact_phone}`} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <Phone size={13} /> {iv.contact_phone}
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </section>

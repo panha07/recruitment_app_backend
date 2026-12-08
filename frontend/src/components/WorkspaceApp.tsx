@@ -16,6 +16,7 @@ import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
 import { BlogManagementView } from "@/components/BlogManagementView";
+import { InterviewsView } from "@/components/InterviewsView";
 import { SettingsView } from "@/components/SettingsView";
 import { PublicShell } from "@/components/PublicShell";
 import { readLocalJson, writeLocalJson } from "@/lib/localStore";
@@ -200,7 +201,7 @@ function makeScheduleEvents(
   }).sort((a, b) => a.time.localeCompare(b.time));
 }
 
-const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "finance", "blog", "settings"]);
+const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "interviews", "finance", "blog", "settings"]);
 
 export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?: string }) {
   const router = useRouter();
@@ -458,6 +459,15 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
               onOpenAuth={() => setAuthOpen(true)}
               onShowToast={showToast}
             />
+          ) : activeSection === "interviews" ? (
+            <InterviewsView
+              isLiveConnected={isLiveConnected}
+              onOpenAuth={() => setAuthOpen(true)}
+              onShowToast={showToast}
+              onInterviewsChanged={() => {
+                if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+              }}
+            />
           ) : activeSection === "clients" ? (
             <ClientsView
               isLiveConnected={isLiveConnected}
@@ -497,6 +507,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
               onJobsChanged={() => {
                 if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
               }}
+              onManageCategories={() => navigateToSection("settings")}
             />
           ) : activeSection === "blog" ? (
             canManageBlog ? <BlogManagementView onShowToast={showToast} /> :
