@@ -283,7 +283,7 @@ export function JobsView({
     if (!el) return;
     const ro = new ResizeObserver(sync);
     ro.observe(el);
-    document.fonts?.ready.then(sync).catch(() => {});
+    document.fonts?.ready.then(sync).catch(() => { });
     return () => ro.disconnect();
   }, [tab, jobs.length, deletedJobs.length]);
 
@@ -662,14 +662,14 @@ export function JobsView({
             prev.map((j) =>
               j.id === editingJob.id
                 ? {
-                    ...j,
-                    ...payload,
-                    required_skills: skills,
-                    salary_min: payload.salary_min ?? null,
-                    salary_max: payload.salary_max ?? null,
-                    location: [payload.province_city, payload.district].filter(Boolean).join(" · "),
-                    updated_at: now,
-                  }
+                  ...j,
+                  ...payload,
+                  required_skills: skills,
+                  salary_min: payload.salary_min ?? null,
+                  salary_max: payload.salary_max ?? null,
+                  location: [payload.province_city, payload.district].filter(Boolean).join(" · "),
+                  updated_at: now,
+                }
                 : j
             )
           );
@@ -1100,6 +1100,7 @@ export function JobsView({
           <table className="table table--cards">
             <thead>
               <tr>
+
                 <th>Role & Client</th>
                 <th>Location</th>
                 <th>Compensation</th>
@@ -1129,32 +1130,32 @@ export function JobsView({
                         {(job.required_skills?.length > 0 ||
                           job.education_level ||
                           job.language_skills?.length > 0) && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
-                            {job.education_level && (
-                              <span
-                                className="tag"
-                                style={{ background: "var(--sky)", color: "var(--av-ink)" }}
-                              >
-                                {EDUCATION_LEVELS.find((e) => e.value === job.education_level)
-                                  ?.label ?? job.education_level}
-                              </span>
-                            )}
-                            {job.language_skills?.slice(0, 3).map((ls, i) => (
-                              <span
-                                key={`${ls.language}-${i}`}
-                                className="tag"
-                                style={{ background: "var(--leaf)", color: "var(--av-ink)" }}
-                              >
-                                {ls.language} · {ls.level}
-                              </span>
-                            ))}
-                            {job.required_skills.slice(0, 4).map((skill) => (
-                              <span key={skill} className="tag">
-                                {skill}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2 }}>
+                              {job.education_level && (
+                                <span
+                                  className="tag"
+                                  style={{ background: "var(--sky)", color: "var(--av-ink)" }}
+                                >
+                                  {EDUCATION_LEVELS.find((e) => e.value === job.education_level)
+                                    ?.label ?? job.education_level}
+                                </span>
+                              )}
+                              {job.language_skills?.slice(0, 3).map((ls, i) => (
+                                <span
+                                  key={`${ls.language}-${i}`}
+                                  className="tag"
+                                  style={{ background: "var(--leaf)", color: "var(--av-ink)" }}
+                                >
+                                  {ls.language} · {ls.level}
+                                </span>
+                              ))}
+                              {job.required_skills.slice(0, 4).map((skill) => (
+                                <span key={skill} className="tag">
+                                  {skill}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                       </div>
                     </td>
                     <td>
@@ -1251,25 +1252,25 @@ export function JobsView({
                         {["open", "in_progress", "partially_filled", "on_hold", "pending_approval", "draft"].includes(
                           job.status
                         ) && (
-                          <button
-                            type="button"
-                            className="ibtn ibtn--line ibtn--sm"
-                            onClick={() =>
-                              setConfirmAction({
-                                title: `Take ${job.job_code} offline?`,
-                                description: `"${job.title}" will be paused as Offline and hidden from public listings and new portal applications.`,
-                                confirmLabel: "Set Offline",
-                                tone: "warn",
-                                icon: "offline",
-                                run: () => handleTakeOffline(job),
-                              })
-                            }
-                            title="Take job offline"
-                            aria-label={`Take ${job.title} offline`}
-                          >
-                            <WifiOff size={14} strokeWidth={1.8} />
-                          </button>
-                        )}
+                            <button
+                              type="button"
+                              className="ibtn ibtn--line ibtn--sm"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: `Take ${job.job_code} offline?`,
+                                  description: `"${job.title}" will be paused as Offline and hidden from public listings and new portal applications.`,
+                                  confirmLabel: "Set Offline",
+                                  tone: "warn",
+                                  icon: "offline",
+                                  run: () => handleTakeOffline(job),
+                                })
+                              }
+                              title="Take job offline"
+                              aria-label={`Take ${job.title} offline`}
+                            >
+                              <WifiOff size={14} strokeWidth={1.8} />
+                            </button>
+                          )}
                         <button
                           type="button"
                           className="ibtn ibtn--line ibtn--sm"
@@ -1905,8 +1906,8 @@ export function JobsView({
                     {submitting
                       ? "Saving..."
                       : editingJob
-                      ? "Save Changes"
-                      : "Create Draft Job"}
+                        ? "Save Changes"
+                        : "Create Draft Job"}
                   </button>
                 </div>
               </div>

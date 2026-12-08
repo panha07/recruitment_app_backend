@@ -276,13 +276,19 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
                     <input className="input" autoFocus required maxLength={180} value={editor.values.title}
                       onChange={(event) => changeField("title", event.target.value)} />
                   </label>
-                  <label className="field">
+                  <div className="field">
                     <span>Category</span>
-                    <select className="input" value={editor.values.category}
-                      onChange={(event) => changeField("category", event.target.value as BlogCategory)}>
-                      {Object.entries(BLOG_CATEGORIES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </select>
-                  </label>
+                    <SearchableSelect
+                      ariaLabel="Select blog category"
+                      searchPlaceholder="Search category..."
+                      value={editor.values.category}
+                      onChange={(val) => changeField("category", val as BlogCategory)}
+                      options={Object.entries(BLOG_CATEGORIES).map(([key, label]) => ({
+                        value: key,
+                        label,
+                      }))}
+                    />
+                  </div>
                   <label className="field">
                     <span>Byline</span>
                     <input className="input" maxLength={120} placeholder="Kindro Talent" value={editor.values.author_name ?? ""}
@@ -309,14 +315,20 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
               </fieldset>
               {actionError && <p className="blog-editor__error" role="alert">{actionError}</p>}
               <div className="blog-editor__footer">
-                <label className="field">
+                <div className="field">
                   <span>Visibility</span>
-                  <select className="input" disabled={busy} value={editor.values.status}
-                    onChange={(event) => changeField("status", event.target.value as BlogPostInput["status"])}>
-                    <option value="draft">Draft</option>
-                    <option value="published">Published</option>
-                  </select>
-                </label>
+                  <SearchableSelect
+                    ariaLabel="Select visibility"
+                    disabled={busy}
+                    searchPlaceholder="Search visibility..."
+                    value={editor.values.status}
+                    onChange={(val) => changeField("status", val as BlogPostInput["status"])}
+                    options={[
+                      { value: "draft", label: "Draft", sub: "Hidden from public journal" },
+                      { value: "published", label: "Published", sub: "Visible to visitors" },
+                    ]}
+                  />
+                </div>
                 <div className="blog-toolbar">
                   <button className="btn" type="button" disabled={busy} onClick={closeEditor}>Cancel</button>
                   <button className="btn btn--primary" disabled={busy} type="submit">
