@@ -12,6 +12,7 @@ import {
   LogOut,
   Mail,
   Moon,
+  Newspaper,
   Palette,
   Sun,
   UserCheck,
@@ -42,6 +43,7 @@ export function PublicShell({
 
   const isJobs = pathname.startsWith("/jobs");
   const isAbout = pathname.startsWith("/about");
+  const isBlog = pathname === "/blog" || pathname.startsWith("/blog/");
   const isContact = pathname === "/contact";
   const isPortal = pathname.startsWith("/portal");
   const isHome = pathname === "/";
@@ -62,6 +64,13 @@ export function PublicShell({
       label: t("About Us"),
       current: isAbout,
       icon: <Building2 size={16} strokeWidth={1.8} />,
+    },
+    {
+      id: "blog",
+      href: "/blog",
+      label: t("Blog"),
+      current: isBlog,
+      icon: <Newspaper size={16} strokeWidth={1.8} />,
     },
     {
       id: "contact",
@@ -275,6 +284,7 @@ export function PublicShell({
               <Link href="/">{t("Home")}</Link>
               <Link href="/jobs">{t("Open Jobs")}</Link>
               <Link href="/about">{t("About Us")}</Link>
+              <Link href="/blog">{t("Blog")}</Link>
               <Link href="/contact">{t("Contact Us")}</Link>
               <Link href="/portal">{t("Candidate Portal")}</Link>
             </div>
@@ -295,6 +305,10 @@ export function PublicShell({
         <Link href="/about" aria-current={isAbout ? "page" : undefined}>
           <Building2 size={18} strokeWidth={1.8} />
           <span>{t("About")}</span>
+        </Link>
+        <Link href="/blog" aria-current={isBlog ? "page" : undefined}>
+          <Newspaper size={18} strokeWidth={1.8} />
+          <span>{t("Blog")}</span>
         </Link>
         <Link href="/contact" aria-current={isContact ? "page" : undefined}>
           <Mail size={18} strokeWidth={1.8} />

@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Newspaper,
   Palette,
   Search,
   Settings,
@@ -34,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "jobs", label: "Jobs" },
   { id: "pipeline", label: "Pipeline", count: 8 },
   { id: "finance", label: "Finance" },
+  { id: "blog", label: "Blog" },
   { id: "settings", label: "Settings" },
 ];
 
@@ -46,6 +48,7 @@ export function SidebarShell({
   onSignOut,
   onMarkNotificationRead,
   user,
+  canManageBlog,
   isLiveConnected,
   notifications,
   children,
@@ -58,6 +61,7 @@ export function SidebarShell({
   onSignOut: () => void;
   onMarkNotificationRead: (id: number) => void;
   user: AuthUser | null;
+  canManageBlog: boolean;
   isLiveConnected: boolean;
   notifications: NotificationItem[];
   children: React.ReactNode;
@@ -114,6 +118,9 @@ export function SidebarShell({
     return () => ro.disconnect();
   }, [activeSection]);
 
+  const navItems = NAV_ITEMS.filter((item) => item.id !== "blog" || canManageBlog);
+  const quickNavItems = navItems.filter((item) => item.id !== "settings" && item.id !== "finance");
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const getIcon = (id: string, size = 17) => {
@@ -128,6 +135,8 @@ export function SidebarShell({
         return <JobIcon size={size} />;
       case "pipeline":
         return <Kanban size={size} strokeWidth={1.7} />;
+      case "blog":
+        return <Newspaper size={size} strokeWidth={1.7} />;
       case "finance":
         return <Wallet size={size} strokeWidth={1.7} />;
       default:
@@ -177,7 +186,7 @@ export function SidebarShell({
                 opacity: pillStyle.ready ? 1 : 0,
               }}
             />
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const current = activeSection === item.id;
               return (
                 <button
@@ -360,7 +369,7 @@ export function SidebarShell({
       <div className="frame">
         <aside className="rail" aria-label="Workspace quick rail">
           <div className="rail__group">
-            {NAV_ITEMS.slice(0, 5).map((item) => {
+            {quickNavItems.map((item) => {
               const current = activeSection === item.id;
               return (
                 <button
@@ -422,8 +431,8 @@ export function SidebarShell({
       </div>
 
       {/* Mobile Bottom Floating Pill Bar */}
-      <nav className="tabbar" aria-label="Mobile navigation">
-        {NAV_ITEMS.slice(0, 5).map((item) => {
+      <nav className={`tabbar${canManageBlog ? " tabbar--with-blog" : ""}`} aria-label="Mobile navigation">
+        {quickNavItems.map((item) => {
           const current = activeSection === item.id;
           return (
             <button

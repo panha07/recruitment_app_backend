@@ -9,6 +9,7 @@ const ADMIN_SECTIONS = new Set([
   "jobs",
   "pipeline",
   "finance",
+  "blog",
   "settings",
 ]);
 

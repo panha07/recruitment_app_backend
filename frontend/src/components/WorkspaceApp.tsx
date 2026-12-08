@@ -15,6 +15,7 @@ import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardView } from "@/components/DashboardView";
 import { JobsView } from "@/components/JobsView";
 import { SidebarShell } from "@/components/SidebarShell";
+import { BlogManagementView } from "@/components/BlogManagementView";
 import { SettingsView } from "@/components/SettingsView";
 import { PublicShell } from "@/components/PublicShell";
 import { readLocalJson, writeLocalJson } from "@/lib/localStore";
@@ -199,7 +200,7 @@ function makeScheduleEvents(
   }).sort((a, b) => a.time.localeCompare(b.time));
 }
 
-const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "finance", "settings"]);
+const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "finance", "blog", "settings"]);
 
 export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?: string }) {
   const router = useRouter();
@@ -207,9 +208,13 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const routeSection = pathname.startsWith("/admin/")
     ? pathname.slice("/admin/".length)
     : "dashboard";
-  const [activeSection, setActiveSection] = useState(
-    VALID_SECTIONS.has(initialSection) ? initialSection : "dashboard"
-  );
+  const activeSection = VALID_SECTIONS.has(routeSection) ? routeSection : initialSection;
+
+  function navigateToSection(section: string) {
+    if (VALID_SECTIONS.has(section) && section !== activeSection) {
+      router.push(`/admin/${section}`, { scroll: false });
+    }
+  }
   const [recruiterFilter, setRecruiterFilter] = useState("all");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
@@ -218,6 +223,8 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [canManageBlog, setCanManageBlog] = useState(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [dashboardData, setDashboardData] =
@@ -228,17 +235,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
   const [demoStorageReady, setDemoStorageReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (VALID_SECTIONS.has(routeSection) && routeSection !== activeSection) {
-      setActiveSection(routeSection);
-    }
-  }, [activeSection, routeSection]);
-
-  useEffect(() => {
-    const target = `/admin/${encodeURIComponent(activeSection)}`;
-    if (pathname !== target) router.push(target, { scroll: false });
-  }, [activeSection, pathname, router]);
 
   useEffect(() => {
     const savedTasks = readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY);
@@ -306,9 +302,12 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     }
 
     fetchCurrentUser()
-      .then(({ user: currentUser }) => {
+      .then(({ user: currentUser, permissions }) => {
         if (!active) return;
         setUser(currentUser);
+        setCanManageBlog(currentUser.portal_type === "staff" && permissions.some(
+          ({ resource, action, scope }) => resource === "settings" && action === "full" && scope === "all",
+        ));
         setIsLiveConnected(true);
         setSessionLoaded(true);
         if (currentUser.portal_type === "staff") void loadLiveDashboard(recruiterFilter);
@@ -323,7 +322,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     return () => {
       active = false;
     };
-  }, [loadLiveDashboard, recruiterFilter]);
+  }, [loadLiveDashboard, recruiterFilter, sessionRevision]);
 
   const handleToggleTask = async (task: TaskItem) => {
     const done = task.status === "completed" || task.status === "done";
@@ -436,13 +435,14 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       ) : (
         <SidebarShell
           activeSection={activeSection}
-          onNavigate={setActiveSection}
+          onNavigate={navigateToSection}
           onOpenFinder={() => setFinderOpen(true)}
           onOpenAppearance={() => setAppearanceOpen(true)}
           onOpenAuth={() => setAuthOpen(true)}
           onSignOut={() => setSignOutConfirmOpen(true)}
           onMarkNotificationRead={handleMarkNotificationRead}
           user={user}
+          canManageBlog={canManageBlog}
           isLiveConnected={isLiveConnected}
           notifications={notifications}
         >
@@ -485,7 +485,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
                   showToast("Showcase metrics refreshed");
                 }
               }}
-              onNavigate={setActiveSection}
+              onNavigate={navigateToSection}
               onOpenAuth={() => setAuthOpen(true)}
             />
           ) : activeSection === "jobs" ? (
@@ -498,6 +498,9 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
                 if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
               }}
             />
+          ) : activeSection === "blog" ? (
+            canManageBlog ? <BlogManagementView onShowToast={showToast} /> :
+              <p className="card" role="alert">Organization-wide settings access is required to manage the blog.</p>
           ) : activeSection === "settings" ? (
             <SettingsView
               isLiveConnected={isLiveConnected}
@@ -507,7 +510,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           ) : (
             <SectionPlaceholder
               section={activeSection}
-              onBack={() => setActiveSection("dashboard")}
+              onBack={() => navigateToSection("dashboard")}
             />
           )}
         </SidebarShell>
@@ -521,7 +524,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       <CommandFinder
         open={finderOpen}
         onClose={() => setFinderOpen(false)}
-        onNavigate={setActiveSection}
+        onNavigate={navigateToSection}
         onOpenAppearance={() => setAppearanceOpen(true)}
       />
 
@@ -531,14 +534,9 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
         initialMode={authInitialMode}
         onClose={() => setAuthOpen(false)}
         onSuccess={(loggedInUser) => {
-          setUser(loggedInUser);
-          setIsLiveConnected(true);
-          if (loggedInUser.portal_type === "staff") {
-            setSessionLoaded(true);
-            void loadLiveDashboard(recruiterFilter);
-          } else {
-            setSessionLoaded(true);
-          }
+          setCanManageBlog(false);
+          setSessionLoaded(false);
+          setSessionRevision((revision) => revision + 1);
           showToast(`Connected as ${loggedInUser.full_name}`);
         }}
       />
