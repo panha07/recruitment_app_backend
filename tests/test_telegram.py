@@ -695,6 +695,155 @@ class TelegramIntegrationTestCase(unittest.TestCase):
             for p in created_files:
                 p.unlink(missing_ok=True)
 
+    def test_interview_scheduled_sends_telegram_and_emails_to_candidate_and_client(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        recruiter = self._headers("recruiter@agency.local", "Recruiter123!")
+
+        self.app.config["TELEGRAM_BOT_TOKEN"] = self.BOT_TOKEN
+        self.app.config["TELEGRAM_DEFAULT_CHAT_ID"] = "-100999777"
+        self.app.config["SMTP_HOST"] = "sandbox.smtp.mailtrap.io"
+        self.app.config["SMTP_USER"] = "9b1f6c26058889"
+        self.app.config["SMTP_PASSWORD"] = "secret"
+
+        with patch(
+            "recrument_management_app.services.telegram_service.send_telegram_request",
+            return_value={"ok": True, "result": {"message_thread_id": 66, "name": "IT"}},
+        ):
+            self.client.post(
+                "/api/v1/master-data",
+                json={"category": "job_department", "code": "IT_DEPT", "label": "IT"},
+                headers=admin,
+            )
+
+        cli = self.client.post(
+            "/api/v1/clients",
+            json={
+                "name": "Mekong Tech",
+                "company_email": "hr@mekongtech.example",
+                "status": "active",
+            },
+            headers=sales,
+        ).get_json()
+        contact = self.client.post(
+            f"/api/v1/clients/{cli['id']}/contacts",
+            json={
+                "name": "Rithy Contact",
+                "email": "rithy@mekongtech.example",
+                "phone": "+85512888999",
+                "title": "Engineering Manager",
+                "is_primary": True,
+            },
+            headers=sales,
+        ).get_json()
+        agr = self.client.post(
+            "/api/v1/agreements",
+            json={
+                "client_id": cli["id"],
+                "start_date": "2026-12-01",
+                "expiry_date": "2027-12-01",
+                "fee_type": "fixed",
+                "fee_value": 500,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/agreements/{agr['id']}/submit", headers=sales)
+        self.client.post(f"/api/v1/agreements/{agr['id']}/approve", headers=manager)
+
+        job = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli["id"],
+                "agreement_id": agr["id"],
+                "title": "Backend Engineer",
+                "department": "IT",
+                "is_public": True,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/jobs/{job['id']}/submit", headers=sales)
+        self.client.post(f"/api/v1/jobs/{job['id']}/approve", headers=manager)
+
+        tg_reg = self.client.post(
+            "/api/v1/auth/telegram/register",
+            json={
+                **self._signed_telegram_payload(tg_id=33445566, username="dara_dev"),
+                "email": "dara.dev@example.com",
+            },
+        ).get_json()
+        cand_id = tg_reg["candidate"]["id"]
+
+        app_res = self.client.post(
+            "/api/v1/applications",
+            json={"job_id": job["id"], "candidate_id": cand_id},
+            headers=manager,
+        )
+        self.assertEqual(app_res.status_code, 201, app_res.get_json())
+        app_obj = app_res.get_json()
+        for stg in ("screening", "shortlisted", "submitted"):
+            tr = self.client.post(
+                f"/api/v1/applications/{app_obj['id']}/transition",
+                json={"stage": stg},
+                headers=manager,
+            )
+            self.assertEqual(tr.status_code, 200, tr.get_json())
+
+        tg_calls = []
+        email_calls = []
+
+        def fake_tg_send(bot_token, method, payload=None, file_path=None, filename=None):
+            tg_calls.append({"method": method, "payload": payload})
+            return {"ok": True, "result": {"message_id": 500 + len(tg_calls)}}
+
+        def fake_smtp_send(*, to_email, subject, body_text, reply_to=""):
+            email_calls.append({"to": to_email, "subject": subject, "body": body_text})
+
+        with patch(
+            "recrument_management_app.services.email_service.send_telegram_request",
+            side_effect=fake_tg_send,
+        ), patch(
+            "recrument_management_app.services.email_service.send_smtp_email",
+            side_effect=fake_smtp_send,
+        ):
+            iv_res = self.client.post(
+                "/api/v1/interviews",
+                json={
+                    "application_id": app_obj["id"],
+                    "scheduled_at": "2026-12-15T09:30:00+07:00",
+                    "round_name": "technical",
+                    "interview_type": "online",
+                    "timezone": "Asia/Phnom_Penh",
+                    "location_or_link": "https://meet.google.com/abc-xyz",
+                    "client_contact_id": contact["id"],
+                    "interviewer_names": ["Rithy Contact"],
+                },
+                headers=manager,
+            )
+
+        self.assertEqual(iv_res.status_code, 201, iv_res.get_json())
+        notif = iv_res.get_json()["notifications"]
+        self.assertTrue(notif["telegram_group_sent"])
+        self.assertTrue(notif["telegram_candidate_sent"])
+        self.assertTrue(notif["candidate_email_sent"])
+        self.assertEqual(
+            set(notif["client_emails_sent"]),
+            {"rithy@mekongtech.example", "hr@mekongtech.example"},
+        )
+
+        # Verify Telegram group topic message + direct candidate DM
+        self.assertEqual(len(tg_calls), 2)
+        self.assertEqual(tg_calls[0]["payload"]["chat_id"], "-100999777")
+        self.assertEqual(tg_calls[0]["payload"]["message_thread_id"], 66)
+        self.assertEqual(tg_calls[1]["payload"]["chat_id"], "33445566")
+
+        # Verify emails sent to candidate and client
+        recipients = {c["to"] for c in email_calls}
+        self.assertEqual(
+            recipients,
+            {"dara.dev@example.com", "rithy@mekongtech.example", "hr@mekongtech.example"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

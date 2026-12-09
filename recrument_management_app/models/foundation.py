@@ -217,6 +217,7 @@ class User(TimestampMixin, SoftDeleteMixin, db.Model):
         String(64), unique=True, nullable=True, index=True
     )
     telegram_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    avatar_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     role: Mapped[Role] = relationship()
@@ -243,6 +244,7 @@ class User(TimestampMixin, SoftDeleteMixin, db.Model):
             "candidate_id": self.candidate_id,
             "telegram_user_id": self.telegram_user_id,
             "telegram_username": self.telegram_username,
+            "avatar_url": self.avatar_url,
             "is_active": self.is_active,
             "created_at": self.created_at.isoformat(),
         }

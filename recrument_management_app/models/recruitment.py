@@ -203,6 +203,7 @@ class Candidate(TimestampMixin, SoftDeleteMixin, db.Model):
     )
     telegram_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
     telegram_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    avatar_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     documents: Mapped[list["CandidateDocument"]] = relationship(
@@ -222,6 +223,7 @@ class Candidate(TimestampMixin, SoftDeleteMixin, db.Model):
             "experience_years": self.experience_years,
             "skills": self.skills_json,
             "status": self.status,
+            "avatar_url": self.avatar_url,
         }
         if not limited:
             data.update(

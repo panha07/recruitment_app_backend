@@ -41,6 +41,7 @@ from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import create_guarantee_claim
+from recrument_management_app.services.email_service import dispatch_contact_inquiry
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
     normalize_phone,
@@ -75,6 +76,33 @@ def list_public_jobs():
             query = query.filter(col.ilike(f"%{val.strip()}%"))
     jobs = query.order_by(Job.id.desc()).all()
     return jsonify({"items": [PublicJobDTO.from_model(j) for j in jobs]}), 200
+
+
+@portals_bp.post("/public/contact")
+def submit_public_contact():
+    """Send a public website Contact Us inquiry directly via SMTP email (with Telegram fallback)."""
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name") or "").strip()
+    reply_email = str(data.get("email") or "").strip().lower()
+    telegram = str(data.get("telegram") or "").strip()[:64]
+    subject = str(data.get("subject") or "").strip()[:160]
+    message = str(data.get("message") or "").strip()
+
+    if len(name) < 2:
+        abort(400, description="Your name must be at least 2 characters.")
+    if not reply_email or "@" not in reply_email:
+        abort(400, description="A valid email address is required.")
+    if len(message) < 3:
+        abort(400, description="Please enter your message before sending.")
+
+    result = dispatch_contact_inquiry(
+        name=name[:120],
+        reply_email=reply_email[:254],
+        telegram=telegram,
+        subject=subject,
+        message=message[:2000],
+    )
+    return jsonify(result), 200
 
 
 def _create_portal_application(
@@ -402,12 +430,15 @@ def update_candidate_portal_profile():
             "education": "education_json",
             "languages": "languages_json",
             "preferences": "preferences_json",
+            "avatar_url": "avatar_url",
         },
     )
     if dto.has_field("phone"):
         candidate.phone = normalize_phone(dto.phone or "")
     if dto.has_field("full_name") and candidate.full_name:
         g.current_user.full_name = candidate.full_name
+    if dto.has_field("avatar_url"):
+        g.current_user.avatar_url = candidate.avatar_url
     if dto.has_field("consent_given"):
         candidate.consent_given = bool(dto.consent_given)
         if candidate.consent_given and candidate.consent_at is None:

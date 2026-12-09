@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Circle, Eye, EyeOff, KeyRound, LogIn, Sparkles, UserPlus, X } from "lucide-react";
+import { Camera, Check, Circle, Eye, EyeOff, KeyRound, LogIn, Sparkles, Trash2, UserPlus, X } from "lucide-react";
 import {
   AuthUser,
   TelegramAuthPayload,
+  getStoredUser,
   loginAccount,
   loginWithTelegram,
   registerCandidate,
   registerWithTelegram,
+  removeUserAvatar,
+  uploadUserAvatar,
 } from "@/lib/api";
 import { TelegramAuthButton } from "./TelegramAuthButton";
 
@@ -31,6 +34,8 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [mode, setMode] = useState<"login" | "register">(initialMode);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getStoredUser());
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [validationAttempted, setValidationAttempted] = useState(false);
@@ -145,6 +150,92 @@ export function AuthModal({
           </div>
 
           <form className="modal__body" noValidate onSubmit={handleSubmit}>
+            {currentUser && (
+              <div
+                style={{
+                  background: "var(--well)",
+                  borderRadius: 16,
+                  padding: "12px 14px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span
+                    className="av"
+                    style={{
+                      width: 44,
+                      height: 44,
+                      background: "var(--accent)",
+                      color: "var(--on-accent)",
+                    }}
+                  >
+                    {currentUser.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={currentUser.avatar_url} alt={currentUser.full_name} />
+                    ) : (
+                      currentUser.full_name.slice(0, 2).toUpperCase()
+                    )}
+                  </span>
+                  <div style={{ display: "grid", gap: 1 }}>
+                    <b style={{ fontSize: "var(--fs-sm)" }}>{currentUser.full_name}</b>
+                    <small className="muted">{currentUser.email}</small>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <label className="btn btn--sm" style={{ cursor: avatarBusy ? "wait" : "pointer" }}>
+                    <Camera size={13} /> {avatarBusy ? "Uploading..." : "Change photo"}
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,.gif,image/*"
+                      hidden
+                      disabled={avatarBusy}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        setAvatarBusy(true);
+                        setError(null);
+                        try {
+                          const res = await uploadUserAvatar(file);
+                          setCurrentUser(res.user);
+                          onSuccess(res.user);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Could not upload profile photo");
+                        } finally {
+                          setAvatarBusy(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  {currentUser.avatar_url && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={avatarBusy}
+                      onClick={async () => {
+                        setAvatarBusy(true);
+                        setError(null);
+                        try {
+                          const res = await removeUserAvatar();
+                          setCurrentUser(res.user);
+                          onSuccess(res.user);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Could not remove photo");
+                        } finally {
+                          setAvatarBusy(false);
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {mode === "register" && (
               <>
                 <label className="field">

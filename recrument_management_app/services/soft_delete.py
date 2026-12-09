@@ -502,6 +502,8 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE users ADD COLUMN telegram_user_id VARCHAR(64)"))
         if "telegram_username" not in cols:
             db.session.execute(text("ALTER TABLE users ADD COLUMN telegram_username VARCHAR(120)"))
+        if "avatar_url" not in cols:
+            db.session.execute(text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(500) DEFAULT '' NOT NULL"))
     if "candidates" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("candidates")}
         if "telegram_user_id" not in cols:
@@ -510,6 +512,8 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_username VARCHAR(120)"))
         if "telegram_chat_id" not in cols:
             db.session.execute(text("ALTER TABLE candidates ADD COLUMN telegram_chat_id VARCHAR(64)"))
+        if "avatar_url" not in cols:
+            db.session.execute(text("ALTER TABLE candidates ADD COLUMN avatar_url VARCHAR(500) DEFAULT '' NOT NULL"))
     if "jobs" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("jobs")}
         if "location_id" not in cols:

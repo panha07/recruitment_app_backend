@@ -116,6 +116,7 @@ def telegram_register():
         telegram_user_id=tg_id,
         telegram_username=tg_info["telegram_username"],
         telegram_chat_id=tg_id,
+        avatar_url=(dto.photo_url or "").strip()[:500],
         status="active",
     )
     db.session.add(candidate)
@@ -140,6 +141,7 @@ def telegram_register():
         candidate_id=candidate.id,
         telegram_user_id=tg_id,
         telegram_username=tg_info["telegram_username"],
+        avatar_url=(dto.photo_url or "").strip()[:500],
         is_active=True,
     )
     user.set_password(secrets.token_urlsafe(24))
@@ -180,6 +182,8 @@ def telegram_login():
 
     if tg_info["telegram_username"] and user.telegram_username != tg_info["telegram_username"]:
         user.telegram_username = tg_info["telegram_username"]
+    if dto.photo_url and not user.avatar_url:
+        user.avatar_url = dto.photo_url.strip()[:500]
 
     claims = _build_token_claims(user)
     access_token = create_access_token(identity=str(user.id), additional_claims=claims)

@@ -686,6 +686,43 @@ OPENAPI_SPEC: dict = {
                     "200": {"description": "Current user profile"},
                     **_error_responses(401),
                 },
+            },
+            "patch": {
+                "tags": ["Auth"],
+                "summary": "Update authenticated user display name or avatar_url",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": {"description": "Updated user profile"},
+                    **_error_responses(400, 401),
+                },
+            },
+        },
+        "/api/v1/auth/me/avatar": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Upload or set authenticated user profile photo",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": {"description": "Avatar updated"},
+                    **_error_responses(400, 401),
+                },
+            },
+            "delete": {
+                "tags": ["Auth"],
+                "summary": "Remove authenticated user profile photo",
+                "security": [{"bearerAuth": []}],
+                "responses": {
+                    "200": {"description": "Avatar removed"},
+                    **_error_responses(401),
+                },
+            },
+        },
+        "/api/v1/auth/avatars/{filename}": {
+            "get": {
+                "tags": ["Auth"],
+                "summary": "Serve uploaded user profile photo",
+                "parameters": [{"name": "filename", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "Image bytes"}, **_error_responses(404)},
             }
         },
         "/api/v1/organizations": {
@@ -1753,6 +1790,13 @@ OPENAPI_SPEC: dict = {
                 "summary": "Apply to a public job directly from the website with optional CV upload",
                 "parameters": [_id_param("job_id")],
                 "responses": {"201": {"description": "Applied and enrolled"}, **_error_responses(400, 404, 409)},
+            }
+        },
+        "/api/v1/public/contact": {
+            "post": {
+                "tags": ["Public Jobs"],
+                "summary": "Send a public website contact inquiry via SMTP email",
+                "responses": {"200": {"description": "Inquiry dispatched"}, **_error_responses(400, 502, 503)},
             }
         },
         "/api/v1/portal/candidate/register": {

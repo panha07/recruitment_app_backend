@@ -7,6 +7,7 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  Camera,
   CheckCircle2,
   Clock3,
   DollarSign,
@@ -45,8 +46,10 @@ import {
   fetchCandidateJobs,
   fetchCandidatePortalDocuments,
   fetchCandidatePortalProfile,
+  removeUserAvatar,
   updateCandidatePortalProfile,
   uploadCandidatePortalDocument,
+  uploadUserAvatar,
 } from "@/lib/api";
 import {
   formatPublicLocation,
@@ -125,6 +128,7 @@ export function CandidatePortalView({ user }: { user: AuthUser }) {
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [documents, setDocuments] = useState<CandidateDocumentItem[]>([]);
   const [uploadingCv, setUploadingCv] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [cvSuccess, setCvSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [applyTarget, setApplyTarget] = useState<CandidatePortalJob | null>(null);
@@ -359,9 +363,41 @@ export function CandidatePortalView({ user }: { user: AuthUser }) {
     }
   };
 
+  const handleAvatarUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingAvatar(true);
+    setError(null);
+    try {
+      const res = await uploadUserAvatar(file);
+      setProfile((curr) => (curr ? { ...curr, avatar_url: res.avatar_url } : curr));
+      setUser(res.user);
+      showToast("Profile photo updated");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload profile photo");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    setUploadingAvatar(true);
+    setError(null);
+    try {
+      const res = await removeUserAvatar();
+      setProfile((curr) => (curr ? { ...curr, avatar_url: "" } : curr));
+      setUser(res.user);
+      showToast("Profile photo removed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove profile photo");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const latestCv = documents.find((doc) => doc.doc_type === "cv") ?? documents[0];
   const displayName = profile?.full_name || user.full_name;
   const displayEmail = profile?.email || user.email;
+  const avatarUrl = profile?.avatar_url || user.avatar_url || "";
   const displaySkills = profile?.skills || [];
   const displayLanguages = Array.isArray(profile?.languages) ? profile.languages : [];
   const displayWork = Array.isArray(profile?.preferences?.work_experience)
@@ -391,24 +427,74 @@ export function CandidatePortalView({ user }: { user: AuthUser }) {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-              <span
-                aria-hidden="true"
+              <label
+                title={uploadingAvatar ? "Uploading photo..." : "Upload profile photo"}
                 style={{
-                  width: 64,
-                  height: 64,
+                  position: "relative",
+                  width: 68,
+                  height: 68,
                   borderRadius: 20,
-                  display: "grid",
-                  placeItems: "center",
-                  background: "var(--accent)",
-                  color: "var(--on-accent)",
-                  font: "700 22px/1 var(--font-head)",
-                  letterSpacing: "-0.02em",
+                  cursor: uploadingAvatar ? "wait" : "pointer",
                   flexShrink: 0,
-                  boxShadow: "var(--shadow)",
+                  display: "block",
                 }}
               >
-                {initialsForName(displayName)}
-              </span>
+                <span
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: 20,
+                    display: "grid",
+                    placeItems: "center",
+                    background: "var(--accent)",
+                    color: "var(--on-accent)",
+                    font: "700 22px/1 var(--font-head)",
+                    letterSpacing: "-0.02em",
+                    overflow: "hidden",
+                    boxShadow: "var(--shadow)",
+                  }}
+                >
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarUrl}
+                      alt={displayName}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    />
+                  ) : (
+                    initialsForName(displayName)
+                  )}
+                </span>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    right: -4,
+                    bottom: -4,
+                    width: 24,
+                    height: 24,
+                    borderRadius: 99,
+                    display: "grid",
+                    placeItems: "center",
+                    background: "var(--ink)",
+                    color: "var(--card)",
+                    border: "2px solid var(--card)",
+                    boxShadow: "0 2px 6px rgba(0,0,0,0.18)",
+                  }}
+                >
+                  <Camera size={12} />
+                </span>
+                <input
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp,.gif,image/*"
+                  hidden
+                  disabled={uploadingAvatar}
+                  onChange={(e) => {
+                    void handleAvatarUpload(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
 
               <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
                 <h1
@@ -1257,7 +1343,68 @@ export function CandidatePortalView({ user }: { user: AuthUser }) {
               </div>
 
               {profileTab === "basic" && (
-                <section className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
+                <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 12,
+                      padding: 12,
+                      borderRadius: 14,
+                      background: "var(--well)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <span
+                        className="av"
+                        style={{
+                          width: 48,
+                          height: 48,
+                          background: "var(--accent)",
+                          color: "var(--on-accent)",
+                        }}
+                      >
+                        {avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={avatarUrl} alt={displayName} />
+                        ) : (
+                          initialsForName(displayName)
+                        )}
+                      </span>
+                      <div style={{ display: "grid", gap: 2 }}>
+                        <b style={{ fontSize: "var(--fs-sm)" }}>Profile Photo</b>
+                        <small className="muted">PNG, JPG, WEBP, or GIF · max 5 MB</small>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <label className="btn btn--sm" style={{ cursor: uploadingAvatar ? "wait" : "pointer" }}>
+                        <Camera size={13} /> {uploadingAvatar ? "Uploading..." : avatarUrl ? "Change photo" : "Upload photo"}
+                        <input
+                          type="file"
+                          accept=".png,.jpg,.jpeg,.webp,.gif,image/*"
+                          hidden
+                          disabled={uploadingAvatar}
+                          onChange={(e) => {
+                            void handleAvatarUpload(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {avatarUrl && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          disabled={uploadingAvatar}
+                          onClick={() => void handleAvatarRemove()}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="form-grid">
                     <label className="field">
                       <span>Full Name *</span>

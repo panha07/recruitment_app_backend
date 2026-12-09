@@ -73,6 +73,14 @@ export interface InterviewItem {
   status: string;
   result: string;
   feedbacks?: InterviewFeedbackItem[];
+  notifications?: {
+    telegram_group_sent?: boolean;
+    telegram_candidate_sent?: boolean;
+    candidate_email_sent?: boolean;
+    candidate_email?: string;
+    client_emails_sent?: string[];
+    errors?: string[];
+  };
   created_at?: string;
   updated_at?: string;
 }
@@ -232,6 +240,7 @@ export interface AuthUser {
   portal_type?: "staff" | "client" | "candidate";
   role?: string | null;
   role_name?: string;
+  avatar_url?: string;
 }
 
 export interface TelegramAuthPayload {
@@ -328,6 +337,7 @@ export interface CandidateItem {
   languages?: LanguageSkill[];
   preferences?: CandidatePreferences;
   status: string;
+  avatar_url?: string;
   source?: string;
   expected_salary?: number | null;
   notice_period_days?: number;
@@ -356,6 +366,7 @@ export interface CandidatePayload {
 export interface DeletedCandidateItem {
   id: number;
   code?: string;
+  avatar_url?: string;
   full_name?: string;
   email?: string;
   deleted_at: string | null;
@@ -638,6 +649,33 @@ export async function fetchCurrentUser(): Promise<{ user: AuthUser; permissions:
   return apiFetch<{ user: AuthUser; permissions: { resource: string; action: string; scope: string }[] }>("/api/v1/auth/me");
 }
 
+export async function uploadUserAvatar(
+  file: File
+): Promise<{ avatar_url: string; user: AuthUser }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await apiFetch<{ avatar_url: string; user: AuthUser }>("/api/v1/auth/me/avatar", {
+    method: "POST",
+    body: form,
+  });
+  const token = getStoredToken();
+  if (token && res.user) {
+    setAuthSession(token, res.user);
+  }
+  return res;
+}
+
+export async function removeUserAvatar(): Promise<{ avatar_url: string; user: AuthUser }> {
+  const res = await apiFetch<{ avatar_url: string; user: AuthUser }>("/api/v1/auth/me/avatar", {
+    method: "DELETE",
+  });
+  const token = getStoredToken();
+  if (token && res.user) {
+    setAuthSession(token, res.user);
+  }
+  return res;
+}
+
 export async function registerCandidate(payload: {
   full_name: string;
   email: string;
@@ -793,6 +831,25 @@ export async function downloadCandidateDocument(
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function sendPublicContactEmail(payload: {
+  name: string;
+  email: string;
+  telegram?: string;
+  subject?: string;
+  message: string;
+}): Promise<{
+  status: string;
+  email_sent: boolean;
+  smtp_configured: boolean;
+  telegram_sent: boolean;
+  recipient: string;
+}> {
+  return apiFetch("/api/v1/public/contact", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchCandidates(filters?: { q?: string; status?: string }): Promise<{ items: CandidateItem[] }> {

@@ -1,11 +1,15 @@
 """Authentication endpoints using JWT access and refresh tokens."""
 
-from flask import Blueprint, abort, g, jsonify
+from pathlib import Path
+import uuid
+
+from flask import Blueprint, abort, current_app, g, jsonify, request, send_file
 from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
 
 from recrument_management_app.dtos.auth_admin import LoginDTO
 from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import User
+from recrument_management_app.models.recruitment import Candidate
 from recrument_management_app.security.rbac import load_authenticated_user, require_auth
 from recrument_management_app.services.audit import record_audit_log
 
@@ -87,3 +91,135 @@ def me():
         ),
         200,
     )
+
+
+ALLOWED_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+MAX_AVATAR_BYTES = 5 * 1024 * 1024
+LOCAL_AVATAR_PREFIX = "/api/v1/auth/avatars/"
+
+
+def _avatars_dir() -> Path:
+    return (Path(current_app.instance_path) / "uploads" / "avatars").resolve()
+
+
+def _delete_old_local_avatar(avatar_url: str | None) -> None:
+    if not avatar_url or not avatar_url.startswith(LOCAL_AVATAR_PREFIX):
+        return
+    filename = Path(avatar_url.removeprefix(LOCAL_AVATAR_PREFIX)).name
+    if not filename:
+        return
+    target = (_avatars_dir() / filename).resolve()
+    try:
+        target.relative_to(_avatars_dir())
+    except ValueError:
+        return
+    if target.is_file():
+        target.unlink(missing_ok=True)
+
+
+@auth_bp.patch("/me")
+@require_auth
+def update_me():
+    """Allow an authenticated user to update their display name or avatar_url."""
+    user: User = g.current_user
+    data = request.get_json(silent=True) or {}
+    if "full_name" in data:
+        next_name = str(data.get("full_name") or "").strip()
+        if len(next_name) < 2:
+            abort(400, description="full_name must be at least 2 characters.")
+        user.full_name = next_name
+        if user.candidate_id is not None:
+            cand = db.session.get(Candidate, user.candidate_id)
+            if cand is not None:
+                cand.full_name = next_name
+    if "avatar_url" in data:
+        next_avatar = str(data.get("avatar_url") or "").strip()[:500]
+        if next_avatar != user.avatar_url:
+            _delete_old_local_avatar(user.avatar_url)
+        user.avatar_url = next_avatar
+        if user.candidate_id is not None:
+            cand = db.session.get(Candidate, user.candidate_id)
+            if cand is not None:
+                cand.avatar_url = next_avatar
+
+    record_audit_log("user", "update_profile", user.id, actor_user_id=user.id)
+    db.session.commit()
+    return jsonify({"user": user.to_dict()}), 200
+
+
+@auth_bp.post("/me/avatar")
+@require_auth
+def upload_my_avatar():
+    """Upload a profile photo for the authenticated user (multipart image or URL JSON)."""
+    user: User = g.current_user
+    next_avatar = ""
+
+    if request.files and "file" in request.files:
+        file_storage = request.files["file"]
+        raw_name = (file_storage.filename or "").strip()
+        if not raw_name:
+            abort(400, description="Image filename is required.")
+        ext = Path(raw_name).suffix.lower()
+        if ext not in ALLOWED_AVATAR_EXTENSIONS:
+            abort(400, description="Choose a PNG, JPG, WEBP, or GIF image.")
+        data = file_storage.read()
+        if not data:
+            abort(400, description="Uploaded image file is empty.")
+        if len(data) > MAX_AVATAR_BYTES:
+            abort(400, description="Profile image must be 5 MB or smaller.")
+
+        avatars_dir = _avatars_dir()
+        avatars_dir.mkdir(parents=True, exist_ok=True)
+        dest_name = f"user_{user.id}_{uuid.uuid4().hex[:10]}{ext}"
+        (avatars_dir / dest_name).write_bytes(data)
+        _delete_old_local_avatar(user.avatar_url)
+        next_avatar = f"{LOCAL_AVATAR_PREFIX}{dest_name}"
+    else:
+        data = request.get_json(silent=True) or {}
+        next_avatar = str(data.get("avatar_url") or "").strip()[:500]
+        if not next_avatar:
+            abort(400, description="Provide an image file or avatar_url.")
+        if next_avatar != user.avatar_url:
+            _delete_old_local_avatar(user.avatar_url)
+
+    user.avatar_url = next_avatar
+    if user.candidate_id is not None:
+        cand = db.session.get(Candidate, user.candidate_id)
+        if cand is not None:
+            cand.avatar_url = next_avatar
+
+    record_audit_log("user", "upload_avatar", user.id, actor_user_id=user.id)
+    db.session.commit()
+    return jsonify({"avatar_url": user.avatar_url, "user": user.to_dict()}), 200
+
+
+@auth_bp.delete("/me/avatar")
+@require_auth
+def delete_my_avatar():
+    """Remove the authenticated user's profile photo."""
+    user: User = g.current_user
+    _delete_old_local_avatar(user.avatar_url)
+    user.avatar_url = ""
+    if user.candidate_id is not None:
+        cand = db.session.get(Candidate, user.candidate_id)
+        if cand is not None:
+            cand.avatar_url = ""
+
+    record_audit_log("user", "delete_avatar", user.id, actor_user_id=user.id)
+    db.session.commit()
+    return jsonify({"avatar_url": "", "user": user.to_dict()}), 200
+
+
+@auth_bp.get("/avatars/<path:filename>")
+def get_uploaded_avatar(filename: str):
+    """Serve stored user profile images from instance/uploads/avatars."""
+    safe_name = Path(filename).name
+    avatars_dir = _avatars_dir()
+    target = (avatars_dir / safe_name).resolve()
+    try:
+        target.relative_to(avatars_dir)
+    except ValueError:
+        abort(404, description="Avatar not found.")
+    if not target.is_file():
+        abort(404, description="Avatar not found.")
+    return send_file(target)

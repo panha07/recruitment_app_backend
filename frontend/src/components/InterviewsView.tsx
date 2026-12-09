@@ -602,6 +602,7 @@ export function InterviewsView({
         }
         onShowToast("Interview schedule updated");
       } else {
+        let toastMsg = "Interview scheduled";
         if (isLiveConnected) {
           const created = await createInterview({
             application_id: Number(formAppId),
@@ -615,6 +616,18 @@ export function InterviewsView({
           });
           setInterviews((prev) => [...prev, created]);
           onInterviewsChanged?.();
+          const notif = created.notifications;
+          if (notif) {
+            const sentTargets: string[] = [];
+            if (notif.telegram_group_sent || notif.telegram_candidate_sent) {
+              sentTargets.push("Telegram");
+            }
+            if (notif.candidate_email_sent) sentTargets.push("Candidate email");
+            if ((notif.client_emails_sent?.length ?? 0) > 0) sentTargets.push("Client email");
+            if (sentTargets.length > 0) {
+              toastMsg = `Interview scheduled · Sent to ${sentTargets.join(", ")}`;
+            }
+          }
         } else {
           const created: InterviewItem = {
             id: Date.now(),
@@ -635,7 +648,7 @@ export function InterviewsView({
         const scheduledDay = toDateKey(new Date(isoDate));
         setSelectedDayKey(scheduledDay);
         setCurrentMonth(new Date(new Date(isoDate).getFullYear(), new Date(isoDate).getMonth(), 1));
-        onShowToast("Interview scheduled");
+        onShowToast(toastMsg);
       }
       setDrawerOpen(false);
     } catch (err) {
@@ -1736,6 +1749,11 @@ export function InterviewsView({
                     placeholder="e.g. Rithy Phan, Sreyneang Ly"
                   />
                 </label>
+                {!editingInterview && (
+                  <small className="muted">
+                    Scheduling automatically sends a Telegram alert and emails both the candidate and client contact.
+                  </small>
+                )}
               </section>
 
               {formError && (

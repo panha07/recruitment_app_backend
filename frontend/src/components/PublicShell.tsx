@@ -102,7 +102,10 @@ export function PublicShell({
     const navEl = navRef.current;
     if (!navEl) return;
     const activeLink = navEl.querySelector<HTMLElement>('[data-current="true"]');
-    if (!activeLink) return;
+    if (!activeLink) {
+      setPillStyle((prev) => (prev.ready ? { left: 0, width: 0, ready: false } : prev));
+      return;
+    }
     setPillStyle({
       left: activeLink.offsetLeft,
       width: activeLink.offsetWidth,
@@ -222,7 +225,12 @@ export function PublicShell({
                       color: "var(--on-accent-2)",
                     }}
                   >
-                    {initials}
+                    {user.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={user.avatar_url} alt={user.full_name} />
+                    ) : (
+                      initials
+                    )}
                   </span>
                   <span className="mebtn__name">
                     {user.full_name.split(" ")[0]}

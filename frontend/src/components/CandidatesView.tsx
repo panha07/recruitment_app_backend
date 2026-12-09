@@ -309,7 +309,18 @@ export function CandidatesView({
             onChange={() => deletedCandidateSelection.toggleItem(candidate.id)}
             ariaLabel={`Select ${candidate.full_name || candidate.code || "candidate"}`}
           />
-          <span className="ibtn"><UserRound size={16} /></span>
+          <span className="ibtn" style={{ overflow: "hidden", padding: 0 }}>
+            {candidate.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={candidate.avatar_url}
+                alt={candidate.full_name || "Candidate"}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : (
+              <UserRound size={16} />
+            )}
+          </span>
           <span className="cell__text">
             <b>{candidate.full_name || "Candidate"}</b>
             <small>{candidate.code} · {candidate.email || "No email"}</small>
@@ -358,7 +369,18 @@ export function CandidatesView({
             onChange={() => candidateSelection.toggleItem(candidate.id)}
             ariaLabel={`Select ${candidate.full_name}`}
           />
-          <span className="ibtn"><UserRound size={16} /></span>
+          <span className="ibtn" style={{ overflow: "hidden", padding: 0 }}>
+            {candidate.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={candidate.avatar_url}
+                alt={candidate.full_name || "Candidate"}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : (
+              <UserRound size={16} />
+            )}
+          </span>
           <span className="cell__text" style={{ gap: 4 }}>
             <b>{candidate.full_name}</b>
             <small>{candidate.code} · {candidate.email || "Email hidden by permission"}</small>

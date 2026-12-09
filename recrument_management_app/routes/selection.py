@@ -174,7 +174,11 @@ def create_interview():
         idempotency_key=f"interview-scheduled-{interview.id}",
     )
     db.session.commit()
-    return jsonify(interview.to_dict()), 201
+    payload = interview.to_dict()
+    notifications = getattr(g, "_last_interview_notifications", None)
+    if notifications is not None:
+        payload["notifications"] = notifications
+    return jsonify(payload), 201
 
 
 @selection_bp.get("/interviews/<int:interview_id>")
@@ -283,7 +287,11 @@ def add_interview_feedback(interview_id: int):
         idempotency_key=f"interview-completed-{interview.id}",
     )
     db.session.commit()
-    return jsonify(interview.to_dict()), 201
+    payload = interview.to_dict()
+    notifications = getattr(g, "_last_interview_notifications", None)
+    if notifications is not None:
+        payload["notifications"] = notifications
+    return jsonify(payload), 201
 
 
 # --- Versioned Offers ---

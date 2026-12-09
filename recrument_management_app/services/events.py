@@ -3,12 +3,15 @@
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from flask import g, has_request_context
+
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement, Client
 from recrument_management_app.models.finance import Invoice
 from recrument_management_app.models.foundation import Role, User
 from recrument_management_app.models.operations import DomainEvent, Notification, Task
 from recrument_management_app.models.recruitment import JobAssignment
+from recrument_management_app.services.email_service import send_interview_notifications
 from recrument_management_app.services.telegram_service import dispatch_application_cv_to_telegram
 
 
@@ -114,6 +117,10 @@ def emit_domain_event(
     elif event_name == "InterviewScheduled":
         _create_auto_task("Confirm interview", entity_type, entity_id, assignee_id, "high", 1)
         _notify(assignee_id, "Interview Scheduled", "Interview scheduled and awaiting confirmation.", entity_type, entity_id)
+        if entity_id is not None:
+            notif_summary = send_interview_notifications(entity_id)
+            if has_request_context():
+                g._last_interview_notifications = notif_summary
     elif event_name == "InterviewCompleted":
         _create_auto_task("Collect interview feedback", entity_type, entity_id, assignee_id, "high", 1)
     elif event_name == "OfferSent":

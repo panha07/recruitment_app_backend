@@ -1,6 +1,8 @@
 """Phase 6 External Portals tests: Public Jobs, Candidate Portal, Client Portal & Strict Isolation."""
 
+import io
 import unittest
+from unittest.mock import patch
 
 from recrument_management_app import create_app
 from recrument_management_app.extensions import db
@@ -191,6 +193,37 @@ class Phase6PortalsTestCase(unittest.TestCase):
         self.assertEqual(prof_body["languages"][0]["language"], "Khmer")
         self.assertEqual(prof_body["education"][0]["school"], "RUPP")
         self.assertEqual(prof_body["preferences"]["work_experience"][0]["company"], "TechCo")
+
+        # Profile avatar upload, public serving, and removal
+        bad_avatar = self.client.post(
+            "/api/v1/auth/me/avatar",
+            data={"file": (io.BytesIO(b"not an image"), "bad.txt")},
+            content_type="multipart/form-data",
+            headers=cand_hdrs,
+        )
+        self.assertEqual(bad_avatar.status_code, 400)
+
+        av_res = self.client.post(
+            "/api/v1/auth/me/avatar",
+            data={"file": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake_png_bytes"), "me.png")},
+            content_type="multipart/form-data",
+            headers=cand_hdrs,
+        )
+        self.assertEqual(av_res.status_code, 200)
+        av_url = av_res.get_json()["avatar_url"]
+        self.assertTrue(av_url.startswith("/api/v1/auth/avatars/"))
+        img_res = self.client.get(av_url)
+        self.assertEqual(img_res.status_code, 200)
+        self.assertTrue(img_res.data.startswith(b"\x89PNG"))
+        img_res.close()
+
+        prof_with_av = self.client.get("/api/v1/portal/candidate/profile", headers=cand_hdrs).get_json()
+        self.assertEqual(prof_with_av["avatar_url"], av_url)
+
+        del_av = self.client.delete("/api/v1/auth/me/avatar", headers=cand_hdrs)
+        self.assertEqual(del_av.status_code, 200)
+        self.assertEqual(del_av.get_json()["avatar_url"], "")
+        self.assertEqual(self.client.get(av_url).status_code, 404)
         self.assertEqual(
             self.client.post(
                 "/api/v1/portal/candidate/documents",
@@ -499,6 +532,42 @@ class Phase6PortalsTestCase(unittest.TestCase):
             self.client.get("/api/v1/portal/candidate/profile", headers=client_a).status_code, 403
         )
         self.assertIsNotNone(agr_a_id)
+
+    def test_public_contact_email_and_telegram_fallback(self) -> None:
+        # Missing fields -> 400
+        self.assertEqual(
+            self.client.post("/api/v1/public/contact", json={"name": "A", "email": "bad"}).status_code,
+            400,
+        )
+
+        # When neither SMTP nor Telegram is configured -> 503 actionable error
+        self.app.config["SMTP_HOST"] = ""
+        self.app.config["TELEGRAM_BOT_TOKEN"] = ""
+        res_503 = self.client.post(
+            "/api/v1/public/contact",
+            json={"name": "Sokha", "email": "sokha@example.com", "message": "Need hiring help."},
+        )
+        self.assertEqual(res_503.status_code, 503)
+
+        # Mocked SMTP configured -> sends real inquiry email
+        self.app.config["SMTP_HOST"] = "smtp.gmail.com"
+        self.app.config["SMTP_USER"] = "noreply@example.com"
+        self.app.config["SMTP_PASSWORD"] = "app-pass"
+        with patch("recrument_management_app.services.email_service.send_smtp_email") as mock_smtp:
+            res_200 = self.client.post(
+                "/api/v1/public/contact",
+                json={
+                    "name": "Sokha",
+                    "email": "sokha@example.com",
+                    "telegram": "@sokha_kh",
+                    "subject": "Hiring Question",
+                    "message": "Looking for software engineers.",
+                },
+            )
+        self.assertEqual(res_200.status_code, 200)
+        self.assertTrue(res_200.get_json()["email_sent"])
+        mock_smtp.assert_called_once()
+        self.assertEqual(mock_smtp.call_args.kwargs["reply_to"], "sokha@example.com")
 
 
 if __name__ == "__main__":

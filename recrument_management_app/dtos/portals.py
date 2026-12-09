@@ -38,6 +38,7 @@ class CandidatePortalProfileUpdateDTO(RequestDTO):
     preferences: dict[str, Any] | None = dto_field(default=None)
     expected_salary: float | None = dto_field(default=None, min_value=0.0)
     notice_period_days: int | None = dto_field(default=None, min_value=0)
+    avatar_url: str | None = dto_field(default=None)
     consent_given: bool | None = dto_field(default=None)
 
 
