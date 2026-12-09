@@ -2,13 +2,14 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CirclePlus, Clock3, Eye, GripVertical, RefreshCw, Search, X } from "lucide-react";
+import { CirclePlus, Clock3, Download, ExternalLink, Eye, FileText, GripVertical, RefreshCw, Search, X } from "lucide-react";
 import {
   ApplicationDetail,
   CandidateItem,
   JobItem,
   KanbanApplication,
   createApplication,
+  downloadCandidateDocument,
   fetchApplication,
   fetchApplications,
   fetchCandidates,
@@ -206,6 +207,16 @@ export function PipelineView({
     }
   };
 
+  const handleDownloadCv = async (cvDoc: { id: number; filename: string; download_url?: string }, candidateIdValue: number) => {
+    setError(null);
+    try {
+      const url = cvDoc.download_url || `/api/v1/candidates/${candidateIdValue}/documents/${cvDoc.id}/download`;
+      await downloadCandidateDocument(url, cvDoc.filename || "candidate_cv.pdf");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not download candidate CV");
+    }
+  };
+
   const openJobs = jobs.filter((job) => ["open", "in_progress", "partially_filled"].includes(job.status));
   const outcomeApps = grouped.outcomes;
 
@@ -247,8 +258,8 @@ export function PipelineView({
 
       {loading && applications.length === 0 ? <section className="card" style={{ padding: 20 }}>Loading pipeline...</section> : (
         <div className="pipeline-board" style={{ display: "flex", flex: "1 0 auto", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
-          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} pageSize={pageSize} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} />)}
-          <StageColumn stage="outcomes" pageSize={pageSize} applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} />
+          {STAGES.map((stage) => <StageColumn key={stage} stage={stage} pageSize={pageSize} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />)}
+          <StageColumn stage="outcomes" pageSize={pageSize} applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />
         </div>
       )}
 
@@ -282,6 +293,35 @@ export function PipelineView({
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <b>Current stage</b><span className="pill pill--info">{STAGE_LABELS[applicationDetail.stage] || applicationDetail.stage}</span>
               </div>
+              {(applicationDetail.cv_document || applicationDetail.telegram_cv_url) && (
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 12px", borderRadius: 12, background: "var(--well)" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: "var(--fs-sm)", fontWeight: 600 }}>
+                    <FileText size={15} />
+                    {applicationDetail.cv_document?.filename || "Candidate CV"}
+                  </span>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {applicationDetail.cv_document && (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => void handleDownloadCv(applicationDetail.cv_document!, applicationDetail.candidate_id)}
+                      >
+                        <Download size={13} /> Download CV
+                      </button>
+                    )}
+                    {applicationDetail.telegram_cv_url && (
+                      <a
+                        className="btn btn--lime btn--sm"
+                        href={applicationDetail.telegram_cv_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink size={13} /> Open in Telegram
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
               <div><small className="muted">Evaluation notes</small><p style={{ margin: "5px 0 0", whiteSpace: "pre-wrap" }}>{applicationDetail.evaluation_notes || "No evaluation notes yet."}</p></div>
               <div><small className="muted">Internal notes</small><p style={{ margin: "5px 0 0", whiteSpace: "pre-wrap" }}>{applicationDetail.internal_notes || "No internal notes."}</p></div>
               {applicationDetail.rejection_reason && <div><small className="muted">Outcome reason</small><p style={{ margin: "5px 0 0" }}>{applicationDetail.rejection_reason}</p></div>}
@@ -334,6 +374,7 @@ function StageColumn({
   onDrop,
   onMove,
   onView,
+  onDownloadCv,
 }: {
   stage: string;
   pageSize: number;
@@ -345,6 +386,7 @@ function StageColumn({
   onDrop: () => void;
   onMove: (application: KanbanApplication, stage: string) => Promise<void>;
   onView: (application: KanbanApplication) => Promise<void>;
+  onDownloadCv: (cvDoc: { id: number; filename: string; download_url?: string }, candidateId: number) => Promise<void>;
 }) {
   const paginationResetKey = applications.map((item) => `${item.id}:${item.stage}`).join(",");
   const stagePagination = usePagination(applications, {
@@ -373,7 +415,30 @@ function StageColumn({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-xs)" }}><JobIcon size={13} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{application.job_title || `Job #${application.job_id}`}</span></div>
             {application.created_at && <small className="muted">Added {new Date(application.created_at).toLocaleDateString()}</small>}
-            <button type="button" className="btn btn--sm" style={{ justifySelf: "start" }} onClick={() => void onView(application)}><Eye size={13} /> View details</button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} onMouseDown={(e) => e.stopPropagation()}>
+              <button type="button" className="btn btn--sm" onClick={() => void onView(application)}><Eye size={13} /> Details</button>
+              {application.cv_document && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => void onDownloadCv(application.cv_document!, application.candidate_id)}
+                  title={`Download ${application.cv_document.filename}`}
+                >
+                  <Download size={13} /> CV
+                </button>
+              )}
+              {application.telegram_cv_url && (
+                <a
+                  className="btn btn--lime btn--sm"
+                  href={application.telegram_cv_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open CV in Telegram topic"
+                >
+                  <ExternalLink size={13} /> Telegram
+                </a>
+              )}
+            </div>
             {TRANSITIONS[application.stage]?.length > 0 && <div className="field" style={{ gap: 4 }}><span style={{ fontSize: "var(--fs-xs)" }}>Move to</span><SearchableSelect ariaLabel={`Move application ${application.id} to stage`} placeholder="Choose stage..." searchPlaceholder="Search stages..." disabled={movingId === application.id} value="" onChange={(next) => void onMove(application, next)} options={TRANSITIONS[application.stage].map((next) => ({ value: next, label: STAGE_LABELS[next] }))} /></div>}
           </article>
         ))}

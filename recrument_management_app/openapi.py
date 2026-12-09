@@ -1312,6 +1312,15 @@ OPENAPI_SPEC: dict = {
                 "responses": {"201": {"description": "Document attached"}, **_error_responses(400, 401, 403, 404)},
             }
         },
+        "/api/v1/candidates/{candidate_id}/documents/{doc_id}/download": {
+            "get": {
+                "tags": ["Recruitment - Candidates"],
+                "summary": "Download stored candidate CV/document",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("candidate_id"), _id_param("doc_id")],
+                "responses": {"200": {"description": "Document file stream"}, **_error_responses(401, 403, 404)},
+            }
+        },
         "/api/v1/applications": {
             "get": {
                 "tags": ["Recruitment - ATS"],
@@ -1738,6 +1747,14 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "Public job detail"}, **_error_responses(404)},
             }
         },
+        "/api/v1/public/jobs/{job_id}/apply": {
+            "post": {
+                "tags": ["Public Jobs"],
+                "summary": "Apply to a public job directly from the website with optional CV upload",
+                "parameters": [_id_param("job_id")],
+                "responses": {"201": {"description": "Applied and enrolled"}, **_error_responses(400, 404, 409)},
+            }
+        },
         "/api/v1/portal/candidate/register": {
             "post": {
                 "tags": ["Candidate Portal"],
@@ -1775,6 +1792,15 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("CandidateDocumentInput", required=False),
                 "responses": {"201": {"description": "Uploaded"}, **_error_responses(400, 401, 403)},
             },
+        },
+        "/api/v1/portal/candidate/documents/{doc_id}/download": {
+            "get": {
+                "tags": ["Candidate Portal"],
+                "summary": "Download candidate own uploaded CV/document",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("doc_id")],
+                "responses": {"200": {"description": "Document file stream"}, **_error_responses(401, 403, 404)},
+            }
         },
         "/api/v1/portal/candidate/jobs": {
             "get": {

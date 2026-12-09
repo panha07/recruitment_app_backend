@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from flask import abort, current_app
+from flask import abort, current_app, redirect, send_file
 from sqlalchemy import func
 from werkzeug.utils import secure_filename
 
@@ -125,7 +125,20 @@ ALLOWED_CV_EXTENSIONS = {".pdf", ".doc", ".docx"}
 MAX_CV_BYTES = 15 * 1024 * 1024
 
 
-def save_uploaded_cv_file(file_storage, candidate_id: int) -> tuple[str, str]:
+def format_candidate_cv_filename(
+    candidate_name: str | None, ext: str, fallback: str
+) -> str:
+    """Return a clean CV display/download filename named after the candidate only (e.g. 'Sokha Chan.pdf')."""
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', " ", (candidate_name or "")).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")[:80]
+    if cleaned:
+        return f"{cleaned}{ext}"
+    return fallback
+
+
+def save_uploaded_cv_file(
+    file_storage, candidate_id: int, candidate_name: str | None = None
+) -> tuple[str, str]:
     """Persist an uploaded CV file safely under instance/uploads/cvs and return (filename, storage_key)."""
     raw_name = (file_storage.filename or "").strip()
     if not raw_name:
@@ -141,12 +154,56 @@ def save_uploaded_cv_file(file_storage, candidate_id: int) -> tuple[str, str]:
     if len(file_bytes) > MAX_CV_BYTES:
         abort(400, description="CV file must be 15 MB or smaller.")
 
-    safe_name = secure_filename(raw_name) or f"cv{ext}"
+    display_name = format_candidate_cv_filename(candidate_name, ext, raw_name)
+    safe_name = secure_filename(display_name) or f"cv{ext}"
     upload_dir = Path(current_app.instance_path) / "uploads" / "cvs"
     upload_dir.mkdir(parents=True, exist_ok=True)
     dest = upload_dir / f"can_{candidate_id}_{uuid.uuid4().hex[:10]}_{safe_name}"
     dest.write_bytes(file_bytes)
-    return raw_name, str(dest)
+    return display_name, str(dest)
+
+
+def build_telegram_message_url(
+    chat_id: str | None,
+    telegram_message_id: str | None,
+    topic_thread_id: int | None = None,
+) -> str | None:
+    """Build a direct Telegram message/topic URL for a supergroup (-100...) chat."""
+    raw_chat = (chat_id or "").strip()
+    raw_msg = (telegram_message_id or "").strip()
+    if not raw_chat.startswith("-100") or not raw_msg:
+        return None
+    short_chat = raw_chat[4:]
+    if not short_chat:
+        return None
+    if topic_thread_id:
+        return f"https://t.me/c/{short_chat}/{int(topic_thread_id)}/{raw_msg}"
+    return f"https://t.me/c/{short_chat}/{raw_msg}"
+
+
+def serve_candidate_document_download(doc: CandidateDocument):
+    """Stream a stored candidate CV/document from disk (instance/uploads) or redirect to remote URL."""
+    storage_val = (doc.storage_key or "").strip()
+    if not storage_val:
+        abort(404, description="Document has no stored file.")
+    if storage_val.startswith(("http://", "https://")):
+        return redirect(storage_val)
+
+    uploads_root = (Path(current_app.instance_path) / "uploads").resolve()
+    target_path = Path(storage_val).resolve()
+    try:
+        target_path.relative_to(uploads_root)
+    except ValueError:
+        abort(404, description="Document file is not stored locally for download.")
+
+    if not target_path.is_file():
+        abort(404, description="CV file not found on disk.")
+
+    return send_file(
+        target_path,
+        as_attachment=True,
+        download_name=doc.filename or target_path.name,
+    )
 
 
 def create_telegram_forum_topic(bot_token: str, chat_id: str, name: str) -> int:

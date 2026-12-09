@@ -364,7 +364,7 @@ class TelegramIntegrationTestCase(unittest.TestCase):
             )
             self.assertEqual(up_res.status_code, 201, up_res.get_json())
             doc_data = up_res.get_json()
-            self.assertEqual(doc_data["filename"], "sokha_cv.pdf")
+            self.assertEqual(doc_data["filename"], "Sokha Dev.pdf")
             saved_cv_path = Path(doc_data["storage_key"])
             created_files.append(saved_cv_path)
             self.assertTrue(saved_cv_path.exists())
@@ -434,7 +434,52 @@ class TelegramIntegrationTestCase(unittest.TestCase):
             self.assertEqual(dispatched[0]["method"], "sendDocument")
             self.assertEqual(dispatched[0]["payload"]["chat_id"], "-100555555")
             self.assertEqual(dispatched[0]["payload"]["message_thread_id"], 88)
-            self.assertEqual(dispatched[0]["filename"], "sokha_cv.pdf")
+            self.assertEqual(dispatched[0]["filename"], "Sokha Dev.pdf")
+
+            # 4. Application detail & Telegram deliveries expose CV download URL and Telegram deep link
+            app_id = apply_res.get_json()["id"]
+            cand_id = reg.get_json()["candidate"]["id"]
+            doc_id = doc_data["id"]
+            app_detail = self.client.get(f"/api/v1/applications/{app_id}", headers=manager)
+            self.assertEqual(app_detail.status_code, 200)
+            app_json = app_detail.get_json()
+            self.assertEqual(app_json["telegram_cv_url"], "https://t.me/c/555555/88/902")
+            self.assertEqual(app_json["cv_document"]["id"], doc_id)
+            self.assertEqual(app_json["cv_document"]["filename"], "Sokha Dev.pdf")
+
+            deliveries_res = self.client.get("/api/v1/telegram/deliveries", headers=manager)
+            self.assertEqual(deliveries_res.status_code, 200)
+            self.assertEqual(
+                deliveries_res.get_json()["items"][0]["telegram_message_url"],
+                "https://t.me/c/555555/88/902",
+            )
+
+            # 5. Authenticated staff and owning candidate can download the CV file
+            staff_dl = self.client.get(app_json["cv_document"]["download_url"], headers=manager)
+            self.assertEqual(staff_dl.status_code, 200)
+            self.assertTrue(staff_dl.data.startswith(b"%PDF-1.4"))
+            staff_dl.close()
+
+            portal_dl = self.client.get(
+                f"/api/v1/portal/candidate/documents/{doc_id}/download",
+                headers=cand_hdrs,
+            )
+            self.assertEqual(portal_dl.status_code, 200)
+            self.assertTrue(portal_dl.data.startswith(b"%PDF-1.4"))
+            portal_dl.close()
+
+            # Unsafe local storage_key outside instance/uploads is blocked
+            bad_doc = self.client.post(
+                f"/api/v1/candidates/{cand_id}/documents",
+                json={"doc_type": "cv", "filename": "passwd", "storage_key": "/etc/passwd"},
+                headers=manager,
+            )
+            self.assertEqual(bad_doc.status_code, 201)
+            bad_dl = self.client.get(
+                f"/api/v1/candidates/{cand_id}/documents/{bad_doc.get_json()['id']}/download",
+                headers=manager,
+            )
+            self.assertEqual(bad_dl.status_code, 404)
         finally:
             for p in created_files:
                 p.unlink(missing_ok=True)
@@ -520,6 +565,135 @@ class TelegramIntegrationTestCase(unittest.TestCase):
             )
         self.assertEqual(res_err.status_code, 201)
         self.assertEqual(res_err.get_json()["telegram_topic"]["status"], "failed")
+
+    def test_public_website_one_step_job_application_with_cv(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        self.app.config["TELEGRAM_DEFAULT_CHAT_ID"] = "-100444333"
+
+        created_files: list[Path] = []
+        try:
+            def fake_tg(bot_token, method, payload=None, file_path=None, filename=None):
+                if method == "createForumTopic":
+                    return {"ok": True, "result": {"message_thread_id": 55, "name": payload["name"]}}
+                return {"ok": True, "result": {"message_id": 701}}
+
+            with patch(
+                "recrument_management_app.services.telegram_service.send_telegram_request",
+                side_effect=fake_tg,
+            ):
+                self.client.post(
+                    "/api/v1/master-data",
+                    json={"category": "job_department", "code": "DESIGN", "label": "Design"},
+                    headers=admin,
+                )
+
+            cli = self.client.post(
+                "/api/v1/clients", json={"name": "Khmer Studio", "status": "active"}, headers=sales
+            ).get_json()
+            agr = self.client.post(
+                "/api/v1/agreements",
+                json={
+                    "client_id": cli["id"],
+                    "start_date": "2026-12-01",
+                    "expiry_date": "2027-12-01",
+                    "fee_type": "fixed",
+                    "fee_value": 400,
+                },
+                headers=sales,
+            ).get_json()
+            self.client.post(f"/api/v1/agreements/{agr['id']}/submit", headers=sales)
+            self.client.post(f"/api/v1/agreements/{agr['id']}/approve", headers=manager)
+
+            job1 = self.client.post(
+                "/api/v1/jobs",
+                json={
+                    "client_id": cli["id"],
+                    "agreement_id": agr["id"],
+                    "title": "UI Designer",
+                    "department": "Design",
+                    "is_public": True,
+                },
+                headers=sales,
+            ).get_json()
+            job2 = self.client.post(
+                "/api/v1/jobs",
+                json={
+                    "client_id": cli["id"],
+                    "agreement_id": agr["id"],
+                    "title": "UX Lead",
+                    "department": "Design",
+                    "is_public": True,
+                },
+                headers=sales,
+            ).get_json()
+            for j in (job1, job2):
+                self.client.post(f"/api/v1/jobs/{j['id']}/submit", headers=sales)
+                self.client.post(f"/api/v1/jobs/{j['id']}/approve", headers=manager)
+
+            sent_calls = []
+
+            def record_dispatch(bot_token, method, payload=None, file_path=None, filename=None):
+                sent_calls.append({"method": method, "payload": payload, "filename": filename})
+                return {"ok": True, "result": {"message_id": 700 + len(sent_calls)}}
+
+            with patch(
+                "recrument_management_app.services.telegram_service.send_telegram_request",
+                side_effect=record_dispatch,
+            ):
+                # New candidate applies in one step via website multipart form
+                res1 = self.client.post(
+                    f"/api/v1/public/jobs/{job1['id']}/apply",
+                    data={
+                        "full_name": "Nita Website",
+                        "email": "nita.web@example.com",
+                        "password": "Password123!",
+                        "phone": "+85512990011",
+                        "current_position": "Product Designer",
+                        "experience_years": "4",
+                        "skills": "Figma, Prototyping",
+                        "notes": "Excited to join Khmer Studio.",
+                        "file": (io.BytesIO(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n"), "nita_cv.pdf"),
+                    },
+                    content_type="multipart/form-data",
+                )
+            self.assertEqual(res1.status_code, 201, res1.get_json())
+            body1 = res1.get_json()
+            self.assertIn("access_token", body1)
+            self.assertEqual(body1["application"]["job_id"], job1["id"])
+            created_files.append(Path(body1["cv_document"]["storage_key"]))
+            self.assertEqual(len(sent_calls), 1)
+            self.assertEqual(sent_calls[0]["payload"]["message_thread_id"], 55)
+            self.assertEqual(sent_calls[0]["filename"], "Nita Website.pdf")
+
+            # Returning candidate with wrong password -> 409
+            bad_ret = self.client.post(
+                f"/api/v1/public/jobs/{job2['id']}/apply",
+                data={"email": "nita.web@example.com", "password": "WrongPassword!"},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(bad_ret.status_code, 409)
+
+            # Returning candidate with correct password applies to job2
+            with patch(
+                "recrument_management_app.services.telegram_service.send_telegram_request",
+                side_effect=record_dispatch,
+            ):
+                res2 = self.client.post(
+                    f"/api/v1/public/jobs/{job2['id']}/apply",
+                    data={
+                        "email": "nita.web@example.com",
+                        "password": "Password123!",
+                        "notes": "Applying for UX Lead too.",
+                    },
+                    content_type="multipart/form-data",
+                )
+            self.assertEqual(res2.status_code, 201, res2.get_json())
+            self.assertEqual(len(sent_calls), 2)
+        finally:
+            for p in created_files:
+                p.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

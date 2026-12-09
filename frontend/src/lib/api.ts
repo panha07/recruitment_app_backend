@@ -141,6 +141,8 @@ export interface CandidateDocumentItem {
   doc_type: string;
   filename: string;
   storage_key: string;
+  download_url?: string;
+  has_file?: boolean;
   uploaded_by_id?: number | null;
   created_at?: string;
 }
@@ -164,10 +166,12 @@ export interface TelegramDeliveryItem {
   channel_id?: number | null;
   job_category: string;
   chat_id: string;
+  topic_thread_id?: number | null;
   cv_document_id?: number | null;
   message_text: string;
   status: string;
   telegram_message_id?: string | null;
+  telegram_message_url?: string | null;
   error_message: string;
   created_at: string;
 }
@@ -179,6 +183,13 @@ export interface NotificationItem {
   kind?: string;
   is_read: boolean;
   created_at?: string;
+}
+
+export interface ApplicationCvDocumentSummary {
+  id: number;
+  filename: string;
+  doc_type: string;
+  download_url?: string;
 }
 
 export interface KanbanApplication {
@@ -194,6 +205,8 @@ export interface KanbanApplication {
   evaluation_notes?: string;
   internal_notes?: string;
   rejection_reason?: string;
+  cv_document?: ApplicationCvDocumentSummary | null;
+  telegram_cv_url?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -271,7 +284,33 @@ export interface CandidatePortalApplication {
   job_id: number;
   job_title: string | null;
   stage: string;
+  rejection_reason?: string;
+  history?: Array<{
+    from_stage?: string | null;
+    to_stage: string;
+    created_at: string;
+  }>;
   created_at: string;
+}
+
+export interface CandidateEducationEntry {
+  school: string;
+  degree: string;
+  field: string;
+  year?: string;
+}
+
+export interface CandidateWorkExperienceEntry {
+  role: string;
+  company: string;
+  period: string;
+  summary?: string;
+}
+
+export interface CandidatePreferences {
+  bio?: string;
+  work_experience?: CandidateWorkExperienceEntry[];
+  [key: string]: unknown;
 }
 
 export interface CandidateItem {
@@ -285,10 +324,14 @@ export interface CandidateItem {
   current_company?: string;
   experience_years: number;
   skills: string[];
+  education?: CandidateEducationEntry[];
+  languages?: LanguageSkill[];
+  preferences?: CandidatePreferences;
   status: string;
   source?: string;
   expected_salary?: number | null;
   notice_period_days?: number;
+  documents?: CandidateDocumentItem[];
 }
 
 export interface CandidatePayload {
@@ -300,10 +343,14 @@ export interface CandidatePayload {
   current_company?: string;
   experience_years?: number;
   skills?: string[];
+  education?: CandidateEducationEntry[];
+  languages?: LanguageSkill[];
+  preferences?: CandidatePreferences;
   status?: "active" | "unavailable" | "archived";
   source?: string;
   expected_salary?: number | null;
   notice_period_days?: number;
+  documents?: CandidateDocumentItem[];
 }
 
 export interface DeletedCandidateItem {
@@ -650,6 +697,25 @@ export async function fetchPublicJob(jobId: number | string): Promise<PublicJobI
   return apiFetch<PublicJobItem>(`/api/v1/public/jobs/${jobId}`);
 }
 
+export async function fetchCandidatePortalProfile(): Promise<CandidateItem> {
+  return apiFetch<CandidateItem>("/api/v1/portal/candidate/profile");
+}
+
+export async function updateCandidatePortalProfile(
+  payload: Partial<CandidatePayload>
+): Promise<CandidateItem> {
+  const updated = await apiFetch<CandidateItem>("/api/v1/portal/candidate/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  const storedUser = getStoredUser();
+  const token = getStoredToken();
+  if (storedUser && token && updated.full_name && storedUser.full_name !== updated.full_name) {
+    setAuthSession(token, { ...storedUser, full_name: updated.full_name });
+  }
+  return updated;
+}
+
 export async function fetchCandidateJobs(): Promise<{ items: CandidatePortalJob[] }> {
   return apiFetch<{ items: CandidatePortalJob[] }>("/api/v1/portal/candidate/jobs");
 }
@@ -697,6 +763,38 @@ export async function uploadCandidateDocument(
   });
 }
 
+export async function downloadCandidateDocument(
+  downloadPath: string,
+  fallbackFilename = "candidate_cv.pdf"
+): Promise<void> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch(downloadPath, { headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = text;
+    try {
+      const parsed = JSON.parse(text) as { message?: string; description?: string };
+      message = parsed.description || parsed.message || message;
+    } catch {
+      // keep raw message
+    }
+    throw new ApiError(message || `Could not download CV (HTTP ${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export async function fetchCandidates(filters?: { q?: string; status?: string }): Promise<{ items: CandidateItem[] }> {
   const qs = new URLSearchParams();
   if (filters?.q) qs.set("q", filters.q);
@@ -731,11 +829,72 @@ export async function restoreCandidate(candidateId: number): Promise<void> {
   await apiFetch(`/api/v1/candidates/${candidateId}/restore`, { method: "POST" });
 }
 
-export async function applyToCandidateJob(jobId: number): Promise<CandidatePortalApplication> {
+export async function applyToCandidateJob(
+  jobId: number,
+  notes?: string
+): Promise<CandidatePortalApplication> {
   return apiFetch<CandidatePortalApplication>("/api/v1/portal/candidate/applications", {
     method: "POST",
-    body: JSON.stringify({ job_id: jobId }),
+    body: JSON.stringify({
+      job_id: jobId,
+      ...(notes?.trim() ? { notes: notes.trim() } : {}),
+    }),
   });
+}
+
+export async function submitPublicJobApplication(
+  jobId: number,
+  payload: {
+    full_name?: string;
+    email: string;
+    password: string;
+    phone?: string;
+    location?: string;
+    current_position?: string;
+    experience_years?: number;
+    skills?: string;
+    notes?: string;
+    cvFile?: File | null;
+  }
+): Promise<{
+  access_token: string;
+  refresh_token: string;
+  user: AuthUser;
+  candidate: CandidateItem;
+  application: CandidatePortalApplication;
+  cv_document?: CandidateDocumentItem | null;
+}> {
+  const form = new FormData();
+  if (payload.full_name?.trim()) form.append("full_name", payload.full_name.trim());
+  form.append("email", payload.email.trim());
+  form.append("password", payload.password);
+  if (payload.phone?.trim()) form.append("phone", payload.phone.trim());
+  if (payload.location?.trim()) form.append("location", payload.location.trim());
+  if (payload.current_position?.trim()) {
+    form.append("current_position", payload.current_position.trim());
+  }
+  if (payload.experience_years !== undefined) {
+    form.append("experience_years", String(payload.experience_years));
+  }
+  if (payload.skills?.trim()) form.append("skills", payload.skills.trim());
+  if (payload.notes?.trim()) form.append("notes", payload.notes.trim());
+  if (payload.cvFile) {
+    form.append("file", payload.cvFile);
+  }
+
+  const res = await apiFetch<{
+    access_token: string;
+    refresh_token: string;
+    user: AuthUser;
+    candidate: CandidateItem;
+    application: CandidatePortalApplication;
+    cv_document?: CandidateDocumentItem | null;
+  }>(`/api/v1/public/jobs/${jobId}/apply`, {
+    method: "POST",
+    body: form,
+  });
+  setAuthSession(res.access_token, res.user);
+  return res;
 }
 
 export async function fetchDashboardKpis(params?: {

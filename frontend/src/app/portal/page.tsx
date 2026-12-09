@@ -9,12 +9,12 @@ import { PublicShell } from "@/components/PublicShell";
 import { useSession } from "@/components/SessionContext";
 
 export default function PortalPage() {
-  const { user, openAuth, requestSignOut } = useSession();
+  const { user, openAuth } = useSession();
 
   if (user?.portal_type === "candidate") {
     return (
       <PublicShell>
-        <CandidatePortalView user={user} onSignOut={requestSignOut} />
+        <CandidatePortalView user={user} />
       </PublicShell>
     );
   }

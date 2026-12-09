@@ -270,12 +270,15 @@ class CandidateDocument(db.Model):
     candidate: Mapped[Candidate] = relationship(back_populates="documents")
 
     def to_dict(self) -> dict[str, Any]:
+        storage_val = (self.storage_key or "").strip()
         return {
             "id": self.id,
             "candidate_id": self.candidate_id,
             "doc_type": self.doc_type,
             "filename": self.filename,
             "storage_key": self.storage_key,
+            "download_url": f"/api/v1/candidates/{self.candidate_id}/documents/{self.id}/download",
+            "has_file": bool(storage_val),
             "uploaded_by_id": self.uploaded_by_id,
             "created_at": self.created_at.isoformat(),
         }
@@ -310,12 +313,57 @@ class Application(TimestampMixin, SoftDeleteMixin, db.Model):
 
     def to_dict(self, include_history: bool = False, include_internal: bool = True) -> dict[str, Any]:
         from recrument_management_app.models.crm import Client
+        from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
+        from recrument_management_app.services.telegram_service import build_telegram_message_url
 
         client = (
             db.session.get(Client, self.job.client_id)
             if self.job and self.job.client_id
             else None
         )
+        delivery = (
+            TelegramDelivery.query.filter_by(application_id=self.id)
+            .order_by(TelegramDelivery.id.desc())
+            .first()
+        )
+        telegram_cv_url = None
+        cv_doc = None
+        if delivery is not None:
+            if delivery.status == "sent":
+                channel = (
+                    db.session.get(TelegramChannel, delivery.channel_id)
+                    if delivery.channel_id
+                    else None
+                )
+                telegram_cv_url = build_telegram_message_url(
+                    delivery.chat_id,
+                    delivery.telegram_message_id,
+                    channel.topic_thread_id if channel is not None else None,
+                )
+            if delivery.cv_document_id is not None:
+                cv_doc = db.session.get(CandidateDocument, delivery.cv_document_id)
+
+        if cv_doc is None:
+            cv_doc = (
+                CandidateDocument.query.filter_by(candidate_id=self.candidate_id, doc_type="cv")
+                .order_by(CandidateDocument.id.desc())
+                .first()
+                or CandidateDocument.query.filter_by(candidate_id=self.candidate_id)
+                .order_by(CandidateDocument.id.desc())
+                .first()
+            )
+
+        cv_summary = (
+            {
+                "id": cv_doc.id,
+                "filename": cv_doc.filename,
+                "doc_type": cv_doc.doc_type,
+                "download_url": f"/api/v1/candidates/{cv_doc.candidate_id}/documents/{cv_doc.id}/download",
+            }
+            if cv_doc is not None
+            else None
+        )
+
         data: dict[str, Any] = {
             "id": self.id,
             "job_id": self.job_id,
@@ -329,6 +377,8 @@ class Application(TimestampMixin, SoftDeleteMixin, db.Model):
             "evaluation_notes": self.evaluation_notes,
             "rejection_reason": self.rejection_reason,
             "is_client_visible": self.is_client_visible,
+            "cv_document": cv_summary,
+            "telegram_cv_url": telegram_cv_url,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }

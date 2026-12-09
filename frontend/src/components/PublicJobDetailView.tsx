@@ -25,6 +25,7 @@ import {
   splitJdAndJr,
 } from "@/lib/jobHelpers";
 import { PublicShell } from "./PublicShell";
+import { PublicApplyModal } from "./PublicApplyModal";
 import { JobContentEmptyState } from "./JobContentEmptyState";
 import { useSession } from "./SessionContext";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
@@ -34,7 +35,15 @@ export function PublicJobDetailView() {
   const params = useParams<{ id: string }>();
   const jobId = params?.id ?? "";
   const { user, openAuth, showToast } = useSession();
-  const { jobs, appliedJobIds, applyingId, handleApply } = usePublicJobsFeed();
+  const {
+    jobs,
+    appliedJobIds,
+    applyingId,
+    applyTarget,
+    closeApplyModal,
+    markJobApplied,
+    handleApply,
+  } = usePublicJobsFeed();
 
   const [fetchedState, setFetchedState] = useState<{
     id: string;
@@ -343,6 +352,15 @@ export function PublicJobDetailView() {
           </aside>
         </div>
       </div>
+
+      {applyTarget && (
+        <PublicApplyModal
+          key={applyTarget.id}
+          job={applyTarget}
+          onClose={closeApplyModal}
+          onApplied={markJobApplied}
+        />
+      )}
     </PublicShell>
   );
 }

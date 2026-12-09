@@ -39,6 +39,7 @@ import {
   splitJdAndJr,
 } from "@/lib/jobHelpers";
 import { PublicJobCard } from "./PublicJobCard";
+import { PublicApplyModal } from "./PublicApplyModal";
 import { JobContentEmptyState } from "./JobContentEmptyState";
 import { PublicShell } from "./PublicShell";
 import { SearchableSelect } from "./SearchableSelect";
@@ -134,8 +135,18 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const filterKey = JSON.stringify([query.trim(), province, district, department, empType, expBand, minSalary, sortBy]);
 
-  const { jobs, appliedJobIds, loading, isLiveApi, applyingId, reload, handleApply } =
-    usePublicJobsFeed();
+  const {
+    jobs,
+    appliedJobIds,
+    loading,
+    isLiveApi,
+    applyingId,
+    applyTarget,
+    closeApplyModal,
+    markJobApplied,
+    reload,
+    handleApply,
+  } = usePublicJobsFeed();
 
   const provinceOptions = useMemo(
     () => [
@@ -844,6 +855,15 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
           />
         </section>
       </div>
+
+      {applyTarget && (
+        <PublicApplyModal
+          key={applyTarget.id}
+          job={applyTarget}
+          onClose={closeApplyModal}
+          onApplied={markJobApplied}
+        />
+      )}
     </PublicShell>
   );
 }

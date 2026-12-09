@@ -1,6 +1,7 @@
 """External Portals: Public Job Listings, Client Portal, and Candidate Portal."""
 
 from datetime import datetime, timezone
+import json
 
 from flask import Blueprint, abort, g, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token
@@ -47,7 +48,10 @@ from recrument_management_app.services.recruitment_service import (
     transition_application_stage,
 )
 from recrument_management_app.services.selection_service import respond_to_offer
-from recrument_management_app.services.telegram_service import save_uploaded_cv_file
+from recrument_management_app.services.telegram_service import (
+    save_uploaded_cv_file,
+    serve_candidate_document_download,
+)
 
 portals_bp = Blueprint("portals", __name__)
 
@@ -73,6 +77,69 @@ def list_public_jobs():
     return jsonify({"items": [PublicJobDTO.from_model(j) for j in jobs]}), 200
 
 
+def _create_portal_application(
+    job: Job,
+    candidate_id: int,
+    actor_user_id: int,
+    notes: str = "",
+    history_note: str = "Applied via candidate portal",
+) -> Application:
+    """Create a candidate job application, record initial history, and emit ApplicationCreated."""
+    if job.filled_count >= job.headcount and not job.allow_overfill:
+        abort(400, description="Job headcount is already filled.")
+
+    if Application.query.filter_by(job_id=job.id, candidate_id=candidate_id).first():
+        abort(409, description="You have already applied for this job.")
+
+    app_record = Application(
+        job_id=job.id,
+        candidate_id=candidate_id,
+        stage="applied",
+        evaluation_notes=(notes or "").strip(),
+        created_by_id=actor_user_id,
+    )
+    db.session.add(app_record)
+    db.session.flush()
+    db.session.add(
+        ApplicationHistory(
+            application_id=app_record.id,
+            from_stage=None,
+            to_stage="applied",
+            changed_by_id=actor_user_id,
+            notes=history_note,
+        )
+    )
+    if job.status == "open":
+        job.status = "in_progress"
+
+    emit_domain_event(
+        "ApplicationCreated",
+        "application",
+        app_record.id,
+        {"assigned_to_id": app_record.assigned_recruiter_id},
+        idempotency_key=f"app-created-{app_record.id}",
+    )
+    return app_record
+
+
+def _parse_skills_field(raw_val) -> list[str]:
+    if isinstance(raw_val, list):
+        return [str(s).strip() for s in raw_val if str(s).strip()]
+    if isinstance(raw_val, str):
+        text = raw_val.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    return [str(s).strip() for s in parsed if str(s).strip()]
+            except ValueError:
+                pass
+        return [part.strip() for part in text.split(",") if part.strip()]
+    return []
+
+
 @portals_bp.get("/public/jobs/<int:job_id>")
 def get_public_job(job_id: int):
     job = Job.query.filter(
@@ -84,6 +151,159 @@ def get_public_job(job_id: int):
     if job is None:
         abort(404, description="Public job not found.")
     return jsonify(PublicJobDTO.from_model(job)), 200
+
+
+@portals_bp.post("/public/jobs/<int:job_id>/apply")
+def public_apply_to_job(job_id: int):
+    """One-step public website job application with optional CV upload & candidate portal enrollment."""
+    job = Job.query.filter(
+        Job.id == job_id,
+        Job.is_public.is_(True),
+        Job.deleted_at.is_(None),
+        Job.status.in_(("open", "in_progress", "partially_filled")),
+    ).first()
+    if job is None:
+        abort(404, description="Public open job not found.")
+
+    payload = request.form if request.files or request.form else (request.get_json(silent=True) or {})
+    full_name = str(payload.get("full_name") or "").strip()
+    email = str(payload.get("email") or "").strip().lower()
+    password = str(payload.get("password") or "")
+    phone = str(payload.get("phone") or "").strip()
+    location = str(payload.get("location") or "").strip()
+    current_position = str(payload.get("current_position") or "").strip()
+    notes = str(payload.get("notes") or "").strip()
+    try:
+        experience_years = max(0, int(payload.get("experience_years") or 0))
+    except (TypeError, ValueError):
+        abort(400, description="experience_years must be a non-negative integer.")
+    skills = _parse_skills_field(payload.get("skills"))
+
+    if not email or "@" not in email:
+        abort(400, description="A valid email address is required.")
+
+    norm_phone = normalize_phone(phone) if phone else ""
+    existing_user = User.query.filter_by(email=email).first()
+
+    if existing_user is not None:
+        if (
+            existing_user.is_deleted
+            or not existing_user.is_active
+            or existing_user.portal_type != "candidate"
+            or existing_user.candidate_id is None
+        ):
+            abort(409, description="This email belongs to another account type. Please use another email.")
+        if not password or not existing_user.check_password(password):
+            abort(
+                409,
+                description="This email is already registered. Enter your account password or sign in first to apply.",
+            )
+        user = existing_user
+        candidate = db.session.get(Candidate, user.candidate_id)
+        if candidate is None or candidate.is_deleted:
+            abort(404, description="Candidate profile not found.")
+        if full_name:
+            candidate.full_name = full_name
+        if norm_phone:
+            candidate.phone = norm_phone
+        if location:
+            candidate.location = location
+        if current_position:
+            candidate.current_position = current_position
+        if experience_years:
+            candidate.experience_years = experience_years
+        if skills:
+            candidate.skills_json = skills
+    else:
+        if not full_name:
+            abort(400, description="Full name is required.")
+        if len(password) < 6:
+            abort(400, description="Password must be at least 6 characters so you can track your application.")
+        if find_duplicate_candidates(email, norm_phone):
+            abort(409, description="A candidate profile with this email or phone already exists. Please sign in.")
+
+        org = Organization.query.first()
+        role = Role.query.filter_by(name="candidate_portal").first()
+        if org is None or role is None:
+            abort(500, description="System baseline roles/organization are not initialized.")
+
+        candidate = Candidate(
+            code=generate_code(Candidate, "CAN"),
+            full_name=full_name,
+            email=email,
+            phone=norm_phone,
+            location=location,
+            current_position=current_position,
+            experience_years=experience_years,
+            skills_json=skills,
+            source="WEBSITE",
+            consent_given=True,
+            consent_at=datetime.now(timezone.utc),
+            status="active",
+        )
+        db.session.add(candidate)
+        db.session.flush()
+
+        user = User(
+            organization_id=org.id,
+            role_id=role.id,
+            email=email,
+            full_name=full_name,
+            portal_type="candidate",
+            candidate_id=candidate.id,
+            is_active=True,
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.flush()
+        record_audit_log("candidate", "website_register", candidate.id, None, {"user_id": user.id})
+
+    uploaded_doc = None
+    uploaded_file = (
+        request.files.get("file") or request.files.get("cv")
+        if request.files
+        else None
+    )
+    if uploaded_file is not None and uploaded_file.filename:
+        filename, storage_key = save_uploaded_cv_file(
+            uploaded_file, candidate.id, candidate_name=candidate.full_name
+        )
+        uploaded_doc = CandidateDocument(
+            candidate_id=candidate.id,
+            doc_type="cv",
+            filename=filename,
+            storage_key=storage_key,
+            uploaded_by_id=user.id,
+        )
+        db.session.add(uploaded_doc)
+        db.session.flush()
+
+    app_record = _create_portal_application(
+        job=job,
+        candidate_id=candidate.id,
+        actor_user_id=user.id,
+        notes=notes,
+        history_note="Applied via public website form",
+    )
+
+    claims = _build_token_claims(user)
+    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
+    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "user": user.to_dict(),
+                "candidate": candidate.to_dict(),
+                "application": CandidateApplicationDTO.from_model(app_record),
+                "cv_document": uploaded_doc.to_dict() if uploaded_doc else None,
+            }
+        ),
+        201,
+    )
 
 
 # --- Candidate Portal ---
@@ -186,6 +406,8 @@ def update_candidate_portal_profile():
     )
     if dto.has_field("phone"):
         candidate.phone = normalize_phone(dto.phone or "")
+    if dto.has_field("full_name") and candidate.full_name:
+        g.current_user.full_name = candidate.full_name
     if dto.has_field("consent_given"):
         candidate.consent_given = bool(dto.consent_given)
         if candidate.consent_given and candidate.consent_at is None:
@@ -210,8 +432,12 @@ def list_candidate_portal_documents():
 @portals_bp.post("/portal/candidate/documents")
 @require_portal("candidate")
 def upload_candidate_portal_document():
+    candidate = db.session.get(Candidate, g.current_user.candidate_id)
+    candidate_name = candidate.full_name if candidate is not None else g.current_user.full_name
     if request.files and "file" in request.files:
-        filename, storage_key = save_uploaded_cv_file(request.files["file"], g.current_user.candidate_id)
+        filename, storage_key = save_uploaded_cv_file(
+            request.files["file"], g.current_user.candidate_id, candidate_name=candidate_name
+        )
         doc_type = str(request.form.get("doc_type") or "cv").strip() or "cv"
     else:
         dto = CandidateDocumentCreateDTO.from_request()
@@ -229,6 +455,18 @@ def upload_candidate_portal_document():
     db.session.add(doc)
     db.session.commit()
     return jsonify(doc.to_dict()), 201
+
+
+@portals_bp.get("/portal/candidate/documents/<int:doc_id>/download")
+@require_portal("candidate")
+def download_candidate_portal_document(doc_id: int):
+    """Allow an authenticated candidate to download one of their own uploaded CV/documents."""
+    doc = CandidateDocument.query.filter_by(
+        id=doc_id, candidate_id=g.current_user.candidate_id
+    ).first()
+    if doc is None:
+        abort(404, description="Candidate document not found.")
+    return serve_candidate_document_download(doc)
 
 
 @portals_bp.get("/portal/candidate/jobs")
@@ -264,39 +502,13 @@ def apply_candidate_portal():
     ).first()
     if job is None:
         abort(404, description="Public open job not found.")
-    if job.filled_count >= job.headcount and not job.allow_overfill:
-        abort(400, description="Job headcount is already filled.")
 
-    candidate_id = g.current_user.candidate_id
-    if Application.query.filter_by(job_id=job.id, candidate_id=candidate_id).first():
-        abort(409, description="You have already applied for this job.")
-
-    app_record = Application(
-        job_id=job.id,
-        candidate_id=candidate_id,
-        stage="applied",
-        created_by_id=g.current_user.id,
-    )
-    db.session.add(app_record)
-    db.session.flush()
-    db.session.add(
-        ApplicationHistory(
-            application_id=app_record.id,
-            from_stage=None,
-            to_stage="applied",
-            changed_by_id=g.current_user.id,
-            notes="Applied via candidate portal",
-        )
-    )
-    if job.status == "open":
-        job.status = "in_progress"
-
-    emit_domain_event(
-        "ApplicationCreated",
-        "application",
-        app_record.id,
-        {"assigned_to_id": app_record.assigned_recruiter_id},
-        idempotency_key=f"app-created-{app_record.id}",
+    app_record = _create_portal_application(
+        job=job,
+        candidate_id=g.current_user.candidate_id,
+        actor_user_id=g.current_user.id,
+        notes=dto.notes,
+        history_note="Applied via candidate portal",
     )
 
     db.session.commit()

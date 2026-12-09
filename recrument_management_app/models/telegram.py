@@ -61,6 +61,15 @@ class TelegramDelivery(db.Model):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     def to_dict(self) -> dict[str, Any]:
+        from recrument_management_app.services.telegram_service import build_telegram_message_url
+
+        channel = db.session.get(TelegramChannel, self.channel_id) if self.channel_id else None
+        topic_thread_id = channel.topic_thread_id if channel is not None else None
+        telegram_message_url = (
+            build_telegram_message_url(self.chat_id, self.telegram_message_id, topic_thread_id)
+            if self.status == "sent"
+            else None
+        )
         return {
             "id": self.id,
             "application_id": self.application_id,
@@ -69,10 +78,12 @@ class TelegramDelivery(db.Model):
             "channel_id": self.channel_id,
             "job_category": self.job_category,
             "chat_id": self.chat_id,
+            "topic_thread_id": topic_thread_id,
             "cv_document_id": self.cv_document_id,
             "message_text": self.message_text,
             "status": self.status,
             "telegram_message_id": self.telegram_message_id,
+            "telegram_message_url": telegram_message_url,
             "error_message": self.error_message,
             "created_at": self.created_at.isoformat(),
         }

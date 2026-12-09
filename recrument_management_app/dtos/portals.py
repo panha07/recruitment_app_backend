@@ -44,6 +44,7 @@ class CandidatePortalProfileUpdateDTO(RequestDTO):
 @dataclass
 class PortalApplyDTO(RequestDTO):
     job_id: int = dto_field(required=True)
+    notes: str = dto_field(default="", strip=True)
 
 
 @dataclass

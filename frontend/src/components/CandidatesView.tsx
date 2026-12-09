@@ -2,12 +2,13 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { FileText, MapPin, Plus, RotateCcw, Trash2, UploadCloud, UserRound, X } from "lucide-react";
+import { Download, FileText, MapPin, Plus, RotateCcw, Trash2, UploadCloud, UserRound, X } from "lucide-react";
 import {
   CandidateItem,
   CandidatePayload,
   DeletedCandidateItem,
   createCandidate,
+  downloadCandidateDocument,
   fetchCandidates,
   fetchDeletedCandidates,
   getStoredUser,
@@ -414,20 +415,38 @@ export function CandidatesView({
       header: "Actions",
       align: "right",
       className: "td-actions",
-      render: (candidate) => (
-        <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
-          <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
-          <button
-            type="button"
-            className="ibtn"
-            onClick={() => void deleteCandidate(candidate)}
-            aria-label={`Delete ${candidate.full_name}`}
-            title="Move to deleted"
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
-      ),
+      render: (candidate) => {
+        const latestCv = candidate.documents?.find((d) => d.doc_type === "cv") ?? candidate.documents?.[0];
+        return (
+          <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
+            {latestCv && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() =>
+                  void downloadCandidateDocument(
+                    latestCv.download_url || `/api/v1/candidates/${candidate.id}/documents/${latestCv.id}/download`,
+                    latestCv.filename || "candidate_cv.pdf"
+                  ).catch((err) => setError(err instanceof Error ? err.message : "Could not download CV"))
+                }
+                title={`Download ${latestCv.filename}`}
+              >
+                <Download size={13} /> CV
+              </button>
+            )}
+            <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
+            <button
+              type="button"
+              className="ibtn"
+              onClick={() => void deleteCandidate(candidate)}
+              aria-label={`Delete ${candidate.full_name}`}
+              title="Move to deleted"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -650,7 +669,24 @@ export function CandidatesView({
                 )}
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Skills (comma separated)</span><input className="input" value={skillsText} onChange={(event) => setSkillsText(event.target.value)} placeholder="React, Product design, SQL" /></label>
                 <div className="field" style={{ gridColumn: "1 / -1" }}>
-                  <span>CV / Resume file (sent with applications to Telegram Topics)</span>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                    <span>CV / Resume file (sent with applications to Telegram Topics)</span>
+                    {editing?.documents?.[0] && (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => {
+                          const doc = editing.documents!.find((d) => d.doc_type === "cv") ?? editing.documents![0];
+                          void downloadCandidateDocument(
+                            doc.download_url || `/api/v1/candidates/${editing.id}/documents/${doc.id}/download`,
+                            doc.filename || "candidate_cv.pdf"
+                          ).catch((err) => setError(err instanceof Error ? err.message : "Could not download CV"));
+                        }}
+                      >
+                        <Download size={13} /> Download {editing.documents[0].filename}
+                      </button>
+                    )}
+                  </div>
                   <label className="client-upload-card">
                     <input
                       className="client-upload-card__input"

@@ -305,42 +305,63 @@ export function Pagination({
   if (variant === "career") {
     return (
       <nav className={`career-pagination${className ? ` ${className}` : ""}`} aria-label={navAriaLabel}>
-        <button
-          type="button"
-          className="btn"
-          disabled={page <= 1}
-          onClick={() => handlePageChange?.(Math.max(1, page - 1))}
-        >
-          {previousLabel ?? "Previous"}
-        </button>
-        {!compact &&
-          pages.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={value === page ? "btn btn--primary" : "btn"}
-              aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
-              aria-current={value === page ? "page" : undefined}
-              onClick={() => {
-                if (value !== page) handlePageChange?.(value);
-              }}
-            >
-              {value}
-            </button>
-          ))}
-        <button
-          type="button"
-          className="btn"
-          disabled={page >= pageCount}
-          onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
-        >
-          {nextLabel ?? "Next"}
-        </button>
-        {renderSummary ? (
-          <p className="career-pagination__summary muted" role="status">
-            {renderSummary({ start, end, total: resolvedTotal, page, pageCount })}
-          </p>
-        ) : null}
+        <div className="career-pagination__meta">
+          {renderSummary ? (
+            <span className="career-pagination__summary" role="status">
+              {renderSummary({ start, end, total: resolvedTotal, page, pageCount })}
+            </span>
+          ) : (
+            <span className="career-pagination__summary" role="status">
+              Showing <b>{start}–{end}</b> of <b>{resolvedTotal}</b> {itemLabel}
+            </span>
+          )}
+          <span className="pill pill--plain career-pagination__counter">
+            {page} / {pageCount}
+          </span>
+        </div>
+
+        <div className="career-pagination__controls">
+          <button
+            type="button"
+            className="btn btn--sm career-pagination__nav"
+            disabled={page <= 1}
+            onClick={() => handlePageChange?.(Math.max(1, page - 1))}
+            aria-label="Previous page"
+          >
+            <ChevronLeft size={15} aria-hidden="true" />
+            <span>{previousLabel ?? "Previous"}</span>
+          </button>
+
+          {!compact && (
+            <div className="career-pagination__pages">
+              {pages.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`career-pagination__page${value === page ? " is-current" : ""}`}
+                  aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
+                  aria-current={value === page ? "page" : undefined}
+                  onClick={() => {
+                    if (value !== page) handlePageChange?.(value);
+                  }}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn btn--sm career-pagination__nav"
+            disabled={page >= pageCount}
+            onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
+            aria-label="Next page"
+          >
+            <span>{nextLabel ?? "Next"}</span>
+            <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        </div>
       </nav>
     );
   }

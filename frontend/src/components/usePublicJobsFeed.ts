@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DEMO_PUBLIC_JOBS,
   PublicJobItem,
-  applyToCandidateJob,
   fetchCandidateApplications,
   fetchPublicJobs,
 } from "@/lib/api";
@@ -14,7 +13,7 @@ export function usePublicJobsFeed(filters?: {
   province_city?: string;
   district?: string;
 }) {
-  const { user, openAuth, showToast } = useSession();
+  const { user, showToast } = useSession();
   const [jobs, setJobs] = useState<PublicJobItem[]>(DEMO_PUBLIC_JOBS);
   const [appliedForUser, setAppliedForUser] = useState<{
     userId: number;
@@ -22,7 +21,7 @@ export function usePublicJobsFeed(filters?: {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLiveApi, setIsLiveApi] = useState(false);
-  const [applyingId, setApplyingId] = useState<number | null>(null);
+  const [applyTarget, setApplyTarget] = useState<PublicJobItem | null>(null);
 
   const provinceFilter = filters?.province_city;
   const districtFilter = filters?.district;
@@ -95,14 +94,22 @@ export function usePublicJobsFeed(filters?: {
     return appliedForUser.ids;
   }, [appliedForUser, user]);
 
+  const markJobApplied = useCallback(
+    (jobId: number, appliedUserId?: number) => {
+      const targetUserId = appliedUserId ?? user?.id;
+      if (!targetUserId) return;
+      setAppliedForUser((prev) => {
+        const next = new Set(prev?.userId === targetUserId ? prev.ids : []);
+        next.add(jobId);
+        return { userId: targetUserId, ids: next };
+      });
+    },
+    [user]
+  );
+
   const handleApply = useCallback(
-    async (job: PublicJobItem) => {
-      if (!user) {
-        showToast("Create a candidate account or sign in to apply");
-        openAuth("register");
-        return;
-      }
-      if (user.portal_type !== "candidate") {
+    (job: PublicJobItem) => {
+      if (user && user.portal_type !== "candidate") {
         showToast("Signed in as agency staff · Switch to a candidate account to apply");
         return;
       }
@@ -110,22 +117,9 @@ export function usePublicJobsFeed(filters?: {
         showToast("You have already applied to this position");
         return;
       }
-      setApplyingId(job.id);
-      try {
-        await applyToCandidateJob(job.id);
-        setAppliedForUser((prev) => {
-          const next = new Set(prev?.userId === user.id ? prev.ids : []);
-          next.add(job.id);
-          return { userId: user.id, ids: next };
-        });
-        showToast(`Application submitted for ${job.title}`);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Could not submit application");
-      } finally {
-        setApplyingId(null);
-      }
+      setApplyTarget(job);
     },
-    [appliedJobIds, openAuth, showToast, user]
+    [appliedJobIds, showToast, user]
   );
 
   return {
@@ -133,7 +127,10 @@ export function usePublicJobsFeed(filters?: {
     appliedJobIds,
     loading,
     isLiveApi,
-    applyingId,
+    applyingId: null as number | null,
+    applyTarget,
+    closeApplyModal: () => setApplyTarget(null),
+    markJobApplied,
     reload: loadJobs,
     handleApply,
   };

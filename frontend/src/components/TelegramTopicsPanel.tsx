@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Bot,
   CheckCircle2,
+  ExternalLink,
   FileText,
   Hash,
   Link2,
@@ -613,6 +614,16 @@ export function TelegramTopicsPanel({
             <RotateCcw size={13} strokeWidth={1.8} />
             {retryingId === item.id ? "Sending…" : "Retry"}
           </button>
+        ) : item.telegram_message_url ? (
+          <a
+            href={item.telegram_message_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn--sm"
+            title="Open CV message inside Telegram"
+          >
+            <ExternalLink size={13} /> Open in Telegram
+          </a>
         ) : (
           <span style={{ fontSize: "var(--fs-xs)", color: "var(--ink-3)" }}>
             Msg #{item.telegram_message_id || "ok"}

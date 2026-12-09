@@ -34,6 +34,7 @@ from recrument_management_app.models.recruitment import (
 from recrument_management_app.routes.helpers import get_json_object
 from recrument_management_app.security.rbac import (
     is_limited_only,
+    load_authenticated_user,
     require_auth,
     require_permission,
     resolve_user_scope,
@@ -57,7 +58,10 @@ from recrument_management_app.services.recruitment_service import (
     transition_job_status,
 )
 from recrument_management_app.services.soft_delete import apply_deleted_filter
-from recrument_management_app.services.telegram_service import save_uploaded_cv_file
+from recrument_management_app.services.telegram_service import (
+    save_uploaded_cv_file,
+    serve_candidate_document_download,
+)
 from recrument_management_app.services.state_machine import KANBAN_STAGES
 
 recruitment_bp = Blueprint("recruitment", __name__)
@@ -611,7 +615,9 @@ def add_candidate_document(candidate_id: int):
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     if request.files and "file" in request.files:
-        filename, storage_key = save_uploaded_cv_file(request.files["file"], candidate.id)
+        filename, storage_key = save_uploaded_cv_file(
+            request.files["file"], candidate.id, candidate_name=candidate.full_name
+        )
         doc_type = str(request.form.get("doc_type") or "cv").strip() or "cv"
     else:
         dto = CandidateDocumentCreateDTO.from_request()
@@ -631,6 +637,25 @@ def add_candidate_document(candidate_id: int):
     record_audit_log("candidate_document", "create", doc.id, None, doc.to_dict())
     db.session.commit()
     return jsonify(doc.to_dict()), 201
+
+
+@recruitment_bp.get("/candidates/<int:candidate_id>/documents/<int:doc_id>/download")
+def download_candidate_document(candidate_id: int, doc_id: int):
+    """Download a candidate's stored CV or document (allowed for authorized staff or owning candidate)."""
+    user = load_authenticated_user()
+    if user.portal_type == "candidate":
+        if user.candidate_id != candidate_id:
+            abort(403, description="Access denied.")
+    elif not (
+        resolve_user_scope(user, "candidates", "view")
+        or resolve_user_scope(user, "applications", "view")
+    ):
+        abort(403, description="Permission denied to download candidate documents.")
+
+    doc = CandidateDocument.query.filter_by(id=doc_id, candidate_id=candidate_id).first()
+    if doc is None:
+        abort(404, description="Candidate document not found.")
+    return serve_candidate_document_download(doc)
 
 
 # --- Applications (ATS & Kanban) ---

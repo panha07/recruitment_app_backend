@@ -402,7 +402,9 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           </div>
         </PublicShell>
       ) : user?.portal_type === "candidate" ? (
-        <CandidatePortalView user={user} onSignOut={handleSignOut} />
+        <PublicShell>
+          <CandidatePortalView user={user} />
+        </PublicShell>
       ) : !user ? (
         <PublicShell>
           <div className="pub-wrap" style={{ paddingTop: 28, paddingBottom: 48 }}>

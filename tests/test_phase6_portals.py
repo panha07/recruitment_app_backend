@@ -170,15 +170,27 @@ class Phase6PortalsTestCase(unittest.TestCase):
         )
         cand_b_hdrs = {"Authorization": f"Bearer {reg_b.get_json()['access_token']}"}
 
-        # Profile update & CV upload
-        self.assertEqual(
-            self.client.patch(
-                "/api/v1/portal/candidate/profile",
-                json={"location": "Phnom Penh", "experience_years": 4},
-                headers=cand_hdrs,
-            ).status_code,
-            200,
+        # Profile update (including skills, languages, education, and work experience) & CV upload
+        prof_patch = self.client.patch(
+            "/api/v1/portal/candidate/profile",
+            json={
+                "location": "Phnom Penh",
+                "experience_years": 4,
+                "skills": ["Python", "Flask", "PostgreSQL"],
+                "languages": [{"language": "Khmer", "level": "Native"}, {"language": "English", "level": "Fluent"}],
+                "education": [{"school": "RUPP", "degree": "Bachelor's Degree", "field": "Computer Science", "year": "2022"}],
+                "preferences": {
+                    "bio": "Backend engineer focused on APIs.",
+                    "work_experience": [{"role": "Software Engineer", "company": "TechCo", "period": "2022 - Present", "summary": "Built Flask microservices."}],
+                },
+            },
+            headers=cand_hdrs,
         )
+        self.assertEqual(prof_patch.status_code, 200)
+        prof_body = prof_patch.get_json()
+        self.assertEqual(prof_body["languages"][0]["language"], "Khmer")
+        self.assertEqual(prof_body["education"][0]["school"], "RUPP")
+        self.assertEqual(prof_body["preferences"]["work_experience"][0]["company"], "TechCo")
         self.assertEqual(
             self.client.post(
                 "/api/v1/portal/candidate/documents",
