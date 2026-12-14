@@ -301,3 +301,35 @@ class AuditLog(db.Model):
             "notes": self.notes,
             "created_at": self.created_at.isoformat(),
         }
+
+
+class LoginAttemptGuard(db.Model):
+    """Persistent sliding-window login failure counter and lockout state."""
+
+    __tablename__ = "login_attempt_guards"
+    __table_args__ = (
+        UniqueConstraint("scope", "identifier", name="uq_login_attempt_scope_identifier"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scope: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    identifier: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    window_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class PasswordResetOtp(db.Model):
+    """Single-use hashed OTP state for password reset requests (DB fallback for Redis)."""
+
+    __tablename__ = "password_reset_otps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False, index=True)
+    otp_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

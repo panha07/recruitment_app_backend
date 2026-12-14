@@ -34,6 +34,7 @@ def _error_responses(*codes: int) -> dict:
         403: "Forbidden — insufficient RBAC role or scope",
         404: "Resource not found",
         409: "Conflict — duplicate unique value",
+        429: "Too Many Requests — temporary login lockout",
     }
     return {
         str(code): {
@@ -79,6 +80,30 @@ OPENAPI_SPEC: dict = {
                 "properties": {
                     "email": {"type": "string", "example": "admin@agency.local"},
                     "password": {"type": "string", "example": "Admin123!"},
+                },
+            },
+            "ForgotPasswordRequest": {
+                "type": "object",
+                "required": ["email"],
+                "properties": {
+                    "email": {"type": "string", "example": "admin@agency.local"},
+                },
+            },
+            "VerifyResetOtpRequest": {
+                "type": "object",
+                "required": ["email", "otp"],
+                "properties": {
+                    "email": {"type": "string", "example": "admin@agency.local"},
+                    "otp": {"type": "string", "example": "123456"},
+                },
+            },
+            "ResetPasswordRequest": {
+                "type": "object",
+                "required": ["email", "otp", "new_password"],
+                "properties": {
+                    "email": {"type": "string", "example": "admin@agency.local"},
+                    "otp": {"type": "string", "example": "123456"},
+                    "new_password": {"type": "string", "example": "NewStrongPass1!"},
                 },
             },
             "OrganizationUpdate": {
@@ -662,7 +687,40 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("LoginRequest"),
                 "responses": {
                     "200": {"description": "Tokens issued"},
-                    **_error_responses(400, 401, 403),
+                    **_error_responses(400, 401, 403, 429),
+                },
+            }
+        },
+        "/api/v1/auth/forgot-password": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Request a 6-digit OTP verification code by email",
+                "requestBody": _json_body("ForgotPasswordRequest"),
+                "responses": {
+                    "200": {"description": "Generic confirmation returned"},
+                    **_error_responses(400, 429),
+                },
+            }
+        },
+        "/api/v1/auth/verify-reset-otp": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Verify a 6-digit password reset OTP before resetting password",
+                "requestBody": _json_body("VerifyResetOtpRequest"),
+                "responses": {
+                    "200": {"description": "OTP is valid"},
+                    **_error_responses(400),
+                },
+            }
+        },
+        "/api/v1/auth/reset-password": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Verify OTP and set a new account password",
+                "requestBody": _json_body("ResetPasswordRequest"),
+                "responses": {
+                    "200": {"description": "Password reset complete"},
+                    **_error_responses(400),
                 },
             }
         },
@@ -2089,7 +2147,7 @@ OPENAPI_SPEC: dict = {
                 "tags": ["Telegram Integration"],
                 "summary": "Login with Telegram Login Widget signature",
                 "requestBody": _json_body("TelegramLoginInput"),
-                "responses": {"200": {"description": "JWT tokens issued"}, **_error_responses(400, 401, 403)},
+                "responses": {"200": {"description": "JWT tokens issued"}, **_error_responses(400, 401, 403, 429)},
             }
         },
         "/api/v1/auth/telegram/link": {

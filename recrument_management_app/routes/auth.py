@@ -5,15 +5,33 @@ import uuid
 
 from flask import Blueprint, abort, current_app, g, jsonify, request, send_file
 from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from recrument_management_app.dtos.auth_admin import LoginDTO
+from recrument_management_app.dtos.auth_admin import (
+    ForgotPasswordDTO,
+    LoginDTO,
+    ResetPasswordDTO,
+    VerifyResetOtpDTO,
+)
 from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import User
 from recrument_management_app.models.recruitment import Candidate
+from recrument_management_app.security.login_limiter import (
+    clear_login_failures,
+    enforce_login_rate_limit,
+    format_failed_login_message,
+    record_login_failure,
+)
 from recrument_management_app.security.rbac import load_authenticated_user, require_auth
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.password_reset_service import (
+    request_password_reset_otp,
+    reset_password_with_otp,
+    verify_password_reset_otp,
+)
 
 auth_bp = Blueprint("auth", __name__)
+_DUMMY_PASSWORD_HASH = generate_password_hash("dummy-timing-guard-password")
 
 
 def _build_token_claims(user: User) -> dict:
@@ -32,12 +50,30 @@ def _build_token_claims(user: User) -> dict:
 def login():
     """Authenticate a user and issue JWT access and refresh tokens."""
     dto = LoginDTO.from_request()
+    enforce_login_rate_limit(dto.email, scope="account")
 
     user = User.query.filter_by(email=dto.email).first()
-    if user is None or not user.check_password(dto.password):
-        abort(401, description="Invalid email or password.")
+    if user is None:
+        check_password_hash(_DUMMY_PASSWORD_HASH, dto.password)
+        limit_state = record_login_failure(dto.email, scope="account")
+        abort(
+            401,
+            description=format_failed_login_message("Invalid email or password.", limit_state),
+        )
+    if not user.check_password(dto.password):
+        limit_state = record_login_failure(dto.email, scope="account", user_id=user.id)
+        abort(
+            401,
+            description=format_failed_login_message("Invalid email or password.", limit_state),
+        )
     if not user.is_active:
-        abort(403, description="User account is inactive.")
+        limit_state = record_login_failure(dto.email, scope="account", user_id=user.id)
+        abort(
+            403,
+            description=format_failed_login_message("User account is inactive.", limit_state),
+        )
+
+    clear_login_failures(dto.email, scope="account")
 
     claims = _build_token_claims(user)
     identity = str(user.id)
@@ -62,6 +98,30 @@ def login():
         ),
         200,
     )
+
+
+@auth_bp.post("/forgot-password")
+def forgot_password():
+    """Send a 6-digit password reset OTP email (always returns generic 200 to prevent enumeration)."""
+    dto = ForgotPasswordDTO.from_request()
+    result = request_password_reset_otp(dto.email)
+    return jsonify(result), 200
+
+
+@auth_bp.post("/verify-reset-otp")
+def verify_reset_otp():
+    """Validate a 6-digit password reset OTP without consuming it."""
+    dto = VerifyResetOtpDTO.from_request()
+    verify_password_reset_otp(dto.email, dto.otp, consume=False)
+    return jsonify({"valid": True, "message": "Verification code is valid."}), 200
+
+
+@auth_bp.post("/reset-password")
+def reset_password():
+    """Verify 6-digit OTP and reset the user's password."""
+    dto = ResetPasswordDTO.from_request()
+    reset_password_with_otp(dto.email, dto.otp, dto.new_password)
+    return jsonify({"message": "Your password has been reset. You can now sign in."}), 200
 
 
 @auth_bp.post("/refresh")

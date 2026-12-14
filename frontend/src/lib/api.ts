@@ -597,7 +597,12 @@ export interface JobCreatePayload {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterSeconds?: number,
+    readonly rateLimitRemaining?: number
+  ) {
     super(message);
   }
 }
@@ -617,13 +622,36 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     let message = text;
+    let retryAfterSeconds: number | undefined;
+    const retryHeader = res.headers.get("Retry-After");
+    if (retryHeader && /^\d+$/.test(retryHeader.trim())) {
+      retryAfterSeconds = Number(retryHeader.trim());
+    }
+    const remainingHeader = res.headers.get("X-RateLimit-Remaining");
+    const rateLimitRemaining =
+      remainingHeader !== null && /^\d+$/.test(remainingHeader.trim())
+        ? Number(remainingHeader.trim())
+        : undefined;
     try {
-      const parsed = JSON.parse(text) as { message?: string; description?: string; error?: string };
+      const parsed = JSON.parse(text) as {
+        message?: string;
+        description?: string;
+        error?: string;
+        retry_after_seconds?: number;
+      };
       message = parsed.description || parsed.message || parsed.error || message;
+      if (typeof parsed.retry_after_seconds === "number") {
+        retryAfterSeconds = parsed.retry_after_seconds;
+      }
     } catch {
       // Keep the response body when the API doesn't return JSON.
     }
-    throw new ApiError(message || `HTTP ${res.status}`, res.status);
+    throw new ApiError(
+      message || `HTTP ${res.status}`,
+      res.status,
+      retryAfterSeconds,
+      rateLimitRemaining
+    );
   }
   if (res.status === 204) return {} as T;
   return (await res.json()) as T;
@@ -643,6 +671,38 @@ export async function loginAccount(
   });
   setAuthSession(data.access_token, data.user);
   return { access_token: data.access_token, user: data.user };
+}
+
+export function requestPasswordResetOtp(email: string): Promise<{
+  message: string;
+  expires_in_seconds: number;
+  resend_cooldown_seconds: number;
+}> {
+  return apiFetch("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function verifyPasswordResetOtp(
+  email: string,
+  otp: string
+): Promise<{ valid: boolean; message: string }> {
+  return apiFetch("/api/v1/auth/verify-reset-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, otp }),
+  });
+}
+
+export function resetPasswordWithOtp(
+  email: string,
+  otp: string,
+  new_password: string
+): Promise<{ message: string }> {
+  return apiFetch("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ email, otp, new_password }),
+  });
 }
 
 export async function fetchCurrentUser(): Promise<{ user: AuthUser; permissions: { resource: string; action: string; scope: string }[] }> {

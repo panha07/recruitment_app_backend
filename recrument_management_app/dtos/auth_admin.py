@@ -13,6 +13,24 @@ class LoginDTO(RequestDTO):
 
 
 @dataclass
+class ForgotPasswordDTO(RequestDTO):
+    email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
+
+
+@dataclass
+class VerifyResetOtpDTO(RequestDTO):
+    email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
+    otp: str = dto_field(required=True, strip=True, non_empty=True)
+
+
+@dataclass
+class ResetPasswordDTO(RequestDTO):
+    email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
+    otp: str = dto_field(required=True, strip=True, non_empty=True)
+    new_password: str = dto_field(required=True, non_empty=True)
+
+
+@dataclass
 class OrganizationUpdateDTO(RequestDTO):
     name: str | None = dto_field(default=None, strip=True, non_empty=True)
     currency: str | None = dto_field(default=None, strip=True)

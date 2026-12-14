@@ -123,8 +123,10 @@ def create_app(config_name: str | None = None) -> Flask:
 
     _register_cli_commands(app)
 
-    # Apply additive compatibility columns before requests hit existing databases.
+    # Apply missing tables and additive compatibility columns before requests hit existing databases.
     with app.app_context():
+        if not app.config.get("TESTING"):
+            db.create_all()
         ensure_soft_delete_columns()
 
     return app

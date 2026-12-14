@@ -10,6 +10,7 @@ from urllib.request import urlopen
 from flask import Blueprint, abort, current_app, g, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
+from werkzeug.exceptions import HTTPException
 
 from recrument_management_app.dtos.base import apply_dto_updates
 from recrument_management_app.dtos.telegram import (
@@ -23,6 +24,12 @@ from recrument_management_app.models.foundation import MasterData, Organization,
 from recrument_management_app.models.recruitment import Candidate, CandidateDocument
 from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
 from recrument_management_app.routes.auth import _build_token_claims
+from recrument_management_app.security.login_limiter import (
+    clear_login_failures,
+    enforce_login_rate_limit,
+    format_failed_login_message,
+    record_login_failure,
+)
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code
@@ -171,14 +178,41 @@ def telegram_register():
 def telegram_login():
     """Authenticate an existing user via Telegram Login Widget HMAC verification."""
     dto = TelegramLoginDTO.from_request()
-    tg_info = verify_telegram_auth(dto.provided_dict())
+    tg_key = str(dto.id)
+    enforce_login_rate_limit(tg_key, scope="telegram")
+
+    try:
+        tg_info = verify_telegram_auth(dto.provided_dict())
+    except HTTPException as exc:
+        if exc.code in (401, 403):
+            limit_state = record_login_failure(tg_key, scope="telegram")
+            abort(
+                exc.code,
+                description=format_failed_login_message(
+                    exc.description or "Invalid Telegram authentication.", limit_state
+                ),
+            )
+        raise
+
     tg_id = tg_info["telegram_user_id"]
 
     user = User.query.filter_by(telegram_user_id=tg_id).first()
     if user is None or user.is_deleted:
-        abort(401, description="No account linked to this Telegram user. Please register first.")
+        limit_state = record_login_failure(tg_key, scope="telegram")
+        abort(
+            401,
+            description=format_failed_login_message(
+                "No account linked to this Telegram user. Please register first.", limit_state
+            ),
+        )
     if not user.is_active:
-        abort(403, description="User account is inactive.")
+        limit_state = record_login_failure(tg_key, scope="telegram", user_id=user.id)
+        abort(
+            403,
+            description=format_failed_login_message("User account is inactive.", limit_state),
+        )
+
+    clear_login_failures(tg_key, scope="telegram")
 
     if tg_info["telegram_username"] and user.telegram_username != tg_info["telegram_username"]:
         user.telegram_username = tg_info["telegram_username"]

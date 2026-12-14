@@ -12,6 +12,13 @@ INSTANCE_DIR = BASE_DIR / "instance"
 load_dotenv(BASE_DIR / ".env", override=False)
 
 
+def _normalize_database_url(raw_url: str) -> str:
+    """Normalize legacy postgres:// URLs for SQLAlchemy 2.x compatibility."""
+    if raw_url.startswith("postgres://"):
+        return "postgresql://" + raw_url[len("postgres://"):]
+    return raw_url
+
+
 class Config:
     """Base configuration."""
 
@@ -47,14 +54,39 @@ class Config:
         "true",
         "yes",
     )
+    AUTH_LOGIN_LIMIT_ENABLED = os.getenv("AUTH_LOGIN_LIMIT_ENABLED", "true").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    AUTH_LOGIN_MAX_ATTEMPTS = int(os.getenv("AUTH_LOGIN_MAX_ATTEMPTS", "5"))
+    AUTH_LOGIN_IP_MAX_ATTEMPTS = int(os.getenv("AUTH_LOGIN_IP_MAX_ATTEMPTS", "15"))
+    AUTH_LOGIN_WINDOW_SECONDS = int(os.getenv("AUTH_LOGIN_WINDOW_SECONDS", "900"))
+    AUTH_LOGIN_LOCKOUT_SECONDS = int(os.getenv("AUTH_LOGIN_LOCKOUT_SECONDS", "900"))
+    AUTH_RATE_LIMIT_TRUST_PROXY = os.getenv("AUTH_RATE_LIMIT_TRUST_PROXY", "true").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    REDIS_URL = os.getenv("REDIS_URL", "")
+    REDIS_KEY_PREFIX = os.getenv("REDIS_KEY_PREFIX", "kindro:")
+    AUTH_PASSWORD_RESET_OTP_TTL_SECONDS = int(
+        os.getenv("AUTH_PASSWORD_RESET_OTP_TTL_SECONDS", "600")
+    )
+    AUTH_PASSWORD_RESET_RESEND_COOLDOWN_SECONDS = int(
+        os.getenv("AUTH_PASSWORD_RESET_RESEND_COOLDOWN_SECONDS", "60")
+    )
+    AUTH_PASSWORD_RESET_MAX_ATTEMPTS = int(
+        os.getenv("AUTH_PASSWORD_RESET_MAX_ATTEMPTS", "5")
+    )
 
 
 class DevelopmentConfig(Config):
-    """Development configuration using local SQLite by default."""
+    """Development configuration using PostgreSQL when DATABASE_URL is set, else SQLite."""
 
     DEBUG = True
-    SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL", f"sqlite:///{INSTANCE_DIR / 'recruitment.db'}"
+    SQLALCHEMY_DATABASE_URI = _normalize_database_url(
+        os.getenv("DATABASE_URL") or f"sqlite:///{INSTANCE_DIR / 'recruitment.db'}"
     )
     JWT_SECRET_KEY = os.getenv(
         "JWT_SECRET_KEY", "dev-insecure-jwt-secret-key-at-least-32-bytes"
@@ -65,7 +97,10 @@ class TestingConfig(Config):
     """Testing configuration using in-memory SQLite."""
 
     TESTING = True
-    SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
+    SQLALCHEMY_DATABASE_URI = _normalize_database_url(
+        os.getenv("TEST_DATABASE_URL") or "sqlite:///:memory:"
+    )
+    REDIS_URL = os.getenv("TEST_REDIS_URL", "")
     JWT_SECRET_KEY = "test-jwt-secret-key-at-least-32-bytes"
     TELEGRAM_BOT_TOKEN = ""
     TELEGRAM_DEFAULT_CHAT_ID = ""

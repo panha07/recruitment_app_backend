@@ -460,20 +460,23 @@ def ensure_soft_delete_columns() -> None:
     """Add missing compatibility columns to existing tables."""
     inspector = inspect(db.engine)
     existing_tables = set(inspector.get_table_names())
+    is_postgres = db.engine.dialect.name == "postgresql"
+    datetime_type = "TIMESTAMP WITH TIME ZONE" if is_postgres else "DATETIME"
+    json_array_default = "'[]'::json" if is_postgres else "'[]'"
     for spec in SOFT_DELETE_SPECS.values():
         table = spec.model.__tablename__
         if table not in existing_tables:
             continue
         cols = {col["name"] for col in inspector.get_columns(table)}
         if "deleted_at" not in cols:
-            db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted_at DATETIME"))
+            db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted_at {datetime_type}"))
         if "deleted_by_id" not in cols:
             db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN deleted_by_id INTEGER"))
     # Also ensure client_contacts and telegram columns exist on already created tables
     if "client_contacts" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("client_contacts")}
         if "deleted_at" not in cols:
-            db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_at DATETIME"))
+            db.session.execute(text(f"ALTER TABLE client_contacts ADD COLUMN deleted_at {datetime_type}"))
         if "deleted_by_id" not in cols:
             db.session.execute(text("ALTER TABLE client_contacts ADD COLUMN deleted_by_id INTEGER"))
     if "clients" in existing_tables:
@@ -527,7 +530,9 @@ def ensure_soft_delete_columns() -> None:
         if "education_level" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN education_level VARCHAR(80) DEFAULT '' NOT NULL"))
         if "language_skills_json" not in cols:
-            db.session.execute(text("ALTER TABLE jobs ADD COLUMN language_skills_json JSON DEFAULT '[]' NOT NULL"))
+            db.session.execute(
+                text(f"ALTER TABLE jobs ADD COLUMN language_skills_json JSON DEFAULT {json_array_default} NOT NULL")
+            )
         if "gender" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN gender VARCHAR(20) DEFAULT 'both' NOT NULL"))
     if "interviews" in existing_tables:
