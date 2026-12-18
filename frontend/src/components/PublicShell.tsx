@@ -248,16 +248,16 @@ export function PublicShell({
                 </button>
               </div>
             ) : (
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <div className="pub-auth-actions">
                 <Link
                   href="/register"
-                  className="btn btn--sm pub-hide-xs"
+                  className="btn pub-hide-xs"
                 >
-                  <UserPlus size={14} strokeWidth={1.8} /> {t("Register")}
+                  <UserPlus size={15} strokeWidth={1.8} /> {t("Register")}
                 </Link>
                 <Link
                   href="/login"
-                  className="btn btn--lime btn--sm"
+                  className="btn btn--lime"
                 >
                   {t("Sign in")}
                 </Link>
