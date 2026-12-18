@@ -2,7 +2,7 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
-import { Download, FileText, MapPin, Plus, RotateCcw, Trash2, UploadCloud, UserRound, X } from "lucide-react";
+import { Copy, Download, Edit3, FileText, MapPin, Plus, RotateCcw, Trash2, UploadCloud, UserRound, X } from "lucide-react";
 import {
   CandidateItem,
   CandidatePayload,
@@ -17,8 +17,9 @@ import {
   updateCandidate,
   uploadCandidateDocument,
 } from "@/lib/api";
-import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
-import { BulkActionBar, DraftNotice, EmptyState, FilterToolbar, PageHeader, ResumeDraftButton, SelectCheckbox, useSelection } from "./AdminListControls";
+import { STORAGE_KEYS, copyRecord, readLocalJson, removeLocalValue, useCopiedRecord, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { DatePeriod, matchesAnyDatePeriod } from "@/lib/dateFilter";
+import { BulkActionBar, DraftNotice, EmptyState, FilterToolbar, PageHeader, PasteCopiedButton, PasteCopiedNotice, ResumeDraftButton, SelectCheckbox, useSelection } from "./AdminListControls";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { DataTable, DataTableColumn } from "./DataTable";
 import { SearchableSelect } from "./SearchableSelect";
@@ -36,6 +37,28 @@ const EMPTY_FORM: CandidatePayload = {
   expected_salary: null,
   notice_period_days: 0,
 };
+function candidateToFormState(
+  candidate: CandidateItem,
+  forCopy = false
+): { form: CandidatePayload; skillsText: string } {
+  return {
+    form: {
+      full_name: candidate.full_name,
+      email: forCopy ? "" : candidate.email || "",
+      phone: forCopy ? "" : candidate.phone || "",
+      current_position: candidate.current_position || "",
+      current_company: candidate.current_company || "",
+      location: candidate.location || "",
+      experience_years: candidate.experience_years || 0,
+      expected_salary: candidate.expected_salary ?? null,
+      notice_period_days: candidate.notice_period_days || 0,
+      status: (candidate.status as CandidatePayload["status"]) || "active",
+      source: candidate.source || "",
+    },
+    skillsText: (candidate.skills || []).join(", "),
+  };
+}
+
 type CandidateDraft = { form: CandidatePayload; skillsText: string };
 
 function hasCandidateDraftContent(draft: CandidateDraft | null | undefined): boolean {
@@ -65,6 +88,7 @@ export function CandidatesView({
   const [deletedCandidates, setDeletedCandidates] = useState<DeletedCandidateItem[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [periodFilter, setPeriodFilter] = useState<DatePeriod>("all");
   const [showDeleted, setShowDeleted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -89,6 +113,7 @@ export function CandidatesView({
     candidateDraftKey,
     hasCandidateDraftContent
   );
+  const copiedCandidate = useCopiedRecord<CandidateDraft>(STORAGE_KEYS.copiedCandidate);
 
   useEffect(() => {
     if (!formOpen || editing) return;
@@ -121,16 +146,20 @@ export function CandidatesView({
     return () => window.clearTimeout(timer);
   }, [isLiveConnected, loadCandidates]);
 
+  const filteredCandidates = candidates.filter((candidate) =>
+    matchesAnyDatePeriod([candidate.created_at, candidate.updated_at], periodFilter)
+  );
   const filteredDeletedCandidates = deletedCandidates.filter((candidate) => {
+    if (!matchesAnyDatePeriod([candidate.deleted_at], periodFilter)) return false;
     const query = search.trim().toLowerCase();
     return !query || [candidate.full_name, candidate.code, candidate.email]
       .some((value) => value?.toLowerCase().includes(query));
   });
-  const resetKey = `${search}|${status}|${showDeleted}`;
-  const candidateSelection = useSelection(candidates, (candidate) => candidate.id, resetKey);
+  const resetKey = `${search}|${status}|${periodFilter}|${showDeleted}`;
+  const candidateSelection = useSelection(filteredCandidates, (candidate) => candidate.id, resetKey);
   const deletedCandidateSelection = useSelection(filteredDeletedCandidates, (candidate) => candidate.id, resetKey);
   const activeSelection = showDeleted ? deletedCandidateSelection : candidateSelection;
-  const candidatePagination = usePagination(candidates, { resetKey });
+  const candidatePagination = usePagination(filteredCandidates, { resetKey });
   const deletedCandidatePagination = usePagination(filteredDeletedCandidates, { resetKey });
   const activePagination = showDeleted ? deletedCandidatePagination : candidatePagination;
 
@@ -165,23 +194,43 @@ export function CandidatesView({
 
   const openEdit = (candidate: CandidateItem) => {
     setEditing(candidate);
-    setForm({
-      full_name: candidate.full_name,
-      email: candidate.email || "",
-      phone: candidate.phone || "",
-      current_position: candidate.current_position || "",
-      current_company: candidate.current_company || "",
-      location: candidate.location || "",
-      experience_years: candidate.experience_years || 0,
-      expected_salary: candidate.expected_salary ?? null,
-      notice_period_days: candidate.notice_period_days || 0,
-      status: candidate.status as CandidatePayload["status"],
-      source: candidate.source || "",
-    });
-    setSkillsText((candidate.skills || []).join(", "));
+    const mapped = candidateToFormState(candidate);
+    setForm(mapped.form);
+    setSkillsText(mapped.skillsText);
     setCvFile(null);
     setError(null);
     setFormOpen(true);
+  };
+
+  const copyCandidateRecord = (candidate: CandidateItem) => {
+    copyRecord(
+      STORAGE_KEYS.copiedCandidate,
+      `${candidate.code} · ${candidate.full_name}`,
+      candidateToFormState(candidate, true)
+    );
+    onShowToast(`Copied "${candidate.full_name}" — paste into Add candidate to customize`);
+  };
+
+  const pasteCopiedCandidateIntoForm = () => {
+    if (!copiedCandidate?.data) return;
+    setDraftRestored(false);
+    setForm({ ...copiedCandidate.data.form });
+    setSkillsText(copiedCandidate.data.skillsText || "");
+    setCvFile(null);
+    setError(null);
+    onShowToast(`Pasted "${copiedCandidate.data.form.full_name}" — enter a unique email and save`);
+  };
+
+  const openCreateWithCopiedCandidate = () => {
+    if (!copiedCandidate?.data) return;
+    setEditing(null);
+    setDraftRestored(false);
+    setForm({ ...copiedCandidate.data.form });
+    setSkillsText(copiedCandidate.data.skillsText || "");
+    setCvFile(null);
+    setError(null);
+    setFormOpen(true);
+    onShowToast(`Pasted "${copiedCandidate.data.form.full_name}" — enter a unique email and save`);
   };
 
   const saveCandidate = async (event: React.FormEvent) => {
@@ -351,7 +400,7 @@ export function CandidatesView({
   const candidateColumns: DataTableColumn<CandidateItem>[] = [
     {
       key: "candidate",
-      header: candidates.length > 0 ? (
+      header: filteredCandidates.length > 0 ? (
         <span className="dt-select-head">
           <SelectCheckbox
             checked={candidateSelection.allSelected}
@@ -441,11 +490,11 @@ export function CandidatesView({
       render: (candidate) => {
         const latestCv = candidate.documents?.find((d) => d.doc_type === "cv") ?? candidate.documents?.[0];
         return (
-          <div style={{ display: "inline-flex", gap: 6, alignItems: "center", justifyContent: "flex-end" }}>
+          <div className="row-actions">
             {latestCv && (
               <button
                 type="button"
-                className="btn btn--sm"
+                className="row-act-primary"
                 onClick={() =>
                   void downloadCandidateDocument(
                     latestCv.download_url || `/candidates/${candidate.id}/documents/${latestCv.id}/download`,
@@ -454,19 +503,39 @@ export function CandidatesView({
                 }
                 title={`Download ${latestCv.filename}`}
               >
-                <Download size={13} /> CV
+                <Download size={13} strokeWidth={1.9} /> CV
               </button>
             )}
-            <button type="button" className="btn btn--sm" onClick={() => openEdit(candidate)}>Edit</button>
-            <button
-              type="button"
-              className="ibtn"
-              onClick={() => void deleteCandidate(candidate)}
-              aria-label={`Delete ${candidate.full_name}`}
-              title="Move to deleted"
-            >
-              <Trash2 size={15} />
-            </button>
+            <div className="row-actions__dock" role="group" aria-label={`Actions for ${candidate.full_name}`}>
+              <button
+                type="button"
+                className="row-act-btn"
+                onClick={() => copyCandidateRecord(candidate)}
+                aria-label={`Copy ${candidate.full_name}`}
+                title="Copy candidate to paste into Add candidate"
+              >
+                <Copy size={14} strokeWidth={1.85} />
+              </button>
+              <button
+                type="button"
+                className="row-act-btn"
+                onClick={() => openEdit(candidate)}
+                aria-label={`Edit ${candidate.full_name}`}
+                title="Edit candidate"
+              >
+                <Edit3 size={14} strokeWidth={1.85} />
+              </button>
+              <span className="row-actions__sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="row-act-btn row-act-btn--danger"
+                onClick={() => void deleteCandidate(candidate)}
+                aria-label={`Delete ${candidate.full_name}`}
+                title="Move to deleted"
+              >
+                <Trash2 size={14} strokeWidth={1.85} />
+              </button>
+            </div>
           </div>
         );
       },
@@ -485,6 +554,11 @@ export function CandidatesView({
         actions={
           isLiveConnected ? (
             <>
+              <PasteCopiedButton
+                visible={Boolean(copiedCandidate)}
+                label="Paste copied candidate"
+                onClick={openCreateWithCopiedCandidate}
+              />
               <ResumeDraftButton visible={hasSavedDraft} onClick={resumeDraft} />
               <button type="button" className="btn btn--primary" onClick={openCreate}>
                 <Plus size={15} /> Add candidate
@@ -529,6 +603,8 @@ export function CandidatesView({
               </button>
             </>
           }
+          periodFilter={periodFilter}
+          onPeriodFilterChange={setPeriodFilter}
           pagination={activePagination}
         />
 
@@ -603,17 +679,18 @@ export function CandidatesView({
                 <EmptyState
                   variant="table"
                   icon={<UserRound size={20} strokeWidth={1.8} />}
-                  title={search || status ? "No candidates match these filters" : "No candidates yet"}
+                  title={search || status || periodFilter !== "all" ? "No candidates match these filters" : "No candidates yet"}
                   description="Reset search filters or add a new candidate profile to your talent pool."
                   actions={
                     <>
-                      {(search || status) && (
+                      {(search || status || periodFilter !== "all") && (
                         <button
                           type="button"
                           className="btn"
                           onClick={() => {
                             setSearch("");
                             setStatus("");
+                            setPeriodFilter("all");
                           }}
                         >
                           Reset filters
@@ -645,6 +722,14 @@ export function CandidatesView({
               <button type="button" className="ibtn ibtn--line" onClick={() => setFormOpen(false)} aria-label="Close candidate drawer"><X size={16} /></button>
             </div>
             <form className="drawer__body" onSubmit={saveCandidate}>
+              {!editing && (
+                <PasteCopiedNotice
+                  copiedLabel={copiedCandidate?.label}
+                  entityName="candidate"
+                  onPaste={pasteCopiedCandidateIntoForm}
+                  onClear={() => removeLocalValue(STORAGE_KEYS.copiedCandidate)}
+                />
+              )}
               {!editing && <DraftNotice visible={draftRestored} onDiscard={discardDraft} />}
               <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
                 <div><b>Candidate profile</b><small className="muted" style={{ display: "block", marginTop: 3 }}>Contact details and current work information.</small></div>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, FileText, ImageUp, Pencil, Plus, Save, Star, Trash2, UploadCloud, Users, X } from "lucide-react";
+import { Building2, CheckCircle2, Copy, FileText, ImageUp, Pencil, Plus, Save, Star, Trash2, UploadCloud, Users, X } from "lucide-react";
 import {
   ClientContactItem,
   ClientCreatePayload,
@@ -12,8 +12,9 @@ import {
   uploadClientAsset,
   updateClient,
 } from "@/lib/api";
-import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
-import { DraftNotice, EmptyState, FilterTabs, FilterToolbar, PageHeader, ResumeDraftButton } from "./AdminListControls";
+import { STORAGE_KEYS, copyRecord, readLocalJson, removeLocalValue, useCopiedRecord, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { DatePeriod, matchesAnyDatePeriod } from "@/lib/dateFilter";
+import { DraftNotice, EmptyState, FilterTabs, FilterToolbar, PageHeader, PasteCopiedButton, PasteCopiedNotice, ResumeDraftButton } from "./AdminListControls";
 import { SearchableSelect } from "./SearchableSelect";
 import { AdminPagination, usePagination } from "./AdminPagination";
 import { CardGridSkeleton } from "./Skeleton";
@@ -70,6 +71,35 @@ const CLIENT_STATUS_PILLS: Record<string, string> = {
   suspended: "pill--bad",
 };
 
+function clientToFormState(client: ClientItem): ClientCreatePayload {
+  const initialContacts: ClientContactItem[] =
+    client.contacts && client.contacts.length > 0
+      ? client.contacts.map((c) => ({ ...c, id: undefined }))
+      : client.contact_person || client.contact_phone || client.contact_position
+        ? [{
+            name: client.contact_person || "",
+            phone: client.contact_phone || "",
+            title: client.contact_position || "",
+            is_primary: true,
+          }]
+        : [{ ...EMPTY_CONTACT }];
+  return {
+    name: client.name,
+    industry: client.industry || "",
+    company_reg: client.company_reg || "",
+    address: client.address || "",
+    logo_url: client.logo_url || "",
+    company_email: client.company_email || "",
+    telegram: client.telegram || "",
+    contact_person: client.contact_person || "",
+    contact_phone: client.contact_phone || "",
+    contact_position: client.contact_position || "",
+    contacts: initialContacts,
+    referral_source: client.referral_source || "",
+    agreement_file_url: client.agreement_file_url || "",
+  };
+}
+
 type ClientDraft = { form: ClientCreatePayload };
 
 export function ClientsView({
@@ -85,6 +115,7 @@ export function ClientsView({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [industryFilter, setIndustryFilter] = useState("all");
+  const [periodFilter, setPeriodFilter] = useState<DatePeriod>("all");
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<ClientCreatePayload>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -98,6 +129,7 @@ export function ClientsView({
     clientDraftKey,
     hasClientDraftContent
   );
+  const copiedClient = useCopiedRecord<ClientCreatePayload>(STORAGE_KEYS.copiedClient);
 
   useEffect(() => {
     if (!drawerOpen || editingId !== null) return;
@@ -124,54 +156,65 @@ export function ClientsView({
     void Promise.resolve().then(loadClients);
   }, [loadClients]);
 
+  const periodClients = useMemo(
+    () =>
+      clients.filter((client) =>
+        matchesAnyDatePeriod([client.created_at, client.updated_at], periodFilter)
+      ),
+    [clients, periodFilter]
+  );
   const industryOptions = useMemo(
-    () => Array.from(new Set(clients.map((client) => client.industry).filter(Boolean))).sort(),
-    [clients]
+    () => Array.from(new Set(periodClients.map((client) => client.industry).filter(Boolean))).sort(),
+    [periodClients]
   );
   const filteredClients = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return clients.filter((client) => {
+    return periodClients.filter((client) => {
       if (statusFilter !== "all" && client.status !== statusFilter) return false;
       if (industryFilter !== "all" && client.industry !== industryFilter) return false;
       if (!query) return true;
       return [client.name, client.code, client.industry, client.address]
         .some((value) => value?.toLowerCase().includes(query));
     });
-  }, [clients, industryFilter, search, statusFilter]);
+  }, [industryFilter, periodClients, search, statusFilter]);
   const clientPagination = usePagination(filteredClients, {
-    resetKey: `${statusFilter}|${industryFilter}|${search}`,
+    resetKey: `${statusFilter}|${industryFilter}|${periodFilter}|${search}`,
   });
 
   const startEdit = (client: ClientItem) => {
     setEditingId(client.id);
-    const initialContacts: ClientContactItem[] =
-      client.contacts && client.contacts.length > 0
-        ? client.contacts.map((c) => ({ ...c }))
-        : client.contact_person || client.contact_phone || client.contact_position
-          ? [{
-              name: client.contact_person || "",
-              phone: client.contact_phone || "",
-              title: client.contact_position || "",
-              is_primary: true,
-            }]
-          : [{ ...EMPTY_CONTACT }];
+    setForm(clientToFormState(client));
+    setError(null);
+    setDrawerOpen(true);
+  };
+
+  const copyClientRecord = (client: ClientItem) => {
+    copyRecord(STORAGE_KEYS.copiedClient, `${client.code} · ${client.name}`, clientToFormState(client));
+    onShowToast(`Copied "${client.name}" — paste into Add client to customize`);
+  };
+
+  const pasteCopiedClientIntoForm = () => {
+    if (!copiedClient?.data) return;
+    setDraftRestored(false);
     setForm({
-      name: client.name,
-      industry: client.industry || "",
-      company_reg: client.company_reg || "",
-      address: client.address || "",
-      logo_url: client.logo_url || "",
-      company_email: client.company_email || "",
-      telegram: client.telegram || "",
-      contact_person: client.contact_person || "",
-      contact_phone: client.contact_phone || "",
-      contact_position: client.contact_position || "",
-      contacts: initialContacts,
-      referral_source: client.referral_source || "",
-      agreement_file_url: client.agreement_file_url || "",
+      ...copiedClient.data,
+      contacts: copiedClient.data.contacts?.map((c) => ({ ...c })) ?? [{ ...EMPTY_CONTACT }],
+    });
+    setError(null);
+    onShowToast(`Pasted "${copiedClient.data.name}" into form`);
+  };
+
+  const openCreateWithCopiedClient = () => {
+    if (!copiedClient?.data) return;
+    setEditingId(null);
+    setDraftRestored(false);
+    setForm({
+      ...copiedClient.data,
+      contacts: copiedClient.data.contacts?.map((c) => ({ ...c })) ?? [{ ...EMPTY_CONTACT }],
     });
     setError(null);
     setDrawerOpen(true);
+    onShowToast(`Pasted "${copiedClient.data.name}" — customize and save`);
   };
 
   const resetForm = () => {
@@ -281,10 +324,10 @@ export function ClientsView({
       <PageHeader
         title="Clients"
         meta={
-          isLiveConnected && clients.length > 0
+          isLiveConnected && (clients.length > 0 || periodFilter !== "all")
             ? [
-                `${clients.length} ${clients.length === 1 ? "client" : "clients"}`,
-                `${clients.filter((client) => client.status === "active").length} active`,
+                `${periodClients.length} ${periodClients.length === 1 ? "client" : "clients"}`,
+                `${periodClients.filter((client) => client.status === "active").length} active`,
               ]
             : undefined
         }
@@ -295,6 +338,11 @@ export function ClientsView({
         actions={
           isLiveConnected ? (
             <>
+              <PasteCopiedButton
+                visible={Boolean(copiedClient)}
+                label="Paste copied client"
+                onClick={openCreateWithCopiedClient}
+              />
               <ResumeDraftButton visible={hasSavedDraft} onClick={resumeDraft} />
               <button type="button" className="btn btn--primary" onClick={startCreate}>
                 <Plus size={15} /> Add client
@@ -323,7 +371,7 @@ export function ClientsView({
             tabs={CLIENT_STATUSES.map(({ value, label }) => ({
               value,
               label,
-              count: value === "all" ? clients.length : clients.filter((client) => client.status === value).length,
+              count: value === "all" ? periodClients.length : periodClients.filter((client) => client.status === value).length,
             }))}
           />
           <FilterToolbar
@@ -343,6 +391,8 @@ export function ClientsView({
                 options={[{ value: "all", label: "All industries" }, ...industryOptions.map((industry) => ({ value: industry, label: industry }))]}
               />
             }
+            periodFilter={periodFilter}
+            onPeriodFilterChange={setPeriodFilter}
             pagination={clientPagination}
           />
           {loading && clients.length === 0 ? (
@@ -350,7 +400,7 @@ export function ClientsView({
           ) : (
           <section className="admin-card-grid" aria-label="Client accounts" aria-busy={loading}>
             {filteredClients.length === 0 ? (
-              search || statusFilter !== "all" || industryFilter !== "all" ? (
+              search || statusFilter !== "all" || industryFilter !== "all" || periodFilter !== "all" ? (
                 <EmptyState
                   icon={<Building2 size={20} strokeWidth={1.8} />}
                   title={
@@ -425,6 +475,7 @@ export function ClientsView({
                   <small className="muted">{client.code}</small>
                   <div className="admin-record-card__actions">
                     {client.agreement_file_url && <a className="btn btn--sm" href={client.agreement_file_url} target="_blank" rel="noreferrer" aria-label={`Agreement for ${client.name}`}>Agreement</a>}
+                    <button type="button" className="btn btn--sm" aria-label={`Copy ${client.name}`} onClick={() => copyClientRecord(client)}><Copy size={14} aria-hidden="true" /> Copy</button>
                     <button type="button" className="btn btn--sm" aria-label={`Edit ${client.name}`} onClick={() => startEdit(client)}><Pencil size={14} aria-hidden="true" /> Edit</button>
                   </div>
                 </div>
@@ -461,6 +512,14 @@ export function ClientsView({
               </button>
             </div>
             <form className="drawer__body" onSubmit={saveClient}>
+              {editingId === null && (
+                <PasteCopiedNotice
+                  copiedLabel={copiedClient?.label}
+                  entityName="client"
+                  onPaste={pasteCopiedClientIntoForm}
+                  onClear={() => removeLocalValue(STORAGE_KEYS.copiedClient)}
+                />
+              )}
               {editingId === null && <DraftNotice visible={draftRestored} onDiscard={discardDraft} />}
               <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
                 <div><b>Company profile</b><small className="muted" style={{ display: "block", marginTop: 3 }}>Basic details for this client account.</small></div>

@@ -11,6 +11,7 @@ import {
   Globe,
   Kanban,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Moon,
   Newspaper,
@@ -20,6 +21,7 @@ import {
   Sun,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import { AuthUser, NotificationItem } from "@/lib/api";
 import { useAppearance } from "./AppearanceContext";
@@ -35,7 +37,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "clients", label: "Clients" },
   { id: "candidates", label: "Candidates" },
   { id: "jobs", label: "Jobs" },
-  { id: "pipeline", label: "Pipeline", count: 8 },
+  { id: "pipeline", label: "Pipeline" },
   { id: "interviews", label: "Interviews" },
   { id: "finance", label: "Finance" },
   { id: "blog", label: "Blog" },
@@ -72,7 +74,9 @@ export function SidebarShell({
   const { appearance, toggleTheme } = useAppearance();
   const [stuck, setStuck] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navRef = useRef<HTMLElement | null>(null);
+  const mobileBarRef = useRef<HTMLDivElement | null>(null);
   const [pillStyle, setPillStyle] = useState<{ left: number; width: number; ready: boolean }>({
     left: 5,
     width: 118,
@@ -124,8 +128,24 @@ export function SidebarShell({
     return () => ro.disconnect();
   }, [activeSection]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (mobileBarRef.current && !mobileBarRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [mobileMenuOpen]);
+
   const navItems = NAV_ITEMS.filter((item) => item.id !== "blog" || canManageBlog);
   const quickNavItems = navItems.filter((item) => item.id !== "settings" && item.id !== "finance");
+  const mobilePrimarySet = new Set(["dashboard", "clients", "candidates", "jobs"]);
+  const mobilePrimaryItems = navItems.filter((item) => mobilePrimarySet.has(item.id));
+  const mobileMoreItems = navItems.filter((item) => !mobilePrimarySet.has(item.id));
+  const isMoreSectionActive = mobileMoreItems.some((item) => item.id === activeSection);
+  const activeMoreItem = mobileMoreItems.find((item) => item.id === activeSection);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -442,22 +462,81 @@ export function SidebarShell({
       </div>
 
       {/* Mobile Bottom Floating Pill Bar */}
-      <nav className={`tabbar${canManageBlog ? " tabbar--with-blog" : ""}`} aria-label="Mobile navigation">
-        {quickNavItems.map((item) => {
-          const current = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={current ? "page" : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              {getIcon(item.id, 18)}
-              <span>{item.label.split(" ")[0]}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <div className="tabbar-wrap" ref={mobileBarRef}>
+        {mobileMenuOpen && (
+          <div className="tabbar__sheet" role="menu" aria-label="More navigation sections">
+            <div className="tabbar__sheet-head">
+              <b>Workspace Sections</b>
+              <button
+                type="button"
+                className="ibtn ibtn--sm"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="tabbar__sheet-grid">
+              {mobileMoreItems.map((item) => {
+                const current = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    className={`tabbar__sheet-item${current ? " is-active" : ""}`}
+                    onClick={() => {
+                      onNavigate(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    {getIcon(item.id, 17)}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+              <Link
+                href="/jobs"
+                role="menuitem"
+                className="tabbar__sheet-item"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <Globe size={17} strokeWidth={1.7} />
+                <span>Careers</span>
+              </Link>
+            </div>
+          </div>
+        )}
+
+        <nav className="tabbar" aria-label="Mobile navigation">
+          {mobilePrimaryItems.map((item) => {
+            const current = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                onClick={() => {
+                  onNavigate(item.id);
+                  setMobileMenuOpen(false);
+                }}
+              >
+                {getIcon(item.id, 18)}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            aria-expanded={mobileMenuOpen}
+            aria-current={isMoreSectionActive ? "page" : undefined}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            <LayoutGrid size={18} strokeWidth={1.8} />
+            <span>{activeMoreItem ? activeMoreItem.label : "More"}</span>
+          </button>
+        </nav>
+      </div>
     </div>
   );
 }

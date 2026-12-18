@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   Clock,
+  Copy,
   Edit3,
   FileText,
   FileUp,
@@ -49,7 +50,15 @@ import {
   takeJobOffline,
   updateJob,
 } from "@/lib/api";
-import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import {
+  STORAGE_KEYS,
+  copyRecord,
+  readLocalJson,
+  removeLocalValue,
+  useCopiedRecord,
+  useLocalDraftPresence,
+  writeLocalJson,
+} from "@/lib/localStore";
 import { TableSkeleton } from "./Skeleton";
 import {
   BulkActionBar,
@@ -58,6 +67,8 @@ import {
   FilterTabs,
   FilterToolbar,
   PageHeader,
+  PasteCopiedButton,
+  PasteCopiedNotice,
   ResumeDraftButton,
   SelectCheckbox,
   useSelection,
@@ -71,6 +82,7 @@ import {
   getDistrictsForProvince,
 } from "@/lib/cambodiaLocations";
 import { combineJdAndJr, splitJdAndJr } from "@/lib/jobHelpers";
+import { DatePeriod, matchesAnyDatePeriod } from "@/lib/dateFilter";
 
 type JobTab = "all" | "open" | "pending_approval" | "draft" | "offline" | "deleted";
 
@@ -136,6 +148,7 @@ interface FormState {
   headcount: number;
   experience_years: number;
   gender: string;
+  show_gender_public: boolean;
   education_level: string;
   language_skills: LanguageSkill[];
   salary_min: string;
@@ -170,6 +183,37 @@ function hasJobDraftContent(draft: StoredJobDraft | null | undefined): boolean {
   );
 }
 
+function jobToFormState(job: JobItem): FormState {
+  const parsedText = splitJdAndJr(job.description || "");
+  return {
+    client_id: job.client_id,
+    agreement_id: job.agreement_id,
+    title: job.title,
+    department: job.department,
+    employment_type: job.employment_type,
+    priority: job.priority,
+    headcount: job.headcount,
+    experience_years: job.experience_years,
+    gender: job.gender || "both",
+    show_gender_public: job.show_gender_public ?? true,
+    education_level: job.education_level || "",
+    language_skills: job.language_skills?.length
+      ? job.language_skills.map((ls) => ({ ...ls }))
+      : [],
+    salary_min: job.salary_min != null ? String(job.salary_min) : "",
+    salary_max: job.salary_max != null ? String(job.salary_max) : "",
+    currency: job.currency || "USD",
+    location_id: job.location_id != null ? String(job.location_id) : "",
+    province_city: job.province_city || "",
+    district: job.district || "",
+    address_detail: job.address_detail || "",
+    skillsText: job.required_skills.join(", "),
+    description: parsedText.description,
+    requirements: parsedText.requirements,
+    is_public: job.is_public,
+  };
+}
+
 function defaultForm(
   clients: ClientItem[],
   agreements: AgreementItem[],
@@ -191,6 +235,7 @@ function defaultForm(
     headcount: 1,
     experience_years: 2,
     gender: "both",
+    show_gender_public: true,
     education_level: "bachelor",
     language_skills: [
       { language: "Khmer", level: "Native" },
@@ -227,6 +272,7 @@ export function JobsView({
   const [search, setSearch] = useState("");
   const [provinceFilter, setProvinceFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
+  const [periodFilter, setPeriodFilter] = useState<DatePeriod>("all");
 
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [deletedJobs, setDeletedJobs] = useState<DeletedJobItem[]>([]);
@@ -253,6 +299,7 @@ export function JobsView({
     jobDraftStorageKey,
     hasJobDraftContent
   );
+  const copiedJob = useCopiedRecord<FormState>(STORAGE_KEYS.copiedJob);
 
   useEffect(() => {
     if (!drawerOpen || editingJob) return;
@@ -369,9 +416,22 @@ export function JobsView({
     return Array.from(map.values());
   }, [apiCategories, categoryDataReady, form.department, isLiveConnected, jobs]);
 
+  const periodJobs = useMemo(
+    () =>
+      jobs.filter((job) =>
+        matchesAnyDatePeriod([job.created_at, job.updated_at], periodFilter)
+      ),
+    [jobs, periodFilter]
+  );
+
+  const periodDeletedJobs = useMemo(
+    () => deletedJobs.filter((j) => matchesAnyDatePeriod([j.deleted_at], periodFilter)),
+    [deletedJobs, periodFilter]
+  );
+
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return jobs.filter((job) => {
+    return periodJobs.filter((job) => {
       if (tab !== "all" && tab !== "deleted" && job.status !== tab) return false;
       if (provinceFilter !== "all" && job.province_city !== provinceFilter) return false;
       if (priorityFilter !== "all" && job.priority !== priorityFilter) return false;
@@ -387,19 +447,20 @@ export function JobsView({
         job.required_skills.some((s) => s.toLowerCase().includes(q))
       );
     });
-  }, [clientMap, jobs, priorityFilter, provinceFilter, search, tab]);
+  }, [clientMap, periodJobs, priorityFilter, provinceFilter, search, tab]);
 
   const filteredDeleted = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return deletedJobs;
-    return deletedJobs.filter(
-      (j) =>
+    return periodDeletedJobs.filter((j) => {
+      if (!q) return true;
+      return (
         (j.title || "").toLowerCase().includes(q) ||
         (j.job_code || "").toLowerCase().includes(q)
-    );
-  }, [deletedJobs, search]);
+      );
+    });
+  }, [periodDeletedJobs, search]);
 
-  const paginationResetKey = `${tab}|${search}|${provinceFilter}|${priorityFilter}`;
+  const paginationResetKey = `${tab}|${search}|${provinceFilter}|${priorityFilter}|${periodFilter}`;
   const jobSelection = useSelection(filteredJobs, (job) => job.id, paginationResetKey);
   const deletedJobSelection = useSelection(filteredDeleted, (item) => item.id, paginationResetKey);
   const activeSelection = tab === "deleted" ? deletedJobSelection : jobSelection;
@@ -499,6 +560,35 @@ export function JobsView({
     setDrawerOpen(true);
   };
 
+  const copyJobRecord = (job: JobItem) => {
+    copyRecord(STORAGE_KEYS.copiedJob, `${job.job_code} · ${job.title}`, jobToFormState(job));
+    onShowToast(`Copied "${job.title}" — paste into Create Job to customize`);
+  };
+
+  const pasteCopiedJobIntoForm = () => {
+    if (!copiedJob?.data) return;
+    setDraftRestored(false);
+    setForm({
+      ...copiedJob.data,
+      language_skills: copiedJob.data.language_skills?.map((ls) => ({ ...ls })) ?? [],
+    });
+    setFormError(null);
+    onShowToast(`Pasted "${copiedJob.data.title}" into form`);
+  };
+
+  const openCreateWithCopiedJob = () => {
+    if (!copiedJob?.data) return;
+    setEditingJob(null);
+    setDraftRestored(false);
+    setForm({
+      ...copiedJob.data,
+      language_skills: copiedJob.data.language_skills?.map((ls) => ({ ...ls })) ?? [],
+    });
+    setFormError(null);
+    setDrawerOpen(true);
+    onShowToast(`Pasted "${copiedJob.data.title}" — customize and save`);
+  };
+
   const resumeDraftDrawer = () => {
     const savedDraft = readLocalJson<StoredJobDraft>(jobDraftStorageKey);
     setEditingJob(null);
@@ -521,33 +611,7 @@ export function JobsView({
 
   const openEditDrawer = (job: JobItem) => {
     setEditingJob(job);
-    const parsedText = splitJdAndJr(job.description || "");
-    setForm({
-      client_id: job.client_id,
-      agreement_id: job.agreement_id,
-      title: job.title,
-      department: job.department,
-      employment_type: job.employment_type,
-      priority: job.priority,
-      headcount: job.headcount,
-      experience_years: job.experience_years,
-      gender: job.gender || "both",
-      education_level: job.education_level || "",
-      language_skills: job.language_skills?.length
-        ? job.language_skills.map((ls) => ({ ...ls }))
-        : [],
-      salary_min: job.salary_min != null ? String(job.salary_min) : "",
-      salary_max: job.salary_max != null ? String(job.salary_max) : "",
-      currency: job.currency || "USD",
-      location_id: job.location_id != null ? String(job.location_id) : "",
-      province_city: job.province_city || "",
-      district: job.district || "",
-      address_detail: job.address_detail || "",
-      skillsText: job.required_skills.join(", "),
-      description: parsedText.description,
-      requirements: parsedText.requirements,
-      is_public: job.is_public,
-    });
+    setForm(jobToFormState(job));
     setFormError(null);
     setDrawerOpen(true);
   };
@@ -706,6 +770,7 @@ export function JobsView({
       address_detail: form.address_detail.trim(),
       experience_years: Math.max(0, Number(form.experience_years) || 0),
       gender: form.gender || "both",
+      show_gender_public: form.show_gender_public,
       education_level: form.education_level,
       language_skills: form.language_skills.filter((ls) => ls.language.trim()),
       required_skills: skills,
@@ -768,6 +833,7 @@ export function JobsView({
             location: [payload.province_city, payload.district].filter(Boolean).join(" · "),
             experience_years: payload.experience_years || 0,
             gender: payload.gender || "both",
+            show_gender_public: payload.show_gender_public ?? true,
             education_level: payload.education_level || "",
             language_skills: payload.language_skills || [],
             required_skills: skills,
@@ -881,6 +947,7 @@ export function JobsView({
             location: "Phnom Penh",
             experience_years: 0,
             gender: "both",
+            show_gender_public: true,
             education_level: "",
             language_skills: [],
             required_skills: [],
@@ -954,14 +1021,14 @@ export function JobsView({
 
   const counts = useMemo(
     () => ({
-      all: jobs.length,
-      open: jobs.filter((j) => j.status === "open").length,
-      pending_approval: jobs.filter((j) => j.status === "pending_approval").length,
-      draft: jobs.filter((j) => j.status === "draft").length,
-      offline: jobs.filter((j) => j.status === "offline").length,
-      deleted: deletedJobs.length,
+      all: periodJobs.length,
+      open: periodJobs.filter((j) => j.status === "open").length,
+      pending_approval: periodJobs.filter((j) => j.status === "pending_approval").length,
+      draft: periodJobs.filter((j) => j.status === "draft").length,
+      offline: periodJobs.filter((j) => j.status === "offline").length,
+      deleted: periodDeletedJobs.length,
     }),
-    [deletedJobs.length, jobs]
+    [periodDeletedJobs.length, periodJobs]
   );
 
   const clientAgreements = useMemo(
@@ -1158,19 +1225,11 @@ export function JobsView({
       align: "right",
       className: "td-actions",
       render: (job) => (
-        <div
-          style={{
-            display: "inline-flex",
-            gap: 6,
-            alignItems: "center",
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-          }}
-        >
+        <div className="row-actions">
           {job.status === "draft" && (
             <button
               type="button"
-              className="btn btn--sm"
+              className="row-act-primary row-act-primary--submit"
               onClick={() =>
                 setConfirmAction({
                   title: `Submit ${job.job_code} for approval?`,
@@ -1183,13 +1242,13 @@ export function JobsView({
               }
               title="Submit for approval"
             >
-              <Send size={13} strokeWidth={1.8} /> Submit
+              <Send size={13} strokeWidth={1.9} /> Submit
             </button>
           )}
           {job.status === "pending_approval" && (
             <button
               type="button"
-              className="btn btn--lime btn--sm"
+              className="row-act-primary row-act-primary--approve"
               onClick={() =>
                 setConfirmAction({
                   title: `Approve & Open ${job.job_code}?`,
@@ -1202,13 +1261,13 @@ export function JobsView({
               }
               title="Approve and open vacancy"
             >
-              <Check size={13} strokeWidth={2} /> Approve
+              <Check size={13} strokeWidth={2.2} /> Approve
             </button>
           )}
           {job.status === "offline" && (
             <button
               type="button"
-              className="btn btn--lime btn--sm"
+              className="row-act-primary row-act-primary--approve"
               onClick={() =>
                 setConfirmAction({
                   title: `Bring ${job.job_code} back online?`,
@@ -1224,56 +1283,67 @@ export function JobsView({
               <Wifi size={13} strokeWidth={2} /> Go Online
             </button>
           )}
-          {["open", "in_progress", "partially_filled", "on_hold", "pending_approval", "draft"].includes(
-            job.status
-          ) && (
+          <div className="row-actions__dock" role="group" aria-label={`Actions for ${job.title}`}>
+            {["open", "in_progress", "partially_filled", "on_hold", "pending_approval", "draft"].includes(
+              job.status
+            ) && (
+              <button
+                type="button"
+                className="row-act-btn row-act-btn--warn"
+                onClick={() =>
+                  setConfirmAction({
+                    title: `Take ${job.job_code} offline?`,
+                    description: `"${job.title}" will be paused as Offline and hidden from public listings and new portal applications.`,
+                    confirmLabel: "Set Offline",
+                    tone: "warn",
+                    icon: "offline",
+                    run: () => handleTakeOffline(job),
+                  })
+                }
+                title="Take job offline"
+                aria-label={`Take ${job.title} offline`}
+              >
+                <WifiOff size={14} strokeWidth={1.85} />
+              </button>
+            )}
             <button
               type="button"
-              className="ibtn ibtn--line ibtn--sm"
+              className="row-act-btn"
+              onClick={() => copyJobRecord(job)}
+              title="Copy job to paste into Create Job"
+              aria-label={`Copy ${job.title}`}
+            >
+              <Copy size={14} strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
+              className="row-act-btn"
+              onClick={() => openEditDrawer(job)}
+              title="Edit job"
+              aria-label={`Edit ${job.title}`}
+            >
+              <Edit3 size={14} strokeWidth={1.85} />
+            </button>
+            <span className="row-actions__sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="row-act-btn row-act-btn--danger"
               onClick={() =>
                 setConfirmAction({
-                  title: `Take ${job.job_code} offline?`,
-                  description: `"${job.title}" will be paused as Offline and hidden from public listings and new portal applications.`,
-                  confirmLabel: "Set Offline",
-                  tone: "warn",
-                  icon: "offline",
-                  run: () => handleTakeOffline(job),
+                  title: `Delete ${job.job_code}?`,
+                  description: `Move "${job.title}" to the Deleted archive? You can restore it anytime from the Deleted tab.`,
+                  confirmLabel: "Yes, Delete",
+                  tone: "danger",
+                  icon: "alert",
+                  run: () => handleSoftDelete(job),
                 })
               }
-              title="Take job offline"
-              aria-label={`Take ${job.title} offline`}
+              title="Move to deleted archive"
+              aria-label={`Delete ${job.title}`}
             >
-              <WifiOff size={14} strokeWidth={1.8} />
+              <Trash2 size={14} strokeWidth={1.85} />
             </button>
-          )}
-          <button
-            type="button"
-            className="ibtn ibtn--line ibtn--sm"
-            onClick={() => openEditDrawer(job)}
-            title="Edit job"
-            aria-label={`Edit ${job.title}`}
-          >
-            <Edit3 size={14} strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            className="ibtn ibtn--line ibtn--sm"
-            onClick={() =>
-              setConfirmAction({
-                title: `Delete ${job.job_code}?`,
-                description: `Move "${job.title}" to the Deleted archive? You can restore it anytime from the Deleted tab.`,
-                confirmLabel: "Yes, Delete",
-                tone: "danger",
-                icon: "alert",
-                run: () => handleSoftDelete(job),
-              })
-            }
-            title="Move to deleted archive"
-            aria-label={`Delete ${job.title}`}
-            style={{ color: "var(--bad)" }}
-          >
-            <Trash2 size={14} strokeWidth={1.8} />
-          </button>
+          </div>
         </div>
       ),
     },
@@ -1300,6 +1370,11 @@ export function JobsView({
         refreshLabel="Reload jobs"
         actions={
           <>
+            <PasteCopiedButton
+              visible={Boolean(copiedJob)}
+              label="Paste copied job"
+              onClick={openCreateWithCopiedJob}
+            />
             <ResumeDraftButton visible={hasSavedDraft} onClick={resumeDraftDrawer} />
             <button type="button" className="btn btn--primary" onClick={openCreateDrawer}>
               <Plus size={16} strokeWidth={2} /> Create Job
@@ -1366,6 +1441,8 @@ export function JobsView({
             </>
           ) : undefined
         }
+        periodFilter={periodFilter}
+        onPeriodFilterChange={setPeriodFilter}
         pagination={activePagination}
       />
 
@@ -1577,7 +1654,7 @@ export function JobsView({
           aria-label={editingJob ? "Edit job" : "Create job"}
         >
           <div className="scrim" onClick={() => setDrawerOpen(false)} />
-          <aside className="drawer drawer--wide">
+          <aside className="drawer drawer--wide drawer--xl">
             <div className="drawer__head">
               <div>
                 <h2>{editingJob ? `Edit ${editingJob.job_code}` : "Create New Job"}</h2>
@@ -1596,6 +1673,14 @@ export function JobsView({
             </div>
 
             <form className="drawer__body" onSubmit={handleSaveJob}>
+              {!editingJob && (
+                <PasteCopiedNotice
+                  copiedLabel={copiedJob?.label}
+                  entityName="job"
+                  onPaste={pasteCopiedJobIntoForm}
+                  onClear={() => removeLocalValue(STORAGE_KEYS.copiedJob)}
+                />
+              )}
               {!editingJob && <DraftNotice visible={draftRestored} onDiscard={discardJobDraft} />}
               {/* AI Assistant Box */}
               <div className="ai-panel">
@@ -1796,47 +1881,77 @@ export function JobsView({
                   </div>
                 </div>
 
-                <label className="field">
-                  <span>Headcount</span>
-                  <input
-                    type="number"
-                    min={1}
-                    className="input"
-                    value={form.headcount}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, headcount: Number(e.target.value) || 1 }))
-                    }
-                  />
-                </label>
+                <div className="span2 formgrid__3">
+                  <label className="field">
+                    <span>Headcount</span>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input"
+                      value={form.headcount}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, headcount: Number(e.target.value) || 1 }))
+                      }
+                    />
+                  </label>
 
-                <label className="field">
-                  <span>Experience (Years)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    className="input"
-                    value={form.experience_years}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        experience_years: Number(e.target.value) || 0,
-                      }))
-                    }
-                  />
-                </label>
+                  <label className="field">
+                    <span>Experience (Years)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      className="input"
+                      value={form.experience_years}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          experience_years: Number(e.target.value) || 0,
+                        }))
+                      }
+                    />
+                  </label>
 
-                <div className="field">
-                  <span>Gender</span>
-                  <SearchableSelect
-                    ariaLabel="Select preferred gender"
-                    value={form.gender}
-                    onChange={(val) => setForm((f) => ({ ...f, gender: val }))}
-                    options={[
-                      { value: "both", label: "Both" },
-                      { value: "male", label: "Male" },
-                      { value: "female", label: "Female" },
-                    ]}
-                  />
+                  <div className="field">
+                    <div className="field__head">
+                      <span>Gender</span>
+                      <label
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          fontSize: "var(--fs-2xs)",
+                          fontWeight: 600,
+                          color: form.show_gender_public ? "var(--muted)" : "var(--act)",
+                          cursor: "pointer",
+                          userSelect: "none",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!form.show_gender_public}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              show_gender_public: !e.target.checked,
+                            }))
+                          }
+                          style={{ width: 14, height: 14, accentColor: "var(--act)" }}
+                        />
+                        Hide in public
+                      </label>
+                    </div>
+                    <SearchableSelect
+                      ariaLabel="Select preferred gender"
+                      searchable={false}
+                      value={form.gender}
+                      onChange={(val) => setForm((f) => ({ ...f, gender: val }))}
+                      options={[
+                        { value: "both", label: "Both" },
+                        { value: "male", label: "Male" },
+                        { value: "female", label: "Female" },
+                      ]}
+                    />
+                  </div>
                 </div>
 
                 <label className="field">
@@ -2089,10 +2204,17 @@ export function JobsView({
                 </label>
 
                 <label className="field span2">
-                  <span>Job Description (JD)</span>
+                  <span className="field__head">
+                    <span>Job Description (JD)</span>
+                    <span className="field__meta">
+                      {form.description.trim()
+                        ? `${form.description.split(/\r?\n/).filter((l) => l.trim()).length} lines · ${form.description.length} chars`
+                        : "Supports multi-line bullets"}
+                    </span>
+                  </span>
                   <textarea
-                    className="textarea"
-                    rows={4}
+                    className="textarea textarea--lg"
+                    rows={9}
                     value={form.description}
                     onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                     placeholder="Role overview, mission, and day-to-day responsibilities..."
@@ -2100,10 +2222,17 @@ export function JobsView({
                 </label>
 
                 <label className="field span2">
-                  <span>Job Requirements (JR)</span>
+                  <span className="field__head">
+                    <span>Job Requirements (JR)</span>
+                    <span className="field__meta">
+                      {form.requirements.trim()
+                        ? `${form.requirements.split(/\r?\n/).filter((l) => l.trim()).length} lines · ${form.requirements.length} chars`
+                        : "Supports multi-line bullets"}
+                    </span>
+                  </span>
                   <textarea
-                    className="textarea"
-                    rows={4}
+                    className="textarea textarea--lg"
+                    rows={9}
                     value={form.requirements}
                     onChange={(e) => setForm((f) => ({ ...f, requirements: e.target.value }))}
                     placeholder="Minimum years of experience, qualifications, must-have skills..."

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, RotateCcw, Tags, Trash2, X } from "lucide-react";
 import {
   createMasterData,
@@ -25,10 +25,11 @@ import { AdminPagination, usePagination } from "./AdminPagination";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { DataTable, DataTableColumn } from "./DataTable";
 import { TelegramTopicsPanel } from "./TelegramTopicsPanel";
+import { UsersRolesPanel, UsersRolesPanelHandle } from "./UsersRolesPanel";
 
 const CATEGORY_GROUP = "job_department";
 
-type SettingsSection = "categories" | "telegram";
+type SettingsSection = "categories" | "telegram" | "users" | "roles";
 type CategoryTab = "all" | "active" | "inactive" | "deleted";
 
 interface PendingConfirmAction {
@@ -77,6 +78,9 @@ export function SettingsView({
 
   const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const usersRolesRef = useRef<UsersRolesPanelHandle | null>(null);
+  const [rbacCounts, setRbacCounts] = useState<{ users: number; roles: number } | null>(null);
 
   const loadCategories = useCallback(async () => {
     if (!isLiveConnected) return;
@@ -449,11 +453,23 @@ export function SettingsView({
   return (
     <div className="admin-list-page">
       <PageHeader
-        title={section === "telegram" ? "Telegram CV Routing" : "Job Categories & Departments"}
+        title={
+          section === "telegram"
+            ? "Telegram CV Routing"
+            : section === "users"
+              ? "Users & Staff Accounts"
+              : section === "roles"
+                ? "Roles & Permissions"
+                : "Job Categories & Departments"
+        }
         subtitle={
           section === "telegram"
             ? "Automatically dispatch candidate CVs to matching Telegram forum topics by job category."
-            : "Active categories appear in job create and edit forms across the workspace."
+            : section === "users"
+              ? "Create staff accounts, assign RBAC roles, and organize team or branch access scopes."
+              : section === "roles"
+                ? "Configure module permissions and record-level scopes per role with instant enforcement."
+                : "Active categories appear in job create and edit forms across the workspace."
         }
         meta={
           section === "categories" && isLiveConnected && items.length > 0
@@ -464,10 +480,24 @@ export function SettingsView({
               ]
             : undefined
         }
-        onRefresh={section === "categories" && isLiveConnected ? () => void loadCategories() : undefined}
+        onRefresh={
+          !isLiveConnected
+            ? undefined
+            : section === "categories"
+              ? () => void loadCategories()
+              : section === "users" || section === "roles"
+                ? () => usersRolesRef.current?.refresh()
+                : undefined
+        }
         refreshing={loading}
         refreshDisabled={loading}
-        refreshLabel="Reload categories"
+        refreshLabel={
+          section === "users"
+            ? "Reload users"
+            : section === "roles"
+              ? "Reload roles"
+              : "Reload categories"
+        }
         actions={
           !isLiveConnected ? (
             <button type="button" className="btn btn--primary" onClick={onOpenAuth}>
@@ -476,6 +506,22 @@ export function SettingsView({
           ) : section === "categories" ? (
             <button type="button" className="btn btn--primary" onClick={openCreateDrawer}>
               <Plus size={15} /> Add category
+            </button>
+          ) : section === "users" ? (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => usersRolesRef.current?.openCreate()}
+            >
+              <Plus size={15} /> Add user
+            </button>
+          ) : section === "roles" ? (
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => usersRolesRef.current?.openCreate()}
+            >
+              <Plus size={15} /> Add role
             </button>
           ) : undefined
         }
@@ -489,6 +535,8 @@ export function SettingsView({
         tabs={[
           { value: "categories", label: "Job Categories", count: items.length },
           { value: "telegram", label: "Telegram Topics & CV Routing" },
+          { value: "users", label: "Users & Staff", count: rbacCounts?.users },
+          { value: "roles", label: "Roles & Permissions", count: rbacCounts?.roles },
         ]}
       />
 
@@ -498,6 +546,15 @@ export function SettingsView({
           categories={items}
           onOpenAuth={onOpenAuth}
           onShowToast={onShowToast}
+        />
+      ) : section === "users" || section === "roles" ? (
+        <UsersRolesPanel
+          ref={usersRolesRef}
+          mode={section}
+          isLiveConnected={isLiveConnected}
+          onOpenAuth={onOpenAuth}
+          onShowToast={onShowToast}
+          onCountsChange={setRbacCounts}
         />
       ) : !isLiveConnected ? (
         <EmptyState

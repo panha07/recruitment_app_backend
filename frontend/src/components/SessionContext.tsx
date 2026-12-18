@@ -153,7 +153,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
       <ConfirmModal
         open={signOutConfirmOpen}
-        title="Sign out of Kindro Talent?"
+        title="Sign out of First Solutions?"
         description="Your current session token will be cleared on this browser."
         confirmLabel="Sign out"
         tone="warn"

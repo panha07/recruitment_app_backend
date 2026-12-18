@@ -89,7 +89,7 @@ export const publicKhmer: Readonly<Record<string, string>> = {
   "Filter featured jobs by department": "ត្រងការងារពិសេសតាមផ្នែក",
   "All (": "ទាំងអស់ (",
   "No positions match this department right now.": "មិនមានមុខតំណែងក្នុងផ្នែកនេះនៅពេលនេះទេ។",
-  "How Kindro Talent works": "ដំណើរការជ្រើសរើសរបស់ Kindro Talent",
+  "How First Solutions works": "ដំណើរការជ្រើសរើសរបស់ First Solutions",
   "End-to-end permanent placement workflow from intake to guarantee completion.": "ដំណើរការជ្រើសរើសបុគ្គលិកអចិន្ត្រៃយ៍ ចាប់ពីទទួលសំណើរហូតដល់ចប់រយៈពេលធានា។",
   "Browse by department": "ស្វែងរកតាមផ្នែក",
   "Explore active teams, top skills, and salary ceilings.": "មើលផ្នែកដែលកំពុងជ្រើសរើស ជំនាញដែលត្រូវការ និងប្រាក់ខែអតិបរមា។",

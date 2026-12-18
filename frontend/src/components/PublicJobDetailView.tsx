@@ -274,10 +274,12 @@ export function PublicJobDetailView() {
                   <small>{t("Category")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>{job.department || t("General")}</b>
                 </div>
-                <div className="pub-pulse-tile">
-                  <small>{t("Gender")}</small>
-                  <b style={{ fontSize: "var(--fs-md)" }}>{t(job.gender || "both")}</b>
-                </div>
+                {(job.show_gender_public ?? true) && job.gender && (
+                  <div className="pub-pulse-tile">
+                    <small>{t("Gender")}</small>
+                    <b style={{ fontSize: "var(--fs-md)" }}>{t(job.gender)}</b>
+                  </div>
+                )}
                 <div className="pub-pulse-tile">
                   <small>{t("Headcount")}</small>
                   <b style={{ fontSize: "var(--fs-md)" }}>{job.headcount ?? 1}</b>

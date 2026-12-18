@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Building2, Check, FilePenLine, Inbox, Minus, Phone, RefreshCw, Search, Trash2, UserRound, X } from "lucide-react";
+import { Building2, Check, ClipboardPaste, FilePenLine, Inbox, Minus, Phone, RefreshCw, Search, Trash2, UserRound, X } from "lucide-react";
 import type { ClientContactItem, ClientItem } from "@/lib/api";
 import { AdminPageSizeSelect, type PaginationController } from "./AdminPagination";
+import { DATE_PERIOD_OPTIONS, DatePeriod } from "@/lib/dateFilter";
 
 export interface FilterTabOption<T extends string = string> {
   value: T;
@@ -155,6 +156,35 @@ export function FilterTabs<T extends string>({
 }
 
 /**
+ * Reusable pill segmented control for filtering records by Today / Week / Month / Year.
+ */
+export function DatePeriodFilter({
+  value,
+  onChange,
+  ariaLabel = "Filter by time period",
+}: {
+  value: DatePeriod;
+  onChange: (period: DatePeriod) => void;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="dash__periods" role="group" aria-label={ariaLabel}>
+      {DATE_PERIOD_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={`dash__period-btn${value === option.value ? " is-active" : ""}`}
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Reusable search + filter toolbar with optional right-aligned Rows per page dropdown.
  */
 export function FilterToolbar({
@@ -164,6 +194,8 @@ export function FilterToolbar({
   searchLabel,
   searchType = "text",
   filters,
+  periodFilter,
+  onPeriodFilterChange,
   pagination,
   pageSize,
   onPageSizeChange,
@@ -174,6 +206,8 @@ export function FilterToolbar({
   searchLabel?: string;
   searchType?: "text" | "search";
   filters?: React.ReactNode;
+  periodFilter?: DatePeriod;
+  onPeriodFilterChange?: (period: DatePeriod) => void;
   pagination?: Pick<PaginationController, "pageSize" | "setPageSize">;
   pageSize?: number;
   onPageSizeChange?: (size: number) => void;
@@ -196,6 +230,10 @@ export function FilterToolbar({
       </div>
 
       {filters}
+
+      {periodFilter !== undefined && onPeriodFilterChange && (
+        <DatePeriodFilter value={periodFilter} onChange={onPeriodFilterChange} />
+      )}
 
       {resolvedPageSize !== undefined && resolvedOnPageSizeChange && (
         <div className="admin-list-page-size">
@@ -533,6 +571,69 @@ export function DraftNotice({
       <button type="button" className="btn btn--sm" onClick={onDiscard}>
         <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" /> Discard draft
       </button>
+    </div>
+  );
+}
+
+/**
+ * Header button to open the Create drawer pre-filled from a copied record.
+ */
+export function PasteCopiedButton({
+  visible,
+  onClick,
+  label = "Paste copied",
+}: {
+  visible: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
+  if (!visible) return null;
+  return (
+    <button type="button" className="btn" onClick={onClick}>
+      <ClipboardPaste size={14} strokeWidth={1.9} aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
+
+/**
+ * Inline drawer notice allowing the user to paste a copied record into the Create form.
+ */
+export function PasteCopiedNotice({
+  copiedLabel,
+  entityName,
+  onPaste,
+  onClear,
+}: {
+  copiedLabel?: string | null;
+  entityName: string;
+  onPaste: () => void;
+  onClear?: () => void;
+}) {
+  if (!copiedLabel) return null;
+  return (
+    <div className="draft-notice" role="status">
+      <span className="draft-notice__text">
+        <ClipboardPaste size={14} strokeWidth={1.9} aria-hidden="true" />
+        <span>
+          Copied {entityName}: <b>{copiedLabel}</b>
+        </span>
+      </span>
+      <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+        <button type="button" className="btn btn--lime btn--sm" onClick={onPaste}>
+          <ClipboardPaste size={13} strokeWidth={1.9} aria-hidden="true" /> Paste into form
+        </button>
+        {onClear && (
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={onClear}
+            aria-label={`Clear copied ${entityName}`}
+          >
+            <X size={13} strokeWidth={1.8} aria-hidden="true" /> Clear
+          </button>
+        )}
+      </div>
     </div>
   );
 }

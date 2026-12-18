@@ -96,10 +96,14 @@ export interface TelegramTopicSyncResult {
 export async function fetchDashboardKpis(params?: {
   recruiter_id?: number;
   client_id?: number;
+  date_from?: string;
+  date_to?: string;
 }): Promise<DashboardResponse> {
   const qs = new URLSearchParams();
   if (params?.recruiter_id) qs.set("recruiter_id", String(params.recruiter_id));
   if (params?.client_id) qs.set("client_id", String(params.client_id));
+  if (params?.date_from) qs.set("date_from", params.date_from);
+  if (params?.date_to) qs.set("date_to", params.date_to);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch<DashboardResponse>(`/dashboard/kpis${suffix}`);
 }

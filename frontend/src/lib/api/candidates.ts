@@ -53,6 +53,8 @@ export interface CandidateItem {
   expected_salary?: number | null;
   notice_period_days?: number;
   documents?: CandidateDocumentItem[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface CandidatePayload {
@@ -72,6 +74,8 @@ export interface CandidatePayload {
   expected_salary?: number | null;
   notice_period_days?: number;
   documents?: CandidateDocumentItem[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface DeletedCandidateItem {

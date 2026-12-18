@@ -14,6 +14,9 @@ export const STORAGE_KEYS = {
   jobDraft: (userId?: number | string | null) => `draft.job.${userId ?? "guest"}`,
   clientDraft: (userId?: number | string | null) => `draft.client.${userId ?? "guest"}`,
   candidateDraft: (userId?: number | string | null) => `draft.candidate.${userId ?? "guest"}`,
+  copiedJob: "clipboard.job",
+  copiedClient: "clipboard.client",
+  copiedCandidate: "clipboard.candidate",
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {
@@ -134,5 +137,73 @@ export function useLocalDraftPresence<T>(
       return saved !== null && hasContent(saved);
     },
     () => false
+  );
+}
+
+export interface CopiedRecord<T> {
+  label: string;
+  data: T;
+  copiedAt: string;
+}
+
+const copiedRecordSnapshotCache = new Map<string, { raw: string | null; value: CopiedRecord<unknown> | null }>();
+
+export function copyRecord<T>(key: string, label: string, data: T): void {
+  const payload: CopiedRecord<T> = {
+    label,
+    data,
+    copiedAt: new Date().toISOString(),
+  };
+  writeLocalJson<CopiedRecord<T>>(key, payload);
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(JSON.stringify(payload, null, 2)).catch(() => {
+      // Ignore browser clipboard permission errors; local store clipboard remains active.
+    });
+  }
+}
+
+/**
+ * SSR-safe reactive hook returning the currently copied record for a given clipboard key.
+ */
+export function useCopiedRecord<T>(key: string): CopiedRecord<T> | null {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      const handler = (event: Event) => {
+        if (event.type === "storage") {
+          onStoreChange();
+          return;
+        }
+        const custom = event as CustomEvent<{ key?: string }>;
+        if (!custom.detail?.key || custom.detail.key === key) {
+          onStoreChange();
+        }
+      };
+      window.addEventListener(LOCAL_STORE_EVENT, handler);
+      window.addEventListener("storage", handler);
+      return () => {
+        window.removeEventListener(LOCAL_STORE_EVENT, handler);
+        window.removeEventListener("storage", handler);
+      };
+    },
+    () => {
+      if (typeof window === "undefined") return null;
+      try {
+        const raw = window.localStorage.getItem(key);
+        const cached = copiedRecordSnapshotCache.get(key);
+        if (cached && cached.raw === raw) {
+          return cached.value as CopiedRecord<T> | null;
+        }
+        const parsed = raw ? (JSON.parse(raw) as CopiedRecord<T>) : null;
+        const valid =
+          parsed && typeof parsed.label === "string" && parsed.data !== undefined
+            ? parsed
+            : null;
+        copiedRecordSnapshotCache.set(key, { raw, value: valid });
+        return valid;
+      } catch {
+        return null;
+      }
+    },
+    () => null
   );
 }

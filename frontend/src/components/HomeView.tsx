@@ -404,11 +404,11 @@ export function HomeView() {
           </div>
         </section>
 
-        {/* How Kindro Works */}
+        {/* How First Solutions Works */}
         <section className="pub-section" aria-labelledby="flow-title">
           <div className="pub-section__head" data-home-reveal>
             <div>
-              <h2 id="flow-title">{t("How Kindro Talent works")}</h2>
+              <h2 id="flow-title">{t("How First Solutions works")}</h2>
               <p className="muted">
                 {t("End-to-end permanent placement workflow from intake to guarantee completion.")}
               </p>

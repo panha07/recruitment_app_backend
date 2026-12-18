@@ -342,7 +342,10 @@ export function BandLineChart({
       .map((pt, i) => `${i === 0 ? "M" : "L"}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`)
       .join(" ");
 
-  const bandPath = `${toPoly(lineA)} ${toPoly([...lineB].reverse()).replace(/^M/, "L")} Z`;
+  const bandPath =
+    points.length > 0
+      ? `${toPoly(lineA)} ${toPoly([...lineB].reverse()).replace(/^M/, "L")} Z`
+      : "";
   const gridLevels = [yMax, (yMax + yMin) / 2, yMin];
   const current = points[safeIdx];
   const rawTagX = getX(safeIdx);
@@ -427,9 +430,13 @@ export function BandLineChart({
           </>
         )}
 
-        <path d={bandPath} fill={`url(#${patId})`} />
-        <path d={toPoly(lineB)} fill="none" stroke="var(--line-2)" strokeWidth="1.7" />
-        <path d={toPoly(lineA)} fill="none" stroke="var(--ink-2)" strokeWidth="2" />
+        {points.length > 0 && <path d={bandPath} fill={`url(#${patId})`} />}
+        {points.length > 1 && (
+          <>
+            <path d={toPoly(lineB)} fill="none" stroke="var(--line-2)" strokeWidth="1.7" />
+            <path d={toPoly(lineA)} fill="none" stroke="var(--ink-2)" strokeWidth="2" />
+          </>
+        )}
 
         {current && (
           <>

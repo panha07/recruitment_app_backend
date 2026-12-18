@@ -514,51 +514,55 @@ export function Pagination({
       </span>
       <div className="admin-pagination__controls">
         {extraControls}
-        <button
-          type="button"
-          className="btn btn--sm"
-          onClick={() => handlePageChange?.(Math.max(1, page - 1))}
-          disabled={page <= 1}
-          aria-label="Previous page"
-        >
-          {previousLabel ?? (
-            <>
-              <ChevronLeft size={15} /> Previous
-            </>
-          )}
-        </button>
-        {!compact &&
-          items.map((item) =>
-            typeof item === "string" ? (
-              <span key={item} className="admin-pagination__ellipsis" aria-hidden="true">
-                …
-              </span>
-            ) : (
-              <button
-                key={item}
-                type="button"
-                className={`admin-pagination__page${item === page ? " is-current" : ""}`}
-                onClick={() => handlePageChange?.(item)}
-                aria-current={item === page ? "page" : undefined}
-                aria-label={formatPageLabel ? formatPageLabel(item) : `Page ${item}`}
-              >
-                {item}
-              </button>
-            )
-          )}
-        <button
-          type="button"
-          className="btn btn--sm"
-          onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
-          disabled={page >= pageCount}
-          aria-label="Next page"
-        >
-          {nextLabel ?? (
-            <>
-              Next <ChevronRight size={15} />
-            </>
-          )}
-        </button>
+        <div className="admin-pagination__pager">
+          <button
+            type="button"
+            className="btn btn--sm admin-pagination__nav"
+            onClick={() => handlePageChange?.(Math.max(1, page - 1))}
+            disabled={page <= 1}
+            aria-label="Previous page"
+          >
+            {previousLabel ?? (
+              <>
+                <ChevronLeft size={15} />
+                <span className="admin-pagination__btn-text">Previous</span>
+              </>
+            )}
+          </button>
+          {!compact &&
+            items.map((item) =>
+              typeof item === "string" ? (
+                <span key={item} className="admin-pagination__ellipsis" aria-hidden="true">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  type="button"
+                  className={`admin-pagination__page${item === page ? " is-current" : ""}`}
+                  onClick={() => handlePageChange?.(item)}
+                  aria-current={item === page ? "page" : undefined}
+                  aria-label={formatPageLabel ? formatPageLabel(item) : `Page ${item}`}
+                >
+                  {item}
+                </button>
+              )
+            )}
+          <button
+            type="button"
+            className="btn btn--sm admin-pagination__nav"
+            onClick={() => handlePageChange?.(Math.min(pageCount, page + 1))}
+            disabled={page >= pageCount}
+            aria-label="Next page"
+          >
+            {nextLabel ?? (
+              <>
+                <span className="admin-pagination__btn-text">Next</span>
+                <ChevronRight size={15} />
+              </>
+            )}
+          </button>
+        </div>
         {!compact && (
           <PageJumpForm
             currentPage={page}

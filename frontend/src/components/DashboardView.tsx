@@ -27,7 +27,8 @@ import {
   ScheduleEvent,
   TaskItem,
 } from "@/lib/api";
-import { CompanyContactPreview, getClientContactKey, getClientContacts } from "./AdminListControls";
+import { CompanyContactPreview, DatePeriodFilter, getClientContactKey, getClientContacts } from "./AdminListControls";
+import type { DatePeriod } from "@/lib/dateFilter";
 import {
   AnimatedNumber,
   AreaSparkChart,
@@ -47,13 +48,17 @@ function toLocalDateTimeValue(date: Date) {
 
 type MetricTab = "revenue" | "placements" | "guarantees";
 type ScheduleTab = "today" | "tomorrow" | "tasks";
+export type DashboardPeriod = DatePeriod;
 
 export function DashboardView({
   data,
   loading = false,
+  refreshing = false,
   tasks,
   scheduleEvents,
   isLiveConnected,
+  periodFilter,
+  onPeriodFilterChange,
   recruiterFilter,
   onRecruiterFilterChange,
   onToggleTask,
@@ -65,9 +70,12 @@ export function DashboardView({
 }: {
   data: DashboardResponse;
   loading?: boolean;
+  refreshing?: boolean;
   tasks: TaskItem[];
   scheduleEvents: ScheduleEvent[];
   isLiveConnected: boolean;
+  periodFilter: DashboardPeriod;
+  onPeriodFilterChange: (val: DashboardPeriod) => void;
   recruiterFilter: string;
   onRecruiterFilterChange: (val: string) => void;
   onToggleTask: (task: TaskItem) => void;
@@ -388,15 +396,22 @@ export function DashboardView({
         </div>
 
         <div className="phead__actions">
+          <DatePeriodFilter
+            value={periodFilter}
+            onChange={onPeriodFilterChange}
+            ariaLabel="Dashboard time period"
+          />
+
           <button
             type="button"
             className="ibtn"
             style={{ background: "var(--card)", boxShadow: "var(--shadow)" }}
             onClick={onRefresh}
+            disabled={refreshing}
             title="Refresh dashboard metrics"
             aria-label="Refresh dashboard metrics"
           >
-            <RefreshCw size={16} strokeWidth={1.8} />
+            <RefreshCw size={16} strokeWidth={1.8} className={refreshing ? "animate-spin" : undefined} />
           </button>
 
           <div className="dash__site">

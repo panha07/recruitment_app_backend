@@ -18,7 +18,7 @@ function PostDetails({ post }: { post: BlogPostSummary }) {
   const { language } = usePublicLanguage();
   return (
     <p className="blog-post-details">
-      <span>{post.author_name || "Kindro Talent"}</span>
+      <span>{post.author_name || "First Solutions"}</span>
       {post.published_at && <time dateTime={post.published_at}>
         {new Intl.DateTimeFormat(language === "km" ? "km-KH" : "en", { dateStyle: "long" })
           .format(new Date(post.published_at))}

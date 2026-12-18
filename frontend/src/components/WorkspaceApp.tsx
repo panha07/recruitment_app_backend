@@ -11,8 +11,10 @@ import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import { DashboardView } from "@/components/DashboardView";
+import { DashboardPeriod, DashboardView } from "@/components/DashboardView";
+import { FinanceView } from "@/components/FinanceView";
 import { JobsView } from "@/components/JobsView";
+import { getDatePeriodIsoRange } from "@/lib/dateFilter";
 import { SidebarShell } from "@/components/SidebarShell";
 import { BlogManagementView } from "@/components/BlogManagementView";
 import { InterviewsView } from "@/components/InterviewsView";
@@ -124,7 +126,7 @@ function SectionPlaceholder({
     settings: {
       title: "Agency Configuration & RBAC",
       subtitle:
-        "Configure roles, permissions, Telegram job category bots, and Kindro appearance defaults.",
+        "Configure roles, permissions, Telegram job category bots, and First Solutions appearance defaults.",
       icon: <Sparkles size={22} strokeWidth={1.7} />,
       endpoints: [
         "GET /api/v1/auth/me",
@@ -235,6 +237,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     }
   }
   const [recruiterFilter, setRecruiterFilter] = useState("all");
+  const [periodFilter, setPeriodFilter] = useState<DashboardPeriod>("all");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -248,6 +251,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [dashboardData, setDashboardData] =
     useState<DashboardResponse>(EMPTY_DASHBOARD);
   const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardRefreshing, setDashboardRefreshing] = useState(false);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -263,21 +267,27 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadLiveDashboard = useCallback(async (filterVal: string) => {
+  const loadLiveDashboard = useCallback(async (filterVal: string, periodVal: DashboardPeriod, background = false) => {
     await Promise.resolve();
     const token = getStoredToken() || getStoredRefreshToken();
     if (!token) {
       setIsLiveConnected(false);
       setDashboardLoading(false);
+      setDashboardRefreshing(false);
       return;
     }
 
-    setDashboardLoading(true);
+    if (background) {
+      setDashboardRefreshing(true);
+    } else {
+      setDashboardLoading(true);
+    }
     try {
       const recruiterId =
         filterVal !== "all" ? Number(filterVal) || undefined : undefined;
+      const dateRange = getDatePeriodIsoRange(periodVal);
       const [kpisRes, tasksRes, notifRes, interviewsRes, applicationsRes] = await Promise.all([
-        fetchDashboardKpis({ recruiter_id: recruiterId }),
+        fetchDashboardKpis({ recruiter_id: recruiterId, ...dateRange }),
         fetchTasks().catch(() => ({ items: [] })),
         fetchNotifications().catch(() => ({ items: [] })),
         fetchInterviews().catch(() => ({ items: [] })),
@@ -293,6 +303,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       // metrics failure should not make every workspace view look signed out.
     } finally {
       setDashboardLoading(false);
+      setDashboardRefreshing(false);
     }
   }, []);
 
@@ -333,7 +344,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
         ));
         setIsLiveConnected(true);
         setSessionLoaded(true);
-        if (currentUser.portal_type === "staff") void loadLiveDashboard(recruiterFilter);
+        if (currentUser.portal_type === "staff") void loadLiveDashboard(recruiterFilter, periodFilter);
       })
       .catch(() => {
         if (!active) return;
@@ -346,7 +357,8 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       active = false;
       window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
     };
-  }, [loadLiveDashboard, recruiterFilter, sessionRevision]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadLiveDashboard, sessionRevision]);
 
   const handleToggleTask = async (task: TaskItem) => {
     const done = task.status === "completed" || task.status === "done";
@@ -483,7 +495,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
               onOpenAuth={() => setAuthOpen(true)}
               onShowToast={showToast}
               onInterviewsChanged={() => {
-                if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+                if (isLiveConnected) void loadLiveDashboard(recruiterFilter, periodFilter, true);
               }}
             />
           ) : activeSection === "clients" ? (
@@ -496,19 +508,28 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
             <DashboardView
               data={dashboardData}
               loading={dashboardLoading}
+              refreshing={dashboardRefreshing}
               tasks={tasks}
               scheduleEvents={scheduleEvents}
               isLiveConnected={isLiveConnected}
+              periodFilter={periodFilter}
+              onPeriodFilterChange={(nextPeriod) => {
+                setPeriodFilter(nextPeriod);
+                if (isLiveConnected) void loadLiveDashboard(recruiterFilter, nextPeriod, true);
+              }}
               recruiterFilter={recruiterFilter}
-              onRecruiterFilterChange={setRecruiterFilter}
+              onRecruiterFilterChange={(nextRecruiter) => {
+                setRecruiterFilter(nextRecruiter);
+                if (isLiveConnected) void loadLiveDashboard(nextRecruiter, periodFilter, true);
+              }}
               onToggleTask={handleToggleTask}
               onAddTask={handleAddTask}
               onScheduleChanged={() => {
-                if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+                if (isLiveConnected) void loadLiveDashboard(recruiterFilter, periodFilter, true);
               }}
               onRefresh={() => {
                 if (isLiveConnected) {
-                  void loadLiveDashboard(recruiterFilter);
+                  void loadLiveDashboard(recruiterFilter, periodFilter, true);
                   showToast("Metrics synced with Flask API");
                 }
               }}
@@ -521,9 +542,15 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
               onShowToast={showToast}
               onOpenAuth={() => setAuthOpen(true)}
               onJobsChanged={() => {
-                if (isLiveConnected) void loadLiveDashboard(recruiterFilter);
+                if (isLiveConnected) void loadLiveDashboard(recruiterFilter, periodFilter, true);
               }}
               onManageCategories={() => navigateToSection("settings")}
+            />
+          ) : activeSection === "finance" ? (
+            <FinanceView
+              isLiveConnected={isLiveConnected}
+              onOpenAuth={() => setAuthOpen(true)}
+              onShowToast={showToast}
             />
           ) : activeSection === "blog" ? (
             canManageBlog ? <BlogManagementView onShowToast={showToast} /> :
@@ -573,7 +600,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
 
       <ConfirmModal
         open={signOutConfirmOpen}
-        title="Sign out of Kindro Talent?"
+        title="Sign out of First Solutions?"
         description="Your current session token will be cleared on this browser."
         confirmLabel="Sign out"
         tone="warn"

@@ -23,6 +23,7 @@ export function SearchableSelect({
   ariaLabel,
   emptyLabel = "No matching options",
   clearSearchLabel = "Clear search",
+  searchable = true,
 }: {
   options: SelectOption[];
   value: string;
@@ -36,6 +37,7 @@ export function SearchableSelect({
   ariaLabel?: string;
   emptyLabel?: string;
   clearSearchLabel?: string;
+  searchable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -50,6 +52,7 @@ export function SearchableSelect({
   );
 
   const filtered = useMemo(() => {
+    if (!searchable) return options;
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter(
@@ -59,7 +62,7 @@ export function SearchableSelect({
         (o.sub && o.sub.toLowerCase().includes(q)) ||
         (o.badge && o.badge.toLowerCase().includes(q))
     );
-  }, [options, query]);
+  }, [options, query, searchable]);
 
   const activeHi = Math.min(hiIdx, Math.max(0, filtered.length - 1));
 
@@ -75,10 +78,10 @@ export function SearchableSelect({
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !searchable) return;
     const timer = requestAnimationFrame(() => searchInputRef.current?.focus());
     return () => cancelAnimationFrame(timer);
-  }, [open]);
+  }, [open, searchable]);
 
   const choose = (opt: SelectOption) => {
     onChange(opt.value);
@@ -146,29 +149,31 @@ export function SearchableSelect({
 
       {open && (
         <div className="combo__menu">
-          <div className="combo__search">
-            <Search size={14} strokeWidth={2} />
-            <input
-              ref={searchInputRef}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setHiIdx(0);
-              }}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label={clearSearchLabel}
-                onClick={() => setQuery("")}
-                style={{ color: "var(--muted)", display: "grid", placeItems: "center" }}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            )}
-          </div>
+          {searchable && (
+            <div className="combo__search">
+              <Search size={14} strokeWidth={2} />
+              <input
+                ref={searchInputRef}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHiIdx(0);
+                }}
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label={clearSearchLabel}
+                  onClick={() => setQuery("")}
+                  style={{ color: "var(--muted)", display: "grid", placeItems: "center" }}
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="combo__list" id={listId} role="listbox">
             {!filtered.length ? (

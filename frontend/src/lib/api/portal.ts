@@ -20,7 +20,8 @@ export interface CandidatePortalJob {
   department: string;
   employment_type: string;
   headcount?: number;
-  gender?: string;
+  gender?: string | null;
+  show_gender_public?: boolean;
   language_skills?: LanguageSkill[];
   location_id?: number | null;
   province_city: string;

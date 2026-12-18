@@ -34,6 +34,8 @@ export function fetchBlogPosts(
     pageSize?: number;
     search?: string;
     status?: BlogPostInput["status"] | "";
+    date_from?: string;
+    date_to?: string;
   }
 ) {
   const params = new URLSearchParams({ page: String(page) });
@@ -42,6 +44,8 @@ export function fetchBlogPosts(
     if (options.pageSize !== undefined) params.set("per_page", String(options.pageSize));
     if (options.search?.trim()) params.set("q", options.search.trim());
     if (options.status) params.set("status", options.status);
+    if (options.date_from) params.set("date_from", options.date_from);
+    if (options.date_to) params.set("date_to", options.date_to);
   }
   return apiFetch<{
     items: BlogPostSummary[];

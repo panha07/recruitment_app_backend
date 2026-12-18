@@ -677,7 +677,7 @@ export function TelegramTopicsPanel({
             </span>
           </div>
           <p style={{ margin: 0, fontSize: "var(--fs-xs)", color: "var(--ink-3)" }}>
-            When a candidate applies, Kindro sends their CV document and application summary straight into the matching Telegram Topic (for example HR or IT), or falls back to # General (DEFAULT).
+            When a candidate applies, First Solutions sends their CV document and application summary straight into the matching Telegram Topic (for example HR or IT), or falls back to # General (DEFAULT).
           </p>
         </div>
 
@@ -895,7 +895,7 @@ export function TelegramTopicsPanel({
                       ? "No CV deliveries match these filters"
                       : "No CV dispatches recorded yet"
                   }
-                  description="When a candidate applies for a job, Kindro automatically records and dispatches their CV to the mapped Telegram topic here."
+                  description="When a candidate applies for a job, First Solutions automatically records and dispatches their CV to the mapped Telegram topic here."
                 />
               }
             />

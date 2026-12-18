@@ -29,6 +29,8 @@ export interface ClientItem {
   referral_source?: string;
   agreement_file_url?: string;
   account_manager_id?: number | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface ClientCreatePayload {

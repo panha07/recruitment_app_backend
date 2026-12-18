@@ -27,6 +27,7 @@ export interface JobItem {
   location: string;
   experience_years: number;
   gender: string;
+  show_gender_public?: boolean;
   education_level: string;
   language_skills: LanguageSkill[];
   required_skills: string[];
@@ -110,6 +111,7 @@ export interface JobCreatePayload {
   address_detail?: string;
   experience_years?: number;
   gender?: string;
+  show_gender_public?: boolean;
   education_level?: string;
   language_skills?: LanguageSkill[];
   required_skills?: string[];

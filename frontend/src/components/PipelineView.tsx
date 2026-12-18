@@ -223,18 +223,18 @@ export function PipelineView({
 
   if (!isLiveConnected) {
     return <div style={{ display: "grid", gap: 18 }}>
-      <div className="phead"><div className="phead__text"><h1>ATS Pipeline</h1><p>Track candidate applications across recruitment stages.</p></div><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button></div>
-      <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}><JobIcon size={24} /><b>Connect to load the ATS pipeline</b><span className="muted">Sign in to manage applications and update recruitment stages.</span><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Sign in</button></section>
+      <div className="phead"><div className="phead__text"><h1>Candidate Pipeline</h1><p>Track candidate applications across hiring stages.</p></div><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Connect API</button></div>
+      <section className="card" style={{ padding: 22, display: "grid", justifyItems: "start", gap: 10 }}><JobIcon size={24} /><b>Connect to load Candidate Pipeline</b><span className="muted">Sign in to manage applications and update recruitment stages.</span><button type="button" className="btn btn--primary" onClick={onOpenAuth}>Sign in</button></section>
     </div>;
   }
 
   return (
     <div className="admin-list-page" style={{ gap: 16, minWidth: 0 }}>
       <div className="phead">
-        <div className="phead__text"><h1>ATS Pipeline</h1><p>{filtered.length} application{filtered.length === 1 ? "" : "s"} · drag a card to move it or use its stage menu.</p></div>
+        <div className="phead__text"><h1>Candidate Pipeline</h1><p>{filtered.length} application{filtered.length === 1 ? "" : "s"} · Drag cards between stages or select a stage below.</p></div>
         <div className="phead__actions">
           <button type="button" className="btn" onClick={() => void loadPipeline()} disabled={loading}><RefreshCw size={15} /> {loading ? "Loading..." : "Refresh"}</button>
-          <button type="button" className="btn btn--primary" onClick={() => { setError(null); setDrawerOpen(true); }}><CirclePlus size={15} /> Add application</button>
+          <button type="button" className="btn btn--primary" onClick={() => { setError(null); setDrawerOpen(true); }}><CirclePlus size={15} /> New application</button>
         </div>
       </div>
 
@@ -258,16 +258,16 @@ export function PipelineView({
       {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
 
       {loading && applications.length === 0 ? <PipelineSkeleton columns={5} /> : (
-        <div className="pipeline-board" style={{ display: "flex", flex: "1 0 auto", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
+        <div className="pipeline-board">
           {STAGES.map((stage) => <StageColumn key={stage} stage={stage} pageSize={pageSize} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />)}
           <StageColumn stage="outcomes" pageSize={pageSize} applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />
         </div>
       )}
 
-      {drawerOpen && <div className="layer" role="dialog" aria-modal="true" aria-label="Add application">
+      {drawerOpen && <div className="layer" role="dialog" aria-modal="true" aria-label="New application">
         <div className="scrim" onClick={() => setDrawerOpen(false)} />
         <aside className="drawer drawer--wide">
-          <div className="drawer__head"><div><h2>Add Application</h2><p>Choose an open role and an active candidate to start the ATS workflow.</p></div><button type="button" className="ibtn ibtn--line" onClick={() => setDrawerOpen(false)} aria-label="Close application drawer"><X size={16} /></button></div>
+          <div className="drawer__head"><div><h2>New Application</h2><p>Choose an open role and an active candidate to start the hiring workflow.</p></div><button type="button" className="ibtn ibtn--line" onClick={() => setDrawerOpen(false)} aria-label="Close application drawer"><X size={16} /></button></div>
           <form className="drawer__body" onSubmit={addApplication}>
             <section className="card" style={{ padding: 16, display: "grid", gap: 14 }}>
               <div className="field"><span>Open job *</span><SearchableSelect ariaLabel="Select open job" placeholder="Select a job..." searchPlaceholder="Search open jobs..." value={jobId} onChange={setJobId} options={openJobs.map((job) => ({ value: String(job.id), label: job.title, sub: job.job_code }))} /></div>
@@ -400,28 +400,60 @@ function StageColumn({
     resetKey: paginationResetKey,
   });
   const isOutcome = stage === "outcomes";
+  const [dropActive, setDropActive] = useState(false);
   return (
     <section
-      onDragOver={(event) => { if (!isOutcome) event.preventDefault(); }}
+      className={`pipeline-col${dropActive && !isOutcome ? " is-drop-target" : ""}`}
+      onDragOver={(event) => {
+        if (!isOutcome) {
+          event.preventDefault();
+          if (!dropActive) setDropActive(true);
+        }
+      }}
+      onDragLeave={() => { if (dropActive) setDropActive(false); }}
       onDrop={(event) => {
         event.preventDefault();
+        setDropActive(false);
         if (draggedId !== null && !isOutcome) onDrop();
       }}
-      style={{ flex: "0 0 260px", width: 260, minHeight: 320, borderRadius: 18, background: "var(--well)", padding: 12, display: "grid", gridTemplateRows: "auto 1fr auto", alignContent: "start", gap: 10 }}
     >
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "3px 3px 7px" }}>
-        <b>{isOutcome ? "Outcomes" : STAGE_LABELS[stage]}</b><span className="badge">{applications.length}</span>
+      <header className="pipeline-col__head">
+        <b className="pipeline-col__title">{isOutcome ? "Closed / Outcomes" : STAGE_LABELS[stage]}</b>
+        <span className="pipeline-col__count">{applications.length}</span>
       </header>
-      <div style={{ display: "grid", alignContent: "start", gap: 9 }}>
-        {applications.length === 0 ? <div className="muted" style={{ padding: "18px 8px", textAlign: "center", fontSize: "var(--fs-xs)" }}>{isOutcome ? "No closed applications" : "Drop application here"}</div> : stagePagination.pagedItems.map((application) => (
-          <article key={application.id} draggable={!isOutcome && movingId !== application.id} onDragStart={() => onDragStart(application.id)} onDragEnd={onDragEnd} style={{ borderRadius: 14, background: "var(--card)", padding: 12, boxShadow: "var(--shadow)", opacity: draggedId === application.id ? 0.5 : 1, display: "grid", gap: 9 }}>
-            <div style={{ display: "flex", alignItems: "start", justifyContent: "space-between", gap: 8 }}>
-              <div style={{ minWidth: 0 }}><b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{application.candidate_name || `Candidate #${application.candidate_id}`}</b><small className="muted">Application #{application.id}</small></div>
-              {!isOutcome && <GripVertical size={15} className="muted" aria-hidden="true" />}
+      <div className="pipeline-col__list">
+        {applications.length === 0 ? (
+          <div className="pipeline-col__empty">{isOutcome ? "No closed applications" : "Drop application here"}</div>
+        ) : stagePagination.pagedItems.map((application) => (
+          <article
+            key={application.id}
+            className={`pipeline-card${draggedId === application.id ? " is-dragging" : ""}`}
+            draggable={!isOutcome && movingId !== application.id}
+            onDragStart={() => onDragStart(application.id)}
+            onDragEnd={() => { setDropActive(false); onDragEnd(); }}
+          >
+            <div className="pipeline-card__head">
+              <div className="pipeline-card__identity">
+                <b className="pipeline-card__name" title={application.candidate_name || undefined}>
+                  {application.candidate_name || `Candidate #${application.candidate_id}`}
+                </b>
+                <small className="pipeline-card__meta">
+                  APP-{String(application.id).padStart(4, "0")}
+                  {application.client_name ? ` · ${application.client_name}` : ""}
+                </small>
+              </div>
+              {!isOutcome && <GripVertical size={15} className="muted" style={{ flex: "none" }} aria-hidden="true" />}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-xs)" }}><JobIcon size={13} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{application.job_title || `Job #${application.job_id}`}</span></div>
-            {application.created_at && <small className="muted">Added {new Date(application.created_at).toLocaleDateString()}</small>}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="pipeline-card__job" title={application.job_title || undefined}>
+              <JobIcon size={13} />
+              <span>{application.job_title || `Job #${application.job_id}`}</span>
+            </div>
+            {application.created_at && (
+              <small className="muted" style={{ fontSize: "var(--fs-2xs)" }}>
+                Applied {new Date(application.created_at).toLocaleDateString()}
+              </small>
+            )}
+            <div className="pipeline-card__actions" onMouseDown={(e) => e.stopPropagation()}>
               <button type="button" className="btn btn--sm" onClick={() => void onView(application)}><Eye size={13} /> Details</button>
               {application.cv_document && (
                 <button
@@ -445,7 +477,20 @@ function StageColumn({
                 </a>
               )}
             </div>
-            {TRANSITIONS[application.stage]?.length > 0 && <div className="field" style={{ gap: 4 }}><span style={{ fontSize: "var(--fs-xs)" }}>Move to</span><SearchableSelect ariaLabel={`Move application ${application.id} to stage`} placeholder="Choose stage..." searchPlaceholder="Search stages..." disabled={movingId === application.id} value="" onChange={(next) => void onMove(application, next)} options={TRANSITIONS[application.stage].map((next) => ({ value: next, label: STAGE_LABELS[next] }))} /></div>}
+            {TRANSITIONS[application.stage]?.length > 0 && (
+              <div className="pipeline-card__move">
+                <span className="pipeline-card__move-label">Move stage</span>
+                <SearchableSelect
+                  ariaLabel={`Move application ${application.id} to stage`}
+                  placeholder="Select stage..."
+                  searchPlaceholder="Search stages..."
+                  disabled={movingId === application.id}
+                  value=""
+                  onChange={(next) => void onMove(application, next)}
+                  options={TRANSITIONS[application.stage].map((next) => ({ value: next, label: STAGE_LABELS[next] }))}
+                />
+              </div>
+            )}
           </article>
         ))}
       </div>

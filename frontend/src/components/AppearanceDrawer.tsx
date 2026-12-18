@@ -166,7 +166,7 @@ export function AppearanceDrawer({
               <b style={{ display: "block", fontSize: "var(--fs-md)" }}>
                 Card corner radius · {appearance.radius}px
               </b>
-              <small className="muted">Kindro uses soft 22px floating bento corners.</small>
+              <small className="muted">First Solutions uses soft 22px floating bento corners.</small>
             </div>
             <input
               type="range"

@@ -23,7 +23,7 @@ const khmer = Kantumruy_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Kindro Talent — Recruitment Agency Operations",
+  title: "First Solutions — Recruitment Operations",
   description:
     "HR Recruitment Agency Management dashboard styled in First Solutions' blossom rose, rosewood, and warm blush workspace aesthetic.",
 };

@@ -18,6 +18,7 @@ import {
   useSelection,
 } from "./AdminListControls";
 import { AdminPagination } from "./AdminPagination";
+import { DatePeriod, getDatePeriodIsoRange } from "@/lib/dateFilter";
 import { BlogCover } from "./BlogCover";
 import { SearchableSelect } from "./SearchableSelect";
 import { ConfirmModal } from "./ConfirmModal";
@@ -39,6 +40,7 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<BlogPostInput["status"] | "">("");
   const [category, setCategory] = useState<BlogCategory | "">("");
+  const [periodFilter, setPeriodFilter] = useState<DatePeriod>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(BLOG_PAGE_SIZE);
   const [revision, setRevision] = useState(0);
@@ -53,7 +55,7 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
   const postSelection = useSelection(
     result?.items ?? [],
     (post) => post.id,
-    `${status}|${category}|${search}|${page}|${pageSize}`
+    `${status}|${category}|${periodFilter}|${search}|${page}|${pageSize}`
   );
 
   useEffect(() => {
@@ -71,7 +73,12 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchBlogPosts(page, category, true, controller.signal, { pageSize, search, status })
+    fetchBlogPosts(page, category, true, controller.signal, {
+      pageSize,
+      search,
+      status,
+      ...getDatePeriodIsoRange(periodFilter),
+    })
       .then((data) => {
         if (controller.signal.aborted) return;
         setStatusCounts(data.status_counts);
@@ -83,7 +90,7 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
         if (!controller.signal.aborted) setListError(error.message);
       });
     return () => controller.abort();
-  }, [page, category, revision, pageSize, search, status]);
+  }, [page, category, periodFilter, revision, pageSize, search, status]);
 
   function reload() {
     setResult(undefined);
@@ -224,6 +231,12 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
             <SelectAllControl selection={postSelection} ariaLabel="Select all visible blog posts" />
           </>
         }
+        periodFilter={periodFilter}
+        onPeriodFilterChange={(nextPeriod) => {
+          if (periodFilter === nextPeriod) return;
+          resetListPage();
+          setPeriodFilter(nextPeriod);
+        }}
         pageSize={pageSize}
         onPageSizeChange={(size) => {
           if (size === pageSize) return;
@@ -382,7 +395,7 @@ export function BlogManagementView({ onShowToast }: { onShowToast: (text: string
                   </div>
                   <label className="field">
                     <span>Byline</span>
-                    <input className="input" maxLength={120} placeholder="Kindro Talent" value={editor.values.author_name ?? ""}
+                    <input className="input" maxLength={120} placeholder="First Solutions" value={editor.values.author_name ?? ""}
                       onChange={(event) => changeField("author_name", event.target.value)} />
                   </label>
                   <label className="field span2">
