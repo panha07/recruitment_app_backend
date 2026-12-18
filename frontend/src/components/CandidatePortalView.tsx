@@ -1158,7 +1158,7 @@ export function CandidatePortalView({ user }: { user: AuthUser }) {
                   className="btn btn--sm"
                   onClick={() =>
                     void downloadCandidateDocument(
-                      `/api/v1/portal/candidate/documents/${latestCv.id}/download`,
+                      `/portal/candidate/documents/${latestCv.id}/download`,
                       latestCv.filename || "cv.pdf"
                     ).catch((err) => setError(err instanceof Error ? err.message : "Could not download CV"))
                   }

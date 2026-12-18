@@ -11,6 +11,7 @@ import { Pagination } from "./AdminPagination";
 import { BlogCover } from "./BlogCover";
 import { PublicNotFoundView } from "./PublicNotFoundView";
 import { PublicShell } from "./PublicShell";
+import { CardGridSkeleton } from "./Skeleton";
 import { usePublicLanguage } from "./usePublicLanguage";
 
 function PostDetails({ post }: { post: BlogPostSummary }) {
@@ -85,7 +86,7 @@ export function PublicBlogList() {
           setFailed(false);
           setRevision((value) => value + 1);
         }}>{t("Retry")}</button></p>
-          : !result ? <p className="blog-status" role="status">{t("Loading posts…")}</p>
+          : !result ? <CardGridSkeleton count={3} label={t("Loading posts…")} />
           : result.items.length === 0 ? <p className="blog-status">{t("No posts in this view.")}</p>
           : <div className="career-featured">
               {result.items.map((post) => (

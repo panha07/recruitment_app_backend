@@ -18,6 +18,8 @@ export interface PaginationController<T = unknown> {
   setPageSize: (size: number) => void;
 }
 
+export type PaginationItem = number | "ellipsis-left" | "ellipsis-right";
+
 /**
  * Computes a bounded page-number window centered around the current page.
  */
@@ -31,6 +33,56 @@ export function getPaginationWindow(
   const offset = Math.floor(safeMax / 2);
   const first = Math.max(1, Math.min(currentPage - offset, safeCount - (safeMax - 1)));
   return Array.from({ length: Math.min(safeMax, safeCount) }, (_, index) => first + index);
+}
+
+/**
+ * Computes user-friendly pagination items always keeping first & last page reachable
+ * with ellipsis (`1 ... 7 8 9 ... 75`) when pageCount exceeds the visible window.
+ */
+export function getPaginationItems(
+  currentPage: number,
+  pageCount: number,
+  siblingCount = 1
+): PaginationItem[] {
+  const safeCount = Math.max(1, pageCount);
+  const safeCurrent = Math.min(Math.max(1, currentPage), safeCount);
+  const totalSlots = siblingCount * 2 + 5;
+
+  if (safeCount <= totalSlots) {
+    return Array.from({ length: safeCount }, (_, i) => i + 1);
+  }
+
+  const leftSibling = Math.max(safeCurrent - siblingCount, 1);
+  const rightSibling = Math.min(safeCurrent + siblingCount, safeCount);
+  const showLeftEllipsis = leftSibling > 3;
+  const showRightEllipsis = rightSibling < safeCount - 2;
+
+  if (!showLeftEllipsis && showRightEllipsis) {
+    const leftCount = 3 + siblingCount * 2;
+    return [
+      ...Array.from({ length: leftCount }, (_, i) => i + 1),
+      "ellipsis-right",
+      safeCount,
+    ];
+  }
+
+  if (showLeftEllipsis && !showRightEllipsis) {
+    const rightCount = 3 + siblingCount * 2;
+    const start = safeCount - rightCount + 1;
+    return [
+      1,
+      "ellipsis-left",
+      ...Array.from({ length: rightCount }, (_, i) => start + i),
+    ];
+  }
+
+  return [
+    1,
+    "ellipsis-left",
+    ...Array.from({ length: rightSibling - leftSibling + 1 }, (_, i) => leftSibling + i),
+    "ellipsis-right",
+    safeCount,
+  ];
 }
 
 /**
@@ -98,9 +150,17 @@ export function usePagination<T>(
 export function AdminPageSizeSelect({
   pageSize,
   onPageSizeChange,
+  options = PAGE_SIZE_OPTIONS,
+  label = "Rows",
+  ariaLabel = "Rows per page",
+  perPageLabel = "per page",
 }: {
   pageSize: number;
   onPageSizeChange: (size: number) => void;
+  options?: readonly number[];
+  label?: string;
+  ariaLabel?: string;
+  perPageLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [hiIdx, setHiIdx] = useState(0);
@@ -122,7 +182,7 @@ export function AdminPageSizeSelect({
     setOpen((prev) => {
       const next = !prev;
       if (next) {
-        const idx = PAGE_SIZE_OPTIONS.indexOf(pageSize as (typeof PAGE_SIZE_OPTIONS)[number]);
+        const idx = options.indexOf(pageSize);
         setHiIdx(idx >= 0 ? idx : 0);
       }
       return next;
@@ -148,19 +208,19 @@ export function AdminPageSizeSelect({
       setOpen(false);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHiIdx((i) => (i + 1) % PAGE_SIZE_OPTIONS.length);
+      setHiIdx((i) => (i + 1) % options.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setHiIdx((i) => (i - 1 + PAGE_SIZE_OPTIONS.length) % PAGE_SIZE_OPTIONS.length);
+      setHiIdx((i) => (i - 1 + options.length) % options.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(PAGE_SIZE_OPTIONS[hiIdx] ?? PAGE_SIZE_OPTIONS[0]);
+      choose(options[hiIdx] ?? options[0]);
     }
   };
 
   return (
     <div className="admin-pagination__size">
-      <span className="pagesize-dd__label">Rows</span>
+      <span className="pagesize-dd__label">{label}</span>
       <div ref={wrapRef} className="pagesize-dd" onKeyDown={handleKeyDown}>
         <button
           type="button"
@@ -168,7 +228,7 @@ export function AdminPageSizeSelect({
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
-          aria-label="Rows per page"
+          aria-label={ariaLabel}
           onClick={toggleOpen}
         >
           <span>{pageSize}</span>
@@ -176,9 +236,9 @@ export function AdminPageSizeSelect({
         </button>
 
         {open && (
-          <div id={listId} role="listbox" aria-label="Rows per page" className="pagesize-dd__menu">
-            <div className="pagesize-dd__head">Rows per page</div>
-            {PAGE_SIZE_OPTIONS.map((size, idx) => {
+          <div id={listId} role="listbox" aria-label={ariaLabel} className="pagesize-dd__menu">
+            <div className="pagesize-dd__head">{ariaLabel}</div>
+            {options.map((size, idx) => {
               const isSelected = size === pageSize;
               const isHi = idx === hiIdx;
               return (
@@ -193,7 +253,7 @@ export function AdminPageSizeSelect({
                 >
                   <span>
                     <b>{size}</b>
-                    <small>per page</small>
+                    <small>{perPageLabel}</small>
                   </span>
                   {isSelected && (
                     <span className="pagesize-dd__check" aria-hidden="true">
@@ -207,6 +267,57 @@ export function AdminPageSizeSelect({
         )}
       </div>
     </div>
+  );
+}
+
+function PageJumpForm({
+  currentPage,
+  pageCount,
+  onJump,
+  label = "Go to",
+}: {
+  currentPage: number;
+  pageCount: number;
+  onJump?: (page: number) => void;
+  label?: string;
+}) {
+  const [draft, setDraft] = useState("");
+  const inputId = useId();
+
+  if (pageCount <= 7 || !onJump) return null;
+
+  const commitJump = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(draft.trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      setDraft("");
+      return;
+    }
+    const target = Math.min(Math.max(1, parsed), pageCount);
+    setDraft("");
+    if (target !== currentPage) {
+      onJump(target);
+    }
+  };
+
+  return (
+    <form className="pagination-jump" onSubmit={commitJump}>
+      <label htmlFor={inputId} className="pagination-jump__label">
+        {label}
+      </label>
+      <input
+        id={inputId}
+        type="number"
+        min={1}
+        max={pageCount}
+        inputMode="numeric"
+        className="pagination-jump__input"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder={String(currentPage)}
+        aria-label={`Jump to page (1 to ${pageCount})`}
+      />
+    </form>
   );
 }
 
@@ -226,6 +337,8 @@ export interface PaginationProps {
   className?: string;
   previousLabel?: React.ReactNode;
   nextLabel?: React.ReactNode;
+  goToLabel?: string;
+  extraControls?: React.ReactNode;
   formatPageLabel?: (page: number) => string;
   renderSummary?: (info: {
     start: number;
@@ -256,6 +369,8 @@ export function Pagination({
   className = "",
   previousLabel,
   nextLabel,
+  goToLabel,
+  extraControls,
   formatPageLabel,
   renderSummary,
 }: PaginationProps) {
@@ -268,9 +383,10 @@ export function Pagination({
   const page = Math.min(Math.max(1, resolvedPage), pageCount);
   const start = resolvedTotal === 0 ? 0 : (page - 1) * resolvedPageSize + 1;
   const end = Math.min(page * resolvedPageSize, resolvedTotal);
-  const pages = useMemo(
-    () => getPaginationWindow(page, pageCount, maxButtons),
-    [page, pageCount, maxButtons]
+  const siblingCount = maxButtons >= 7 ? 2 : 1;
+  const items = useMemo(
+    () => getPaginationItems(page, pageCount, siblingCount),
+    [page, pageCount, siblingCount]
   );
 
   if (resolvedTotal === 0 || (hideWhenSinglePage && pageCount <= 1)) {
@@ -318,6 +434,7 @@ export function Pagination({
           <span className="pill pill--plain career-pagination__counter">
             {page} / {pageCount}
           </span>
+          {extraControls}
         </div>
 
         <div className="career-pagination__controls">
@@ -332,22 +449,28 @@ export function Pagination({
             <span>{previousLabel ?? "Previous"}</span>
           </button>
 
-          {!compact && (
+          {!compact && pageCount > 1 && (
             <div className="career-pagination__pages">
-              {pages.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`career-pagination__page${value === page ? " is-current" : ""}`}
-                  aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
-                  aria-current={value === page ? "page" : undefined}
-                  onClick={() => {
-                    if (value !== page) handlePageChange?.(value);
-                  }}
-                >
-                  {value}
-                </button>
-              ))}
+              {items.map((item) =>
+                typeof item === "string" ? (
+                  <span key={item} className="career-pagination__ellipsis" aria-hidden="true">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`career-pagination__page${item === page ? " is-current" : ""}`}
+                    aria-label={formatPageLabel ? formatPageLabel(item) : `Page ${item}`}
+                    aria-current={item === page ? "page" : undefined}
+                    onClick={() => {
+                      if (item !== page) handlePageChange?.(item);
+                    }}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
             </div>
           )}
 
@@ -361,6 +484,15 @@ export function Pagination({
             <span>{nextLabel ?? "Next"}</span>
             <ChevronRight size={15} aria-hidden="true" />
           </button>
+
+          {!compact && (
+            <PageJumpForm
+              currentPage={page}
+              pageCount={pageCount}
+              onJump={handlePageChange}
+              label={goToLabel}
+            />
+          )}
         </div>
       </nav>
     );
@@ -381,6 +513,7 @@ export function Pagination({
         )}
       </span>
       <div className="admin-pagination__controls">
+        {extraControls}
         <button
           type="button"
           className="btn btn--sm"
@@ -395,18 +528,24 @@ export function Pagination({
           )}
         </button>
         {!compact &&
-          pages.map((value) => (
-            <button
-              key={value}
-              type="button"
-              className={`admin-pagination__page${value === page ? " is-current" : ""}`}
-              onClick={() => handlePageChange?.(value)}
-              aria-current={value === page ? "page" : undefined}
-              aria-label={formatPageLabel ? formatPageLabel(value) : `Page ${value}`}
-            >
-              {value}
-            </button>
-          ))}
+          items.map((item) =>
+            typeof item === "string" ? (
+              <span key={item} className="admin-pagination__ellipsis" aria-hidden="true">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                className={`admin-pagination__page${item === page ? " is-current" : ""}`}
+                onClick={() => handlePageChange?.(item)}
+                aria-current={item === page ? "page" : undefined}
+                aria-label={formatPageLabel ? formatPageLabel(item) : `Page ${item}`}
+              >
+                {item}
+              </button>
+            )
+          )}
         <button
           type="button"
           className="btn btn--sm"
@@ -420,6 +559,14 @@ export function Pagination({
             </>
           )}
         </button>
+        {!compact && (
+          <PageJumpForm
+            currentPage={page}
+            pageCount={pageCount}
+            onJump={handlePageChange}
+            label={goToLabel}
+          />
+        )}
       </div>
     </nav>
   );

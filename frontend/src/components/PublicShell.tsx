@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAppearance } from "./AppearanceContext";
 import { useSession } from "./SessionContext";
+import { getDefaultRouteForUser } from "@/lib/authRouting";
 
 export function PublicShell({
   openJobsCount,
@@ -31,7 +32,7 @@ export function PublicShell({
   const { language, t } = usePublicLanguage();
   const pathname = usePathname();
   const { appearance, toggleTheme } = useAppearance();
-  const { user, openAuth, openAppearance, requestSignOut } = useSession();
+  const { user, openAppearance, requestSignOut } = useSession();
 
   const [stuck, setStuck] = useState(false);
   const navRef = useRef<HTMLElement | null>(null);
@@ -214,7 +215,7 @@ export function PublicShell({
             {user ? (
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Link
-                  href={user.portal_type === "candidate" ? "/portal" : "/"}
+                  href={getDefaultRouteForUser(user)}
                   className="mebtn"
                   title={t("Signed in as {email}", { email: user.email })}
                 >
@@ -248,20 +249,18 @@ export function PublicShell({
               </div>
             ) : (
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <button
-                  type="button"
+                <Link
+                  href="/register"
                   className="btn btn--sm pub-hide-xs"
-                  onClick={() => openAuth("register")}
                 >
                   <UserPlus size={14} strokeWidth={1.8} /> {t("Register")}
-                </button>
-                <button
-                  type="button"
+                </Link>
+                <Link
+                  href="/login"
                   className="btn btn--lime btn--sm"
-                  onClick={() => openAuth("login")}
                 >
                   {t("Sign in")}
-                </button>
+                </Link>
               </div>
             )}
           </div>

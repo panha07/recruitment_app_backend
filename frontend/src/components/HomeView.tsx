@@ -28,6 +28,7 @@ import { PublicJobCard } from "./PublicJobCard";
 import { PublicShell } from "./PublicShell";
 import { SearchableSelect } from "./SearchableSelect";
 import { useSession } from "./SessionContext";
+import { PublicJobListSkeleton } from "./Skeleton";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
 const HERO_QUICK_TAGS = [
@@ -81,8 +82,8 @@ export function HomeView() {
     clearSearchLabel: t("Clear search"),
   };
   const router = useRouter();
-  const { user, openAuth } = useSession();
-  const { jobs, appliedJobIds, loading, isLiveApi, applyingId, handleApply } =
+  const { user } = useSession();
+  const { jobs, appliedJobIds, loading, error, isLiveApi, applyingId, handleApply, reload } =
     usePublicJobsFeed();
 
   const [keyword, setKeyword] = useState("");
@@ -243,9 +244,7 @@ export function HomeView() {
             <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
               {loading
                 ? t("Checking open roles…")
-                : isLiveApi
-                ? t("{count} live positions", { count: jobs.length })
-                : t("{count} preview roles", { count: jobs.length })}
+                : t("{count} live positions", { count: jobs.length })}
             </span>
           </div>
 
@@ -343,7 +342,7 @@ export function HomeView() {
               <p className="muted">
                 {loading
                   ? t("Checking for open positions…")
-                  : t(isLiveApi ? "Showing {featured} of {total} live permanent openings" : "Showing {featured} of {total} preview permanent openings", { featured: featuredJobs.length, total: jobs.length })}
+                  : t("Showing {featured} of {total} live permanent openings", { featured: featuredJobs.length, total: jobs.length })}
               </p>
             </div>
             <Link href="/jobs" className="btn">
@@ -376,7 +375,16 @@ export function HomeView() {
           )}
 
           <div data-home-reveal>
-            {featuredJobs.length > 0 ? (
+            {loading ? (
+              <PublicJobListSkeleton count={3} layoutMode="grid" />
+            ) : error ? (
+              <div className="card" style={{ padding: 24, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <p className="muted">{error}</p>
+                <button type="button" className="btn btn--sm" onClick={() => void reload()}>
+                  {t("Retry")}
+                </button>
+              </div>
+            ) : featuredJobs.length > 0 ? (
               <div className="career-featured">
                 {featuredJobs.map((job) => (
                   <PublicJobCard
@@ -539,9 +547,9 @@ export function HomeView() {
               {user?.portal_type === "candidate" ? (
                 <Link href="/portal" className="btn">{t("Candidate portal")}</Link>
               ) : (
-                <button type="button" className="btn" onClick={() => openAuth("register")}>
+                <Link href="/register" className="btn">
                   {t("Create a candidate account")}
-                </button>
+                </Link>
               )}
             </div>
           </div>
@@ -555,9 +563,15 @@ export function HomeView() {
               {t("Coordinate hiring, from client relationships and job descriptions to interviews and placement guarantees.")}
             </p>
             <div className="career-job__actions" style={{ marginTop: 4 }}>
-              <button type="button" className="btn btn--lime" onClick={() => openAuth("login")}>
-                {t("Staff sign in")}
-              </button>
+              {user?.portal_type === "staff" ? (
+                <Link href="/admin/dashboard" className="btn btn--lime">
+                  {t("Open staff workspace")} <ArrowRight size={15} />
+                </Link>
+              ) : (
+                <Link href="/login?next=%2Fadmin%2Fdashboard" className="btn btn--lime">
+                  {t("Staff sign in")}
+                </Link>
+              )}
             </div>
           </div>
         </section>

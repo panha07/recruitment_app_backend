@@ -27,7 +27,6 @@ import {
   ClientItem,
   createInterview,
   DeletedInterviewItem,
-  DEMO_CLIENTS,
   fetchApplications,
   fetchClients,
   fetchDeletedInterviews,
@@ -56,6 +55,7 @@ import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { DataTable, DataTableColumn } from "./DataTable";
 import { DateTimePicker } from "./DateTimePicker";
 import { SearchableSelect } from "./SearchableSelect";
+import { Skeleton, TableSkeleton } from "./Skeleton";
 
 type InterviewTab = "calendar" | "all" | "scheduled" | "completed" | "cancelled" | "deleted";
 
@@ -82,112 +82,6 @@ const TYPE_LABELS: Record<string, string> = {
   phone: "Phone",
   onsite: "Onsite",
 };
-
-const DEMO_APPLICATIONS: KanbanApplication[] = [
-  {
-    id: 201,
-    candidate_id: 1,
-    candidate_name: "Sokha Meas",
-    job_id: 101,
-    client_id: 1,
-    client_name: "Wing Digital",
-    job_title: "Senior Full-Stack Engineer",
-    stage: "interviewing",
-  },
-  {
-    id: 202,
-    candidate_id: 2,
-    candidate_name: "Dara Chan",
-    job_id: 102,
-    client_id: 2,
-    client_name: "Mekong Cloud",
-    job_title: "Finance & FP&A Manager",
-    stage: "submitted",
-  },
-  {
-    id: 203,
-    candidate_id: 3,
-    candidate_name: "Bopha Keo",
-    job_id: 103,
-    client_id: 3,
-    client_name: "Bayon Retail",
-    job_title: "Product Designer",
-    stage: "interviewing",
-  },
-];
-
-function createSeedInterviews(): InterviewItem[] {
-  const base = new Date();
-  const atOffset = (days: number, hour: number, minute: number) => {
-    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days, hour, minute, 0, 0);
-    return d.toISOString();
-  };
-  return [
-    {
-      id: 901,
-      application_id: 201,
-      round_name: "technical",
-      interview_type: "online",
-      scheduled_at: atOffset(0, 9, 30),
-      timezone: "Asia/Phnom_Penh",
-      location_or_link: "https://meet.google.com/kindro-tech-901",
-      interviewer_names: ["Rithy Phan", "Vannak Sok"],
-      status: "scheduled",
-      result: "pending",
-      feedbacks: [],
-    },
-    {
-      id: 902,
-      application_id: 202,
-      round_name: "hr",
-      interview_type: "phone",
-      scheduled_at: atOffset(0, 14, 0),
-      timezone: "Asia/Phnom_Penh",
-      location_or_link: "+855 12 889 410",
-      interviewer_names: ["Sreyneang Ly"],
-      status: "scheduled",
-      result: "pending",
-      feedbacks: [],
-    },
-    {
-      id: 903,
-      application_id: 203,
-      round_name: "management",
-      interview_type: "onsite",
-      scheduled_at: atOffset(1, 10, 30),
-      timezone: "Asia/Phnom_Penh",
-      location_or_link: "Kindro HQ · Meeting Room B",
-      interviewer_names: ["Narith Kem", "Sreyneang Ly"],
-      status: "rescheduled",
-      result: "pending",
-      feedbacks: [],
-    },
-    {
-      id: 904,
-      application_id: 201,
-      round_name: "hr",
-      interview_type: "online",
-      scheduled_at: atOffset(-2, 11, 0),
-      timezone: "Asia/Phnom_Penh",
-      location_or_link: "https://meet.google.com/kindro-hr-904",
-      interviewer_names: ["Sreyneang Ly"],
-      status: "completed",
-      result: "passed",
-      feedbacks: [
-        {
-          id: 1,
-          interview_id: 904,
-          reviewer_user_id: 1,
-          score: 4.5,
-          recommendation: "pass",
-          comments: "Strong architecture depth and clear product ownership.",
-          is_internal: true,
-          created_at: atOffset(-2, 12, 15),
-        },
-      ],
-    },
-  ];
-}
 
 function toDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -248,16 +142,10 @@ export function InterviewsView({
   onShowToast: (message: string) => void;
   onInterviewsChanged?: () => void;
 }) {
-  const [interviews, setInterviews] = useState<InterviewItem[]>(() =>
-    isLiveConnected ? [] : createSeedInterviews()
-  );
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [deletedInterviews, setDeletedInterviews] = useState<DeletedInterviewItem[]>([]);
-  const [applications, setApplications] = useState<KanbanApplication[]>(() =>
-    isLiveConnected ? [] : DEMO_APPLICATIONS
-  );
-  const [clients, setClients] = useState<ClientItem[]>(() =>
-    isLiveConnected ? [] : DEMO_CLIENTS
-  );
+  const [applications, setApplications] = useState<KanbanApplication[]>([]);
+  const [clients, setClients] = useState<ClientItem[]>([]);
 
   const [tab, setTab] = useState<InterviewTab>("calendar");
   const [search, setSearch] = useState("");
@@ -1227,13 +1115,11 @@ export function InterviewsView({
             </header>
 
             {loading && interviews.length === 0 ? (
-              <EmptyState
-                variant="compact"
-                loading
-                icon={<Calendar size={18} strokeWidth={1.8} />}
-                title="Loading schedule…"
-                description="Syncing interviews."
-              />
+              <div role="status" aria-label="Loading schedule" style={{ display: "grid", gap: 10 }}>
+                <Skeleton style={{ width: "100%", height: 56 }} />
+                <Skeleton style={{ width: "100%", height: 56 }} />
+                <Skeleton style={{ width: "85%", height: 56 }} />
+              </div>
             ) : selectedDayEvents.length === 0 ? (
               <EmptyState
                 variant="compact"
@@ -1468,13 +1354,7 @@ export function InterviewsView({
 
           <div className="table-wrap">
             {loading && interviews.length === 0 && tab !== "deleted" ? (
-              <EmptyState
-                variant="table"
-                loading
-                icon={<Calendar size={20} strokeWidth={1.8} />}
-                title="Loading interviews…"
-                description="Fetching schedule and candidate applications."
-              />
+              <TableSkeleton rows={5} columns={6} label="Loading interviews…" />
             ) : tab === "deleted" ? (
               <DataTable
                 columns={deletedColumns}

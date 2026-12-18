@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorageItem, removeLegacyStorageKeys } from "@/lib/localStore";
 
 export interface AppearancePreset {
   id: string;
@@ -52,8 +53,6 @@ export const DEFAULT_APPEARANCE: AppearanceState = {
   motion: "full",
 };
 
-const STORAGE_KEY = "kindro:appearance";
-
 interface AppearanceContextValue {
   appearance: AppearanceState;
   setAppearance: React.Dispatch<React.SetStateAction<AppearanceState>>;
@@ -103,7 +102,10 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     let active = true;
     Promise.resolve().then(() => {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = readMigratedStorageItem(
+          STORAGE_KEYS.appearance,
+          LEGACY_STORAGE_KEYS.appearance
+        );
         if (raw && active) {
           setAppearance({ ...DEFAULT_APPEARANCE, ...JSON.parse(raw) });
         }
@@ -119,7 +121,8 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     if (!appearanceLoaded) return;
     syncDocumentAppearance(appearance);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
+      localStorage.setItem(STORAGE_KEYS.appearance, JSON.stringify(appearance));
+      removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.appearance);
     } catch {
       // ignore storage errors
     }

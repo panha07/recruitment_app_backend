@@ -12,10 +12,11 @@ import {
   uploadClientAsset,
   updateClient,
 } from "@/lib/api";
-import { readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
 import { DraftNotice, EmptyState, FilterTabs, FilterToolbar, PageHeader, ResumeDraftButton } from "./AdminListControls";
 import { SearchableSelect } from "./SearchableSelect";
 import { AdminPagination, usePagination } from "./AdminPagination";
+import { CardGridSkeleton } from "./Skeleton";
 
 const EMPTY_CONTACT: ClientContactItem = { name: "", title: "", phone: "", is_primary: true };
 const EMPTY_FORM: ClientCreatePayload = {
@@ -91,7 +92,7 @@ export function ClientsView({
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "agreement" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const clientDraftKey = `kindro:client-create-draft:${getStoredUser()?.id ?? "guest"}`;
+  const clientDraftKey = STORAGE_KEYS.clientDraft(getStoredUser()?.id);
   const [draftRestored, setDraftRestored] = useState(false);
   const hasSavedDraft = useLocalDraftPresence<ClientDraft>(
     clientDraftKey,
@@ -344,16 +345,12 @@ export function ClientsView({
             }
             pagination={clientPagination}
           />
+          {loading && clients.length === 0 ? (
+            <CardGridSkeleton count={6} label="Loading clients…" />
+          ) : (
           <section className="admin-card-grid" aria-label="Client accounts" aria-busy={loading}>
             {filteredClients.length === 0 ? (
-              loading ? (
-                <EmptyState
-                  loading
-                  icon={<Building2 size={20} strokeWidth={1.8} />}
-                  title="Loading clients…"
-                  description="Syncing client accounts from your workspace."
-                />
-              ) : search || statusFilter !== "all" || industryFilter !== "all" ? (
+              search || statusFilter !== "all" || industryFilter !== "all" ? (
                 <EmptyState
                   icon={<Building2 size={20} strokeWidth={1.8} />}
                   title={
@@ -434,6 +431,7 @@ export function ClientsView({
               </article>
             ))}
           </section>
+          )}
         </>
       )}
 

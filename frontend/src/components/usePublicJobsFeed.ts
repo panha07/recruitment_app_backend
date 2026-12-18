@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DEMO_PUBLIC_JOBS,
   PublicJobItem,
   fetchCandidateApplications,
   fetchPublicJobs,
@@ -14,12 +13,13 @@ export function usePublicJobsFeed(filters?: {
   district?: string;
 }) {
   const { user, showToast } = useSession();
-  const [jobs, setJobs] = useState<PublicJobItem[]>(DEMO_PUBLIC_JOBS);
+  const [jobs, setJobs] = useState<PublicJobItem[]>([]);
   const [appliedForUser, setAppliedForUser] = useState<{
     userId: number;
     ids: Set<number>;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isLiveApi, setIsLiveApi] = useState(false);
   const [applyTarget, setApplyTarget] = useState<PublicJobItem | null>(null);
 
@@ -29,6 +29,7 @@ export function usePublicJobsFeed(filters?: {
   const loadJobs = useCallback(async () => {
     await Promise.resolve();
     setLoading(true);
+    setError(null);
     try {
       const res = await fetchPublicJobs({
         province_city: provinceFilter && provinceFilter !== "all" ? provinceFilter : undefined,
@@ -36,9 +37,10 @@ export function usePublicJobsFeed(filters?: {
       });
       setJobs(res.items || []);
       setIsLiveApi(true);
-    } catch {
-      setJobs(DEMO_PUBLIC_JOBS);
+    } catch (err) {
+      setJobs([]);
       setIsLiveApi(false);
+      setError(err instanceof Error ? err.message : "Could not load open positions.");
     } finally {
       setLoading(false);
     }
@@ -53,12 +55,14 @@ export function usePublicJobsFeed(filters?: {
       .then((res) => {
         if (!active) return;
         setJobs(res.items || []);
+        setError(null);
         setIsLiveApi(true);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        setJobs(DEMO_PUBLIC_JOBS);
+        setJobs([]);
         setIsLiveApi(false);
+        setError(err instanceof Error ? err.message : "Could not load open positions.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -81,7 +85,7 @@ export function usePublicJobsFeed(filters?: {
         });
       })
       .catch(() => {
-        // Ignore if backend is offline or demo mode
+        // Application state is optional on public job listings.
       });
     return () => {
       active = false;
@@ -126,6 +130,7 @@ export function usePublicJobsFeed(filters?: {
     jobs,
     appliedJobIds,
     loading,
+    error,
     isLiveApi,
     applyingId: null as number | null,
     applyTarget,

@@ -1,16 +1,83 @@
 import { useSyncExternalStore } from "react";
 
-const LOCAL_STORE_EVENT = "kindro:local-store";
+const LOCAL_STORE_EVENT = "app:local-store";
+
+export const STORAGE_KEYS = {
+  authToken: "auth.access_token",
+  authUser: "auth.user",
+  appearance: "ui.appearance",
+  locale: "ui.locale",
+  workspaceTasks: "workspace.tasks",
+  workspaceNotifications: "workspace.notifications",
+  workspaceJobs: "workspace.jobs",
+  jobDraft: (userId?: number | string | null) => `draft.job.${userId ?? "guest"}`,
+  clientDraft: (userId?: number | string | null) => `draft.client.${userId ?? "guest"}`,
+  candidateDraft: (userId?: number | string | null) => `draft.candidate.${userId ?? "guest"}`,
+} as const;
+
+export const LEGACY_STORAGE_KEYS = {
+  authToken: ["kindro.auth.access_token", "kindro:token"],
+  authUser: ["kindro.auth.user", "kindro:user"],
+  appearance: ["kindro.ui.appearance", "kindro:appearance"],
+  locale: ["kindro.ui.locale", "kindro:public-language"],
+  workspaceTasks: ["kindro.workspace.tasks", "kindro:demo-tasks:v1"],
+  workspaceNotifications: ["kindro.workspace.notifications", "kindro:demo-notifications:v1"],
+  workspaceJobs: ["kindro.workspace.jobs", "kindro:demo-jobs:v1"],
+} as const;
 
 function notifyLocalStore(key: string): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(LOCAL_STORE_EVENT, { detail: { key } }));
 }
 
-export function readLocalJson<T>(key: string): T | null {
+function normalizeLegacyKeys(legacyKeys?: string | readonly string[]): readonly string[] {
+  if (!legacyKeys) return [];
+  return typeof legacyKeys === "string" ? [legacyKeys] : legacyKeys;
+}
+
+export function removeLegacyStorageKeys(legacyKeys?: string | readonly string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const legacyKey of normalizeLegacyKeys(legacyKeys)) {
+      window.localStorage.removeItem(legacyKey);
+    }
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
+
+export function readMigratedStorageItem(
+  key: string,
+  legacyKeys?: string | readonly string[]
+): string | null {
   if (typeof window === "undefined") return null;
   try {
-    const value = window.localStorage.getItem(key);
+    const current = window.localStorage.getItem(key);
+    if (current !== null) {
+      removeLegacyStorageKeys(legacyKeys);
+      return current;
+    }
+    for (const legacyKey of normalizeLegacyKeys(legacyKeys)) {
+      const legacy = window.localStorage.getItem(legacyKey);
+      if (legacy !== null) {
+        window.localStorage.setItem(key, legacy);
+        removeLegacyStorageKeys(legacyKeys);
+        return legacy;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function readLocalJson<T>(
+  key: string,
+  legacyKeys?: string | readonly string[]
+): T | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = readMigratedStorageItem(key, legacyKeys);
     return value ? (JSON.parse(value) as T) : null;
   } catch {
     return null;

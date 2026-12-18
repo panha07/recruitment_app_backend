@@ -737,3 +737,284 @@ def seed_demo_data() -> dict[str, int]:
         "candidates": Candidate.query.count(),
         "applications": Application.query.count(),
     }
+
+
+_BULK_JOB_TEMPLATES: tuple[dict[str, object], ...] = (
+    {
+        "department": "Tech & Engineering",
+        "roles": (
+            "Backend Engineer (Python / Flask)",
+            "Full-Stack Engineer (Next.js / TypeScript)",
+            "DevOps & Cloud Platform Engineer",
+            "Mobile Engineer (Flutter / React Native)",
+            "QA Automation Engineer",
+            "Data Engineer (PostgreSQL / ETL)",
+        ),
+        "skills": ("Python", "TypeScript", "PostgreSQL", "Docker", "REST APIs", "CI/CD"),
+        "salary_band": (1200.0, 2800.0),
+    },
+    {
+        "department": "Product & Design",
+        "roles": (
+            "Product Designer (Design Systems)",
+            "UX Researcher & Journey Strategist",
+            "Technical Product Manager",
+            "UI/UX Designer (Mobile & Web)",
+        ),
+        "skills": ("Figma", "Design Systems", "User Research", "Prototyping", "Product Strategy"),
+        "salary_band": (1000.0, 2400.0),
+    },
+    {
+        "department": "Sales & Business Development",
+        "roles": (
+            "Enterprise B2B Sales Executive",
+            "Key Account Manager",
+            "Business Development Lead",
+            "Partnership & Channel Specialist",
+        ),
+        "skills": ("B2B Sales", "Account Management", "CRM", "Negotiation", "Proposal Writing"),
+        "salary_band": (800.0, 2000.0),
+    },
+    {
+        "department": "Marketing & Growth",
+        "roles": (
+            "Digital Marketing Specialist",
+            "Performance & Paid Media Manager",
+            "Brand & Content Strategist",
+            "SEO & Growth Analyst",
+        ),
+        "skills": ("Digital Marketing", "SEO", "Content Strategy", "Analytics", "Paid Social"),
+        "salary_band": (700.0, 1750.0),
+    },
+    {
+        "department": "Finance & Accounting",
+        "roles": (
+            "Financial Controller",
+            "Senior Tax & Compliance Accountant",
+            "FP&A Analyst",
+            "Accounts Receivable & Billing Specialist",
+        ),
+        "skills": ("IFRS", "Tax Compliance", "Budgeting", "ERP", "Financial Modeling"),
+        "salary_band": (900.0, 2600.0),
+    },
+    {
+        "department": "Human Resources",
+        "roles": (
+            "HR Business Partner",
+            "Talent Acquisition Specialist",
+            "Compensation & Benefits Lead",
+            "People Operations Coordinator",
+        ),
+        "skills": ("Talent Acquisition", "Employee Relations", "Payroll", "HRIS", "Labor Law"),
+        "salary_band": (750.0, 1900.0),
+    },
+    {
+        "department": "Operations & Supply Chain",
+        "roles": (
+            "Supply Chain Operations Lead",
+            "Logistics & Warehouse Coordinator",
+            "Procurement Specialist",
+            "Fleet & Dispatch Supervisor",
+        ),
+        "skills": ("Supply Chain", "Vendor SLA", "Inventory", "Procurement", "Excel"),
+        "salary_band": (800.0, 2100.0),
+    },
+    {
+        "department": "Customer Support",
+        "roles": (
+            "Customer Success Manager",
+            "Technical Support Specialist",
+            "Client Onboarding Coordinator",
+        ),
+        "skills": ("Customer Success", "CRM", "SLA Management", "Troubleshooting"),
+        "salary_band": (550.0, 1300.0),
+    },
+    {
+        "department": "Healthcare & Medical",
+        "roles": (
+            "Clinic Operations Coordinator",
+            "Medical Affairs Officer",
+            "Registered Pharmacist",
+        ),
+        "skills": ("Healthcare Operations", "Regulatory Compliance", "Patient Care", "QA"),
+        "salary_band": (850.0, 2100.0),
+    },
+    {
+        "department": "Hospitality & F&B",
+        "roles": (
+            "Hotel Operations Manager",
+            "F&B Outlet Supervisor",
+            "Guest Experience Lead",
+        ),
+        "skills": ("Hospitality", "F&B Operations", "Staff Scheduling", "Service Excellence"),
+        "salary_band": (650.0, 1800.0),
+    },
+    {
+        "department": "Legal & Compliance",
+        "roles": (
+            "Corporate Legal Counsel",
+            "AML & Regulatory Compliance Officer",
+            "Contract Specialist",
+        ),
+        "skills": ("Contract Review", "Corporate Law", "AML", "Risk Assessment"),
+        "salary_band": (1100.0, 2700.0),
+    },
+    {
+        "department": "Construction & Real Estate",
+        "roles": (
+            "Civil Site Engineer",
+            "Quantity Surveyor",
+            "Commercial Property Manager",
+        ),
+        "skills": ("AutoCAD", "Project Management", "Cost Estimation", "Site Supervision"),
+        "salary_band": (950.0, 2300.0),
+    },
+)
+
+
+def seed_bulk_jobs(count: int = 500) -> dict[str, int]:
+    """Idempotently seed `count` realistic job records for load, filter, and pagination testing."""
+    count = max(1, int(count))
+    seed_demo_data()
+
+    admin_user = User.query.filter_by(email="admin@agency.local").first()
+    recruiter_user = User.query.filter_by(email="recruiter@agency.local").first()
+    actor_id = admin_user.id if admin_user else None
+
+    extra_locations = (
+        ("Phnom Penh", "Sen Sok", "Russian Federation Blvd, Sen Sok"),
+        ("Phnom Penh", "Boeung Keng Kang", "Street 51, BKK1"),
+        ("Battambang", "Krong Battambang", "National Road 5, Central Hub"),
+        ("Kandal", "Ta Khmau", "Riverside Commercial District"),
+    )
+    for province_city, district, address_detail in extra_locations:
+        if Location.query.filter_by(province_city=province_city, district=district).first() is None:
+            db.session.add(
+                Location(
+                    province_city=province_city,
+                    district=district,
+                    address_detail=address_detail,
+                    is_active=True,
+                )
+            )
+    db.session.flush()
+
+    locations = Location.query.filter_by(is_active=True).order_by(Location.id.asc()).all()
+    clients = Client.query.order_by(Client.id.asc()).all()
+    agreements_by_client: dict[int, Agreement] = {}
+    for agr in Agreement.query.filter_by(is_current=True).order_by(Agreement.id.asc()).all():
+        agreements_by_client.setdefault(agr.client_id, agr)
+    valid_clients = [c for c in clients if c.id in agreements_by_client]
+    if not valid_clients or not locations:
+        raise RuntimeError("Baseline clients, agreements, and locations are required before seeding jobs.")
+
+    existing_codes = {code for (code,) in db.session.query(Job.job_code).all()}
+    seniorities = ("Junior", "Mid-Level", "Senior", "Lead", "Principal", "Manager")
+    employment_types = ("full_time", "full_time", "full_time", "contract", "part_time")
+    priorities = ("low", "medium", "medium", "high", "urgent")
+    statuses = (
+        "open",
+        "open",
+        "open",
+        "open",
+        "open",
+        "open",
+        "in_progress",
+        "in_progress",
+        "pending_approval",
+        "draft",
+        "offline",
+    )
+    education_levels = ("bachelor", "bachelor", "master", "associate")
+    today = date.today()
+    now_utc = datetime.now(timezone.utc)
+
+    new_jobs: list[Job] = []
+    for idx in range(count):
+        job_code = f"JOB-2026-{1001 + idx:04d}"
+        if job_code in existing_codes:
+            continue
+
+        tpl = _BULK_JOB_TEMPLATES[idx % len(_BULK_JOB_TEMPLATES)]
+        roles = tpl["roles"]
+        skills = tpl["skills"]
+        min_band, max_band = tpl["salary_band"]  # type: ignore[misc]
+        department = str(tpl["department"])
+        role_title = str(roles[(idx // len(_BULK_JOB_TEMPLATES)) % len(roles)])  # type: ignore[index]
+        seniority = seniorities[idx % len(seniorities)]
+        title = f"{seniority} {role_title}"
+
+        client = valid_clients[idx % len(valid_clients)]
+        agreement = agreements_by_client[client.id]
+        loc = locations[idx % len(locations)]
+        status = statuses[idx % len(statuses)]
+        is_public = status in ("open", "in_progress")
+        exp_years = (idx % 7) + (1 if seniority in ("Senior", "Lead", "Principal", "Manager") else 0)
+        salary_min = round(float(min_band) + (idx % 5) * 100.0, 2)
+        salary_max = round(max(salary_min + 400.0, float(max_band) + (idx % 4) * 150.0), 2)
+        skill_list = list(skills[: 3 + (idx % max(1, len(skills) - 2))])  # type: ignore[index]
+        lang_skills = (
+            [{"language": "Khmer", "level": "Native"}, {"language": "English", "level": "Fluent"}]
+            if idx % 3 != 0
+            else [{"language": "English", "level": "Fluent"}]
+        )
+
+        job = Job(
+            job_code=job_code,
+            client_id=client.id,
+            agreement_id=agreement.id,
+            title=title[:180],
+            department=department,
+            employment_type=employment_types[idx % len(employment_types)],
+            headcount=1 + (idx % 3),
+            salary_min=salary_min,
+            salary_max=salary_max,
+            currency="USD",
+            location_id=loc.id,
+            province_city=loc.province_city,
+            district=loc.district,
+            address_detail=loc.address_detail,
+            location=f"{loc.province_city} · {loc.district}",
+            experience_years=exp_years,
+            gender="both",
+            education_level=education_levels[idx % len(education_levels)],
+            language_skills_json=lang_skills,
+            required_skills_json=skill_list,
+            priority=priorities[idx % len(priorities)],
+            deadline=today + timedelta(days=14 + (idx % 60)),
+            description=(
+                f"Join {client.name} in {loc.province_city} as {title} within the {department} team.\n\n"
+                "Job Requirements:\n"
+                f"- {exp_years}+ years of relevant experience in {department}\n"
+                f"- Practical proficiency with {', '.join(skill_list)}\n"
+                "- Strong cross-functional communication and ownership"
+            ),
+            status=status,
+            is_public=is_public,
+            created_by_id=actor_id,
+            approved_by_id=actor_id if status in ("open", "in_progress", "offline") else None,
+            approved_at=now_utc if status in ("open", "in_progress", "offline") else None,
+        )
+        new_jobs.append(job)
+
+    if new_jobs:
+        db.session.add_all(new_jobs)
+        db.session.flush()
+        if recruiter_user is not None:
+            db.session.add_all(
+                [
+                    JobAssignment(
+                        job_id=job.id,
+                        user_id=recruiter_user.id,
+                        assignment_role="recruiter",
+                        assigned_by_id=actor_id,
+                    )
+                    for job in new_jobs
+                ]
+            )
+    db.session.commit()
+    return {
+        "created": len(new_jobs),
+        "total_jobs": Job.query.count(),
+        "public_jobs": Job.query.filter_by(is_public=True).count(),
+    }

@@ -1,20 +1,38 @@
 "use client";
 
-import { JobIcon } from "@/components/JobIcon";
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LogIn, UserCheck } from "lucide-react";
+import { JobIcon } from "@/components/JobIcon";
 import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { PublicShell } from "@/components/PublicShell";
 import { useSession } from "@/components/SessionContext";
 
 export default function PortalPage() {
-  const { user, openAuth } = useSession();
+  const router = useRouter();
+  const { user } = useSession();
+
+  useEffect(() => {
+    if (user?.portal_type === "staff") {
+      router.replace("/admin/dashboard");
+    }
+  }, [router, user]);
 
   if (user?.portal_type === "candidate") {
     return (
       <PublicShell>
         <CandidatePortalView user={user} />
+      </PublicShell>
+    );
+  }
+
+  if (user?.portal_type === "staff") {
+    return (
+      <PublicShell>
+        <div className="pub-wrap" style={{ paddingTop: 28 }}>
+          <div className="card">Redirecting to staff workspace...</div>
+        </div>
       </PublicShell>
     );
   }
@@ -45,12 +63,12 @@ export default function PortalPage() {
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-            <button type="button" className="btn btn--primary" onClick={() => openAuth("login")}>
+            <Link href="/login?next=%2Fportal" className="btn btn--primary">
               <LogIn size={15} strokeWidth={1.8} /> Sign in as Candidate
-            </button>
-            <button type="button" className="btn" onClick={() => openAuth("register")}>
+            </Link>
+            <Link href="/register?next=%2Fportal" className="btn">
               Create Candidate Account
-            </button>
+            </Link>
             <Link href="/jobs" className="btn">
               <JobIcon size={15} /> Browse Open Jobs
             </Link>

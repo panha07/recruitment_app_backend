@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import {
   AuthUser,
@@ -8,6 +9,7 @@ import {
   getStoredToken,
   getStoredUser,
 } from "@/lib/api";
+import { resolvePostAuthRedirect } from "@/lib/authRouting";
 import { AuthModal } from "./AuthModal";
 import { AppearanceDrawer } from "./AppearanceDrawer";
 import { ConfirmModal } from "./ConfirmModal";
@@ -16,6 +18,7 @@ interface SessionContextValue {
   user: AuthUser | null;
   hasToken: boolean;
   setUser: React.Dispatch<React.SetStateAction<AuthUser | null>>;
+  syncSessionFromStorage: (hasTok: boolean) => void;
   openAuth: (mode?: "login" | "register") => void;
   openAppearance: () => void;
   requestSignOut: () => void;
@@ -26,6 +29,7 @@ interface SessionContextValue {
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [hasToken, setHasToken] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -56,6 +60,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const syncSessionFromStorage = useCallback((hasTok: boolean) => {
+    setHasToken(hasTok);
+  }, []);
+
   const openAuth = useCallback((mode: "login" | "register" = "login") => {
     setAuthMode(mode);
     setAuthOpen(true);
@@ -70,7 +78,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setHasToken(false);
     showToast("Signed out");
-  }, [showToast]);
+    const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+    if (
+      currentPath === "/portal" ||
+      currentPath.startsWith("/portal/") ||
+      currentPath === "/admin" ||
+      currentPath.startsWith("/admin/")
+    ) {
+      router.replace("/login");
+    }
+  }, [router, showToast]);
 
   const requestSignOut = useCallback(() => {
     setSignOutConfirmOpen(true);
@@ -82,6 +99,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         user,
         hasToken,
         setUser,
+        syncSessionFromStorage,
         openAuth,
         openAppearance,
         requestSignOut,
@@ -106,6 +124,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             setUser(loggedInUser);
             setHasToken(Boolean(getStoredToken()));
             showToast(`Signed in as ${loggedInUser.full_name}`);
+            const currentPath = typeof window !== "undefined" ? window.location.pathname : "/";
+            const target = resolvePostAuthRedirect(loggedInUser, currentPath);
+            if (target) {
+              router.push(target);
+            }
           }}
         />
       )}

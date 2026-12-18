@@ -17,12 +17,13 @@ import {
   updateCandidate,
   uploadCandidateDocument,
 } from "@/lib/api";
-import { readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
 import { BulkActionBar, DraftNotice, EmptyState, FilterToolbar, PageHeader, ResumeDraftButton, SelectCheckbox, useSelection } from "./AdminListControls";
 import { ConfirmModal, ConfirmTone } from "./ConfirmModal";
 import { DataTable, DataTableColumn } from "./DataTable";
 import { SearchableSelect } from "./SearchableSelect";
 import { AdminPagination, usePagination } from "./AdminPagination";
+import { TableSkeleton } from "./Skeleton";
 
 const EMPTY_FORM: CandidatePayload = {
   full_name: "",
@@ -82,7 +83,7 @@ export function CandidatesView({
     run: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const candidateDraftKey = `kindro:candidate-create-draft:${getStoredUser()?.id ?? "guest"}`;
+  const candidateDraftKey = STORAGE_KEYS.candidateDraft(getStoredUser()?.id);
   const [draftRestored, setDraftRestored] = useState(false);
   const hasSavedDraft = useLocalDraftPresence<CandidateDraft>(
     candidateDraftKey,
@@ -447,7 +448,7 @@ export function CandidatesView({
                 className="btn btn--sm"
                 onClick={() =>
                   void downloadCandidateDocument(
-                    latestCv.download_url || `/api/v1/candidates/${candidate.id}/documents/${latestCv.id}/download`,
+                    latestCv.download_url || `/candidates/${candidate.id}/documents/${latestCv.id}/download`,
                     latestCv.filename || "candidate_cv.pdf"
                   ).catch((err) => setError(err instanceof Error ? err.message : "Could not download CV"))
                 }
@@ -560,13 +561,7 @@ export function CandidatesView({
 
         <div className="table-wrap">
           {loading && candidates.length === 0 && !showDeleted ? (
-            <EmptyState
-              variant="table"
-              loading
-              icon={<UserRound size={20} strokeWidth={1.8} />}
-              title="Loading candidates…"
-              description="Fetching talent pool profiles."
-            />
+            <TableSkeleton rows={5} columns={6} label="Loading candidates…" />
           ) : showDeleted ? (
             <DataTable
               columns={deletedCandidateColumns}
@@ -700,7 +695,7 @@ export function CandidatesView({
                         onClick={() => {
                           const doc = editing.documents!.find((d) => d.doc_type === "cv") ?? editing.documents![0];
                           void downloadCandidateDocument(
-                            doc.download_url || `/api/v1/candidates/${editing.id}/documents/${doc.id}/download`,
+                            doc.download_url || `/candidates/${editing.id}/documents/${doc.id}/download`,
                             doc.filename || "candidate_cv.pdf"
                           ).catch((err) => setError(err instanceof Error ? err.message : "Could not download CV"));
                         }}

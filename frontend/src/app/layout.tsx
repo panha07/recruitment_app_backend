@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 const appearanceBootScript = `
 (function() {
   try {
-    var raw = localStorage.getItem('kindro:appearance');
+    var raw = localStorage.getItem('ui.appearance') || localStorage.getItem('kindro.ui.appearance') || localStorage.getItem('kindro:appearance');
     if (!raw) return;
     var a = JSON.parse(raw);
     var d = document.documentElement;

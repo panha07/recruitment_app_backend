@@ -3,11 +3,10 @@
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Kanban, LogIn, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
 import { PipelineView } from "@/components/PipelineView";
-import { CandidatePortalView } from "@/components/CandidatePortalView";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
@@ -19,13 +18,10 @@ import { BlogManagementView } from "@/components/BlogManagementView";
 import { InterviewsView } from "@/components/InterviewsView";
 import { SettingsView } from "@/components/SettingsView";
 import { PublicShell } from "@/components/PublicShell";
-import { readLocalJson, writeLocalJson } from "@/lib/localStore";
+import { DashboardSkeleton } from "@/components/Skeleton";
+import { resolvePostAuthRedirect } from "@/lib/authRouting";
 import {
   AuthUser,
-  DEMO_DASHBOARD,
-  DEMO_NOTIFICATIONS,
-  DEMO_SCHEDULE_ITEMS,
-  DEMO_TASKS,
   InterviewItem,
   KanbanApplication,
   ScheduleEvent,
@@ -45,8 +41,28 @@ import {
   updateTaskStatus,
 } from "@/lib/api";
 
-const DEMO_TASKS_STORAGE_KEY = "kindro:demo-tasks:v1";
-const DEMO_NOTIFICATIONS_STORAGE_KEY = "kindro:demo-notifications:v1";
+const EMPTY_DASHBOARD: DashboardResponse = {
+  scope: { client_id: null, recruiter_id: null, date_from: null, date_to: null },
+  kpis: {
+    active_clients: 0,
+    open_vacancies: 0,
+    total_candidates: 0,
+    active_applications: 0,
+    successful_placements: 0,
+    active_guarantees: 0,
+    billed_revenue: 0,
+    collected_revenue: 0,
+    outstanding_payments: 0,
+    total_commissions: 0,
+    total_expenses: 0,
+  },
+  funnel: {},
+  conversion_rates: {
+    submission_to_interview_pct: 0,
+    offer_acceptance_pct: 0,
+  },
+  monthly_revenue: [],
+};
 
 function SectionPlaceholder({
   section,
@@ -220,7 +236,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authInitialMode, setAuthInitialMode] = useState<"login" | "register">("login");
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -229,27 +244,12 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [isLiveConnected, setIsLiveConnected] = useState(false);
   const [dashboardData, setDashboardData] =
-    useState<DashboardResponse>(DEMO_DASHBOARD);
-  const [tasks, setTasks] = useState<TaskItem[]>(DEMO_TASKS);
-  const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>(DEMO_SCHEDULE_ITEMS);
-  const [notifications, setNotifications] =
-    useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
-  const [demoStorageReady, setDemoStorageReady] = useState(false);
+    useState<DashboardResponse>(EMPTY_DASHBOARD);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    const savedTasks = readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY);
-    const savedNotifications = readLocalJson<NotificationItem[]>(DEMO_NOTIFICATIONS_STORAGE_KEY);
-    if (Array.isArray(savedTasks)) setTasks(savedTasks);
-    if (Array.isArray(savedNotifications)) setNotifications(savedNotifications);
-    setDemoStorageReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!demoStorageReady || isLiveConnected) return;
-    writeLocalJson(DEMO_TASKS_STORAGE_KEY, tasks);
-    writeLocalJson(DEMO_NOTIFICATIONS_STORAGE_KEY, notifications);
-  }, [demoStorageReady, isLiveConnected, notifications, tasks]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -266,9 +266,11 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     const token = getStoredToken();
     if (!token) {
       setIsLiveConnected(false);
+      setDashboardLoading(false);
       return;
     }
 
+    setDashboardLoading(true);
     try {
       const recruiterId =
         filterVal !== "all" ? Number(filterVal) || undefined : undefined;
@@ -287,6 +289,8 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     } catch {
       // Authentication is verified separately through /auth/me. A dashboard
       // metrics failure should not make every workspace view look signed out.
+    } finally {
+      setDashboardLoading(false);
     }
   }, []);
 
@@ -384,45 +388,38 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     clearAuthSession();
     setUser(null);
     setIsLiveConnected(false);
-    setDashboardData(DEMO_DASHBOARD);
-    setTasks(readLocalJson<TaskItem[]>(DEMO_TASKS_STORAGE_KEY) ?? DEMO_TASKS);
-    setScheduleEvents(DEMO_SCHEDULE_ITEMS);
-    setNotifications(
-      readLocalJson<NotificationItem[]>(DEMO_NOTIFICATIONS_STORAGE_KEY) ?? DEMO_NOTIFICATIONS
-    );
-    showToast("Signed out · Switched to demo showcase");
+    setDashboardData(EMPTY_DASHBOARD);
+    setTasks([]);
+    setScheduleEvents([]);
+    setNotifications([]);
+    showToast("Signed out");
+    router.replace("/login");
   };
+
+  useEffect(() => {
+    if (!sessionLoaded) return;
+    if (!user) {
+      const nextTarget = pathname && pathname.startsWith("/admin") ? pathname : "/admin/dashboard";
+      router.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
+      return;
+    }
+    if (user.portal_type === "candidate") {
+      router.replace("/portal");
+    }
+  }, [pathname, router, sessionLoaded, user]);
 
   return (
     <>
-      {!sessionLoaded ? (
+      {!sessionLoaded || !user || user.portal_type === "candidate" ? (
         <PublicShell>
           <div className="pub-wrap" style={{ paddingTop: 28 }}>
-            <div className="card">Loading your workspace...</div>
-          </div>
-        </PublicShell>
-      ) : user?.portal_type === "candidate" ? (
-        <PublicShell>
-          <CandidatePortalView user={user} />
-        </PublicShell>
-      ) : !user ? (
-        <PublicShell>
-          <div className="pub-wrap" style={{ paddingTop: 28, paddingBottom: 48 }}>
-            <section className="card" style={{ maxWidth: 620, margin: "0 auto", display: "grid", gap: 16 }}>
-              <div>
-                <span className="pill pill--plain">Kindro Talent Workspace</span>
-                <h1 style={{ font: "600 var(--fs-3xl)/1.1 var(--font-head)", marginTop: 12 }}>Sign in to manage your workspace</h1>
-                <p className="muted">The dashboard is available to authenticated team members. You can still browse public jobs and learn about our services.</p>
+            {!sessionLoaded ? (
+              <DashboardSkeleton />
+            ) : (
+              <div className="card">
+                {!user ? "Redirecting to sign in..." : "Redirecting to Candidate Portal..."}
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                <button type="button" className="btn btn--primary" onClick={() => { setAuthInitialMode("login"); setAuthOpen(true); }}>
-                  <LogIn size={15} /> Sign in
-                </button>
-                <button type="button" className="btn" onClick={() => { setAuthInitialMode("register"); setAuthOpen(true); }}>
-                  <UserPlus size={15} /> Register
-                </button>
-              </div>
-            </section>
+            )}
           </div>
         </PublicShell>
       ) : user.portal_type !== "staff" ? (
@@ -479,6 +476,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           ) : activeSection === "dashboard" ? (
             <DashboardView
               data={dashboardData}
+              loading={dashboardLoading}
               tasks={tasks}
               scheduleEvents={scheduleEvents}
               isLiveConnected={isLiveConnected}
@@ -493,8 +491,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
                 if (isLiveConnected) {
                   void loadLiveDashboard(recruiterFilter);
                   showToast("Metrics synced with Flask API");
-                } else {
-                  showToast("Showcase metrics refreshed");
                 }
               }}
               onNavigate={navigateToSection}
@@ -502,7 +498,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
             />
           ) : activeSection === "jobs" ? (
             <JobsView
-              key={isLiveConnected ? "live-jobs" : "demo-jobs"}
               isLiveConnected={isLiveConnected}
               onShowToast={showToast}
               onOpenAuth={() => setAuthOpen(true)}
@@ -542,22 +537,25 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       />
 
       <AuthModal
-        key={authInitialMode}
         open={authOpen}
-        initialMode={authInitialMode}
+        initialMode="login"
         onClose={() => setAuthOpen(false)}
         onSuccess={(loggedInUser) => {
           setCanManageBlog(false);
           setSessionLoaded(false);
           setSessionRevision((revision) => revision + 1);
           showToast(`Connected as ${loggedInUser.full_name}`);
+          const target = resolvePostAuthRedirect(loggedInUser, pathname);
+          if (target) {
+            router.replace(target);
+          }
         }}
       />
 
       <ConfirmModal
         open={signOutConfirmOpen}
         title="Sign out of Kindro Talent?"
-        description="Your live Flask API session token will be cleared and the dashboard will switch back to demo preview data."
+        description="Your current session token will be cleared on this browser."
         confirmLabel="Sign out"
         tone="warn"
         icon="alert"

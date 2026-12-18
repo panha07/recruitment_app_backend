@@ -4282,6 +4282,61 @@ input, select, textarea {
   box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 20%, transparent);
 }
 
+.career-pagination__ellipsis,
+.admin-pagination__ellipsis {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 32px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  user-select: none;
+}
+
+.pagination-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid var(--line);
+}
+
+.pagination-jump__label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pagination-jump__input {
+  width: 52px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  text-align: center;
+  appearance: textfield;
+}
+
+.pagination-jump__input::-webkit-inner-spin-button,
+.pagination-jump__input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pagination-jump__input:focus {
+  outline: 2px solid var(--act);
+  outline-offset: 1px;
+}
+
 @media (max-width: 640px) {
   .career-pagination {
     justify-content: center;

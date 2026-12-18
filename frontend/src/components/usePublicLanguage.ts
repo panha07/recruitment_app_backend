@@ -1,19 +1,19 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorageItem, removeLegacyStorageKeys } from "@/lib/localStore";
 import { publicKhmer } from "@/lib/publicKhmer";
 
 type PublicLanguage = "en" | "km";
 type MessageValues = Record<string, string | number>;
 
-const storageKey = "kindro:public-language";
 const listeners = new Set<() => void>();
 let fallbackLanguage: PublicLanguage = "en";
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === storageKey || event.key === null) listener();
+    if (event.key === STORAGE_KEYS.locale || event.key === null) listener();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -23,17 +23,15 @@ function subscribe(listener: () => void) {
 }
 
 function getLanguage(): PublicLanguage {
-  try {
-    return window.localStorage.getItem(storageKey) === "km" ? "km" : "en";
-  } catch {
-    return fallbackLanguage;
-  }
+  const val = readMigratedStorageItem(STORAGE_KEYS.locale, LEGACY_STORAGE_KEYS.locale);
+  return val === "km" ? "km" : fallbackLanguage === "km" ? "km" : "en";
 }
 
 function setLanguage(language: PublicLanguage) {
   fallbackLanguage = language;
   try {
-    window.localStorage.setItem(storageKey, language);
+    window.localStorage.setItem(STORAGE_KEYS.locale, language);
+    removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.locale);
   } catch {
     // Keep the preference in memory when storage is unavailable.
   }

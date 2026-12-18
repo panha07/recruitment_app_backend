@@ -18,6 +18,7 @@ import {
 } from "@/lib/api";
 import { SearchableSelect } from "./SearchableSelect";
 import { AdminPageSizeSelect, AdminPagination, ADMIN_PAGE_SIZE, usePagination } from "./AdminPagination";
+import { PipelineSkeleton, Skeleton } from "./Skeleton";
 
 const STAGES = ["applied", "screening", "shortlisted", "submitted", "interviewing", "offered", "accepted", "placed"];
 const STAGE_LABELS: Record<string, string> = {
@@ -210,7 +211,7 @@ export function PipelineView({
   const handleDownloadCv = async (cvDoc: { id: number; filename: string; download_url?: string }, candidateIdValue: number) => {
     setError(null);
     try {
-      const url = cvDoc.download_url || `/api/v1/candidates/${candidateIdValue}/documents/${cvDoc.id}/download`;
+      const url = cvDoc.download_url || `/candidates/${candidateIdValue}/documents/${cvDoc.id}/download`;
       await downloadCandidateDocument(url, cvDoc.filename || "candidate_cv.pdf");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not download candidate CV");
@@ -256,7 +257,7 @@ export function PipelineView({
 
       {error && <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{error}</div>}
 
-      {loading && applications.length === 0 ? <section className="card" style={{ padding: 20 }}>Loading pipeline...</section> : (
+      {loading && applications.length === 0 ? <PipelineSkeleton columns={5} /> : (
         <div className="pipeline-board" style={{ display: "flex", flex: "1 0 auto", alignItems: "stretch", gap: 12, overflowX: "auto", paddingBottom: 12 }}>
           {STAGES.map((stage) => <StageColumn key={stage} stage={stage} pageSize={pageSize} applications={grouped[stage]} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => { const application = applications.find((item) => item.id === draggedId); setDraggedId(null); if (application) void moveApplication(application, stage); }} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />)}
           <StageColumn stage="outcomes" pageSize={pageSize} applications={outcomeApps} movingId={movingId} draggedId={draggedId} onDragStart={(id) => setDraggedId(id)} onDragEnd={() => setDraggedId(null)} onDrop={() => setDraggedId(null)} onMove={moveApplication} onView={openApplicationDetail} onDownloadCv={handleDownloadCv} />
@@ -288,7 +289,12 @@ export function PipelineView({
             <button type="button" className="ibtn ibtn--line" onClick={() => { setDetailTarget(null); setApplicationDetail(null); }} aria-label="Close application details"><X size={16} /></button>
           </div>
           <div className="drawer__body">
-            {detailLoading ? <section className="card" style={{ padding: 18 }}>Loading application history...</section> : detailError ? <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{detailError}</div> : applicationDetail && <>
+            {detailLoading ? (
+              <div role="status" aria-label="Loading application history" style={{ display: "grid", gap: 12 }}>
+                <Skeleton style={{ width: "100%", height: 64 }} />
+                <Skeleton style={{ width: "100%", height: 110 }} />
+              </div>
+            ) : detailError ? <div role="alert" style={{ color: "var(--bad)", background: "var(--bad-soft)", borderRadius: 12, padding: "10px 14px" }}>{detailError}</div> : applicationDetail && <>
             <section className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <b>Current stage</b><span className="pill pill--info">{STAGE_LABELS[applicationDetail.stage] || applicationDetail.stage}</span>

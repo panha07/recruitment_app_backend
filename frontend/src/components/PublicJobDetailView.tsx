@@ -15,7 +15,7 @@ import {
   MapPin,
   Send,
 } from "lucide-react";
-import { DEMO_PUBLIC_JOBS, PublicJobItem, fetchPublicJob } from "@/lib/api";
+import { PublicJobItem, fetchPublicJob } from "@/lib/api";
 import {
   formatEmploymentType,
   formatPublicLocation,
@@ -27,6 +27,7 @@ import {
 import { PublicShell } from "./PublicShell";
 import { PublicApplyModal } from "./PublicApplyModal";
 import { JobContentEmptyState } from "./JobContentEmptyState";
+import { JobDetailSkeleton } from "./Skeleton";
 import { useSession } from "./SessionContext";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
@@ -61,12 +62,10 @@ export function PublicJobDetailView() {
       })
       .catch(() => {
         if (!active) return;
-        const fallback =
-          DEMO_PUBLIC_JOBS.find((item) => String(item.id) === String(jobId)) ?? null;
         setFetchedState({
           id: jobId,
-          job: fallback,
-          notFound: fallback === null,
+          job: null,
+          notFound: true,
         });
       });
 
@@ -75,13 +74,9 @@ export function PublicJobDetailView() {
     };
   }, [jobId]);
 
-  const demoFallback = useMemo(
-    () => DEMO_PUBLIC_JOBS.find((item) => String(item.id) === String(jobId)) ?? null,
-    [jobId]
-  );
   const resolved = fetchedState?.id === jobId ? fetchedState : null;
   const loading = resolved === null;
-  const job = resolved ? resolved.job : demoFallback;
+  const job = resolved ? resolved.job : null;
   const notFoundError = resolved ? resolved.notFound : false;
 
   const relatedJobs = useMemo(() => {
@@ -101,9 +96,7 @@ export function PublicJobDetailView() {
   if (loading && !job) {
     return (
       <PublicShell openJobsCount={jobs.length}>
-        <div className="pub-wrap">
-          <div className="card">{t("Loading role details...")}</div>
-        </div>
+        <JobDetailSkeleton />
       </PublicShell>
     );
   }

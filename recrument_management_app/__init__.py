@@ -24,7 +24,7 @@ from recrument_management_app.routes.recruitment import recruitment_bp
 from recrument_management_app.routes.selection import selection_bp
 from recrument_management_app.routes.soft_delete import soft_delete_bp
 from recrument_management_app.routes.telegram import telegram_bp
-from recrument_management_app.seed import seed_defaults, seed_demo_data
+from recrument_management_app.seed import seed_bulk_jobs, seed_defaults, seed_demo_data
 from recrument_management_app.services.soft_delete import ensure_soft_delete_columns
 
 
@@ -84,6 +84,18 @@ def _register_cli_commands(app: Flask) -> None:
         click.echo(
             f"Seeded demo data ({counts['jobs']} jobs, {counts['clients']} clients, {counts['candidates']} candidates). "
             "Candidate login: candidate@agency.local / Candidate123!"
+        )
+
+    @app.cli.command("seed-jobs")
+    @click.option("--count", default=500, show_default=True, type=int, help="Number of test jobs to seed.")
+    def seed_jobs_command(count: int) -> None:
+        """Seed bulk test job records across departments, locations, and statuses."""
+        db.create_all()
+        ensure_soft_delete_columns()
+        result = seed_bulk_jobs(count=count)
+        click.echo(
+            f"Seeded {result['created']} new test jobs "
+            f"(total jobs: {result['total_jobs']}, public jobs: {result['public_jobs']})."
         )
 
 

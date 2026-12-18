@@ -38,6 +38,7 @@ import {
 } from "./Charts";
 import { DateTimePicker } from "./DateTimePicker";
 import { SearchableSelect } from "./SearchableSelect";
+import { DashboardSkeleton } from "./Skeleton";
 
 function toLocalDateTimeValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
@@ -49,6 +50,7 @@ type ScheduleTab = "today" | "tomorrow" | "tasks";
 
 export function DashboardView({
   data,
+  loading = false,
   tasks,
   scheduleEvents,
   isLiveConnected,
@@ -62,6 +64,7 @@ export function DashboardView({
   onOpenAuth,
 }: {
   data: DashboardResponse;
+  loading?: boolean;
   tasks: TaskItem[];
   scheduleEvents: ScheduleEvent[];
   isLiveConnected: boolean;
@@ -349,6 +352,10 @@ export function DashboardView({
     }
   };
 
+  if (loading) {
+    return <DashboardSkeleton />;
+  }
+
   return (
     <div className="dash">
       {/* Header Row */}
@@ -374,7 +381,7 @@ export function DashboardView({
                   color: isLiveConnected ? "var(--good)" : "var(--accent-text)",
                 }}
               >
-                {isLiveConnected ? "Live Flask API connected" : "Demo data · Connect Flask API"}
+                {isLiveConnected ? "Live API connected" : "Sign in to sync"}
               </button>
             </span>
           </p>

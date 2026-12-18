@@ -24,10 +24,6 @@ import {
 import {
   AgreementItem,
   ClientItem,
-  DEMO_AGREEMENTS,
-  DEMO_CLIENTS,
-  DEMO_JOBS,
-  DEMO_LOCATIONS,
   DeletedJobItem,
   JobCreatePayload,
   JobItem,
@@ -53,7 +49,8 @@ import {
   takeJobOffline,
   updateJob,
 } from "@/lib/api";
-import { readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { STORAGE_KEYS, readLocalJson, removeLocalValue, useLocalDraftPresence, writeLocalJson } from "@/lib/localStore";
+import { TableSkeleton } from "./Skeleton";
 import {
   BulkActionBar,
   DraftNotice,
@@ -154,8 +151,6 @@ interface FormState {
   is_public: boolean;
 }
 
-const DEMO_JOBS_STORAGE_KEY = "kindro:demo-jobs:v1";
-
 interface StoredJobDraft {
   form: FormState;
   savedAt: string;
@@ -180,11 +175,11 @@ function defaultForm(
   agreements: AgreementItem[],
   locations: LocationItem[]
 ): FormState {
-  const firstClient = clients[0]?.id ?? 1;
+  const firstClient = clients[0]?.id ?? 0;
   const firstAgreement =
     agreements.find((a) => a.client_id === firstClient && a.status === "active")?.id ??
     agreements[0]?.id ??
-    1;
+    0;
   const firstLoc = locations[0];
   return {
     client_id: firstClient,
@@ -233,20 +228,18 @@ export function JobsView({
   const [provinceFilter, setProvinceFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
 
-  const [jobs, setJobs] = useState<JobItem[]>(DEMO_JOBS);
+  const [jobs, setJobs] = useState<JobItem[]>([]);
   const [deletedJobs, setDeletedJobs] = useState<DeletedJobItem[]>([]);
-  const [clients, setClients] = useState<ClientItem[]>(DEMO_CLIENTS);
-  const [agreements, setAgreements] = useState<AgreementItem[]>(DEMO_AGREEMENTS);
-  const [locations, setLocations] = useState<LocationItem[]>(DEMO_LOCATIONS);
+  const [clients, setClients] = useState<ClientItem[]>([]);
+  const [agreements, setAgreements] = useState<AgreementItem[]>([]);
+  const [locations, setLocations] = useState<LocationItem[]>([]);
   const [apiCategories, setApiCategories] = useState<Array<{ label: string; badge?: string }>>([]);
   const [categoryDataReady, setCategoryDataReady] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
-  const [form, setForm] = useState<FormState>(() =>
-    defaultForm(DEMO_CLIENTS, DEMO_AGREEMENTS, DEMO_LOCATIONS)
-  );
+  const [form, setForm] = useState<FormState>(() => defaultForm([], [], []));
   const [submitting, setSubmitting] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -254,27 +247,12 @@ export function JobsView({
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [demoStorageReady, setDemoStorageReady] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
-  const jobDraftStorageKey = `kindro:create-job-draft:${getStoredUser()?.id ?? "guest"}`;
+  const jobDraftStorageKey = STORAGE_KEYS.jobDraft(getStoredUser()?.id);
   const hasSavedDraft = useLocalDraftPresence<StoredJobDraft>(
     jobDraftStorageKey,
     hasJobDraftContent
   );
-
-  useEffect(() => {
-    const stored = readLocalJson<{ jobs?: JobItem[]; deletedJobs?: DeletedJobItem[] }>(
-      DEMO_JOBS_STORAGE_KEY
-    );
-    if (Array.isArray(stored?.jobs)) setJobs(stored.jobs);
-    if (Array.isArray(stored?.deletedJobs)) setDeletedJobs(stored.deletedJobs);
-    setDemoStorageReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!demoStorageReady || isLiveConnected) return;
-    writeLocalJson(DEMO_JOBS_STORAGE_KEY, { jobs, deletedJobs });
-  }, [demoStorageReady, deletedJobs, isLiveConnected, jobs]);
 
   useEffect(() => {
     if (!drawerOpen || editingJob) return;
@@ -294,9 +272,9 @@ export function JobsView({
       const [jobsRes, delRes, cliRes, agrRes, locRes, deptRes, tgRes, categoryRes] = await Promise.all([
         fetchJobs(),
         fetchDeletedJobs().catch(() => ({ items: [] })),
-        fetchClients().catch(() => ({ items: DEMO_CLIENTS })),
-        fetchAgreements().catch(() => ({ items: DEMO_AGREEMENTS })),
-        fetchLocations().catch(() => ({ items: DEMO_LOCATIONS })),
+        fetchClients().catch(() => ({ items: [] })),
+        fetchAgreements().catch(() => ({ items: [] })),
+        fetchLocations().catch(() => ({ items: [] })),
         fetchDepartments().catch(() => ({ items: [] })),
         fetchTelegramChannels().catch(() => ({ items: [] })),
         fetchMasterData("job_department").catch(() => null),
@@ -1314,7 +1292,7 @@ export function JobsView({
             onClick={isLiveConnected ? () => void loadAll() : onOpenAuth}
             style={{ color: isLiveConnected ? "var(--good)" : "var(--accent-text)" }}
           >
-            {isLiveConnected ? "Synced with Flask /api/v1/jobs" : "Demo data · Connect Flask API"}
+            {isLiveConnected ? "Synced with /api/v1/jobs" : "Sign in to sync jobs"}
           </button>,
         ]}
         onRefresh={() => void loadAll()}
@@ -1510,7 +1488,9 @@ export function JobsView({
 
       {/* Jobs Table or Soft-Deleted Archive */}
       <div className="table-wrap">
-        {tab === "deleted" ? (
+        {loading && jobs.length === 0 ? (
+          <TableSkeleton rows={5} columns={6} label="Loading jobs…" />
+        ) : tab === "deleted" ? (
           <DataTable
             columns={deletedColumns}
             rows={deletedJobPagination.pagedItems}

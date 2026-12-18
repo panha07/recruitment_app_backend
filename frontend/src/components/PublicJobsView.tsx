@@ -1,7 +1,7 @@
 "use client";
 
 import { JobIcon } from "./JobIcon";
-import { Pagination, usePagination } from "./AdminPagination";
+import { AdminPageSizeSelect, Pagination, usePagination } from "./AdminPagination";
 import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -44,6 +44,7 @@ import { JobContentEmptyState } from "./JobContentEmptyState";
 import { PublicShell } from "./PublicShell";
 import { SearchableSelect } from "./SearchableSelect";
 import { useSession } from "./SessionContext";
+import { PublicJobListSkeleton } from "./Skeleton";
 import { SortDropdown, SortOption } from "./SortDropdown";
 import { usePublicJobsFeed } from "./usePublicJobsFeed";
 
@@ -68,7 +69,8 @@ const SALARY_FLOORS = [
   { value: 2000, label: "$2,000+" },
 ];
 
-const JOBS_PER_PAGE = 5;
+const JOBS_PER_PAGE = 10;
+const PUBLIC_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
 const QUICK_TAGS = ["Python", "TypeScript", "Figma", "IFRS", "Phnom Penh", "Siem Reap"];
 
@@ -139,6 +141,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     jobs,
     appliedJobIds,
     loading,
+    error,
     isLiveApi,
     applyingId,
     applyTarget,
@@ -274,7 +277,13 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     jobPagination.setPage(page);
     setSelectedId(null);
     resultsHeadingRef.current?.focus({ preventScroll: true });
-    resultsHeadingRef.current?.scrollIntoView({ block: "nearest" });
+    resultsHeadingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function changePageSize(size: number) {
+    jobPagination.setPageSize(size);
+    setSelectedId(null);
+    resultsHeadingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   const activeFilterTags = useMemo(() => {
@@ -553,7 +562,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                 {t(filteredJobs.length === 1 ? "{count} position found" : "{count} positions found", { count: filteredJobs.length })}
               </h2>
               <span className={`pill ${isLiveApi ? "pill--good" : "pill--plain"}`}>
-                {loading ? t("Syncing…") : isLiveApi ? t("Live") : t("Preview")}
+                {loading ? t("Syncing…") : isLiveApi ? t("Live") : t("Offline")}
               </span>
             </div>
 
@@ -591,6 +600,15 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                 ariaLabel={t("Sort open jobs")}
               />
 
+              <AdminPageSizeSelect
+                pageSize={jobPagination.pageSize}
+                onPageSizeChange={changePageSize}
+                options={PUBLIC_PAGE_SIZE_OPTIONS}
+                label={t("Show")}
+                ariaLabel={t("Jobs per page")}
+                perPageLabel={t("per page")}
+              />
+
               <button
                 type="button"
                 className="btn btn--sm"
@@ -626,7 +644,29 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
             </div>
           )}
 
-          {filteredJobs.length === 0 ? (
+          {loading && jobs.length === 0 ? (
+            <PublicJobListSkeleton count={4} layoutMode={layoutMode} />
+          ) : error && jobs.length === 0 ? (
+            <section
+              className="card"
+              role="alert"
+              style={{
+                textAlign: "center",
+                padding: "48px 24px",
+                display: "grid",
+                gap: 12,
+                justifyItems: "center",
+              }}
+            >
+              <h2 style={{ font: "600 var(--fs-2xl)/1.2 var(--font-head)" }}>
+                {t("Could not load open positions")}
+              </h2>
+              <p className="muted" style={{ maxWidth: 440 }}>{error}</p>
+              <button type="button" className="btn btn--primary" onClick={() => void reload()}>
+                <RefreshCw size={15} /> {t("Retry")}
+              </button>
+            </section>
+          ) : filteredJobs.length === 0 ? (
             <section
               className="card"
               style={{
@@ -848,6 +888,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
             ariaLabel={t("Job results pagination")}
             previousLabel={t("Previous")}
             nextLabel={t("Next")}
+            goToLabel={t("Go to")}
             formatPageLabel={(page) => t("Page {page}", { page })}
             renderSummary={({ start, end, total }) =>
               t("Showing {first}–{last} of {total} jobs", { first: start, last: end, total })
