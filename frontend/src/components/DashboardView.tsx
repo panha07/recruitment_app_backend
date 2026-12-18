@@ -378,7 +378,7 @@ export function DashboardView({
                 {kpis.active_guarantees} active guarantees
               </button>
               <i aria-hidden="true" />
-              <button type="button" onClick={() => onNavigate("pipeline")}>
+              <button type="button" onClick={() => onNavigate("interviews")}>
                 {conversion_rates.submission_to_interview_pct.toFixed(1)}% interview conversion
               </button>
               <i aria-hidden="true" />
@@ -521,8 +521,8 @@ export function DashboardView({
               <button
                 type="button"
                 className="ibtn ibtn--line"
-                aria-label="Open pipeline kanban"
-                onClick={() => onNavigate("pipeline")}
+                aria-label="Open candidates"
+                onClick={() => onNavigate("candidates")}
               >
                 <ArrowUpRight size={16} strokeWidth={1.8} />
               </button>
@@ -625,9 +625,9 @@ export function DashboardView({
               <button
                 type="button"
                 className="btn btn--sm"
-                onClick={() => onNavigate("pipeline")}
+                onClick={() => onNavigate("candidates")}
               >
-                Open board <ArrowUpRight size={14} strokeWidth={1.8} />
+                View candidates <ArrowUpRight size={14} strokeWidth={1.8} />
               </button>
             </div>
           </section>

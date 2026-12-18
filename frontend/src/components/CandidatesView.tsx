@@ -743,7 +743,7 @@ export function CandidatesView({
                 <label className="field"><span>Experience (years)</span><input type="number" min={0} className="input" value={form.experience_years || 0} onChange={(event) => setForm((current) => ({ ...current, experience_years: Number(event.target.value) || 0 }))} /></label>
                 <label className="field"><span>Notice period (days)</span><input type="number" min={0} className="input" value={form.notice_period_days || 0} onChange={(event) => setForm((current) => ({ ...current, notice_period_days: Number(event.target.value) || 0 }))} /></label>
                 {editing && (
-                  <div className="field" role="radiogroup" aria-label="Candidate status">
+                  <div className="field" role="radiogroup" aria-label="Candidate status" style={{ gridColumn: "1 / -1" }}>
                     <span>Status</span>
                     <div className="candidate-status-options">
                       {([

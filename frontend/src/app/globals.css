@@ -5448,18 +5448,24 @@ textarea {
 
 .candidate-status-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .candidate-status-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .candidate-status-option {
   position: relative;
   display: flex;
-  min-height: 74px;
+  min-height: 66px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--card);

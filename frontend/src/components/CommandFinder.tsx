@@ -72,17 +72,6 @@ export function CommandFinder({
         },
       },
       {
-        id: "nav-pipeline",
-        group: "Workspace",
-        title: "ATS Kanban & Interviews",
-        sub: "Applied → Screening → Shortlisted → Offered → Placed",
-        icon: "ai",
-        action: () => {
-          onNavigate("pipeline");
-          onClose();
-        },
-      },
-      {
         id: "nav-interviews",
         group: "Workspace",
         title: "Interview Calendar & Schedule",
@@ -187,7 +176,7 @@ export function CommandFinder({
               setQuery(e.target.value);
               setSelectedIdx(0);
             }}
-            placeholder="Jump to view, candidate pipeline, or theme..."
+            placeholder="Jump to view, jobs, candidates, or theme..."
           />
           <span className="kbd">ESC</span>
         </div>

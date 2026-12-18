@@ -3,10 +3,9 @@
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Kanban, Sparkles, Users, Wallet } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
-import { PipelineView } from "@/components/PipelineView";
 import { AppearanceDrawer } from "@/components/AppearanceDrawer";
 import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
@@ -99,17 +98,6 @@ function SectionPlaceholder({
         "GET /api/v1/jobs",
         "POST /api/v1/jobs/ai-generate",
         "POST /api/v1/jobs/ai-parse-file",
-      ],
-    },
-    pipeline: {
-      title: "ATS Pipeline Kanban & Offers",
-      subtitle:
-        "Move candidates smoothly from Applied through Interviews, Versioned Offers, and Placement.",
-      icon: <Kanban size={22} strokeWidth={1.7} />,
-      endpoints: [
-        "GET /api/v1/applications/kanban",
-        "PATCH /api/v1/applications/<id>/stage",
-        "POST /api/v1/offers",
       ],
     },
     finance: {
@@ -221,7 +209,7 @@ function makeScheduleEvents(
   }).sort((a, b) => a.time.localeCompare(b.time));
 }
 
-const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "pipeline", "interviews", "finance", "blog", "settings"]);
+const VALID_SECTIONS = new Set(["dashboard", "clients", "candidates", "jobs", "interviews", "finance", "blog", "settings"]);
 
 export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?: string }) {
   const router = useRouter();
@@ -479,12 +467,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
         >
           {activeSection === "candidates" ? (
             <CandidatesView
-              isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
-              onShowToast={showToast}
-            />
-          ) : activeSection === "pipeline" ? (
-            <PipelineView
               isLiveConnected={isLiveConnected}
               onOpenAuth={() => setAuthOpen(true)}
               onShowToast={showToast}

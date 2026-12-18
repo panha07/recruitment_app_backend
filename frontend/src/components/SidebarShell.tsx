@@ -9,7 +9,6 @@ import {
   Building2,
   CalendarDays,
   Globe,
-  Kanban,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -37,7 +36,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: "clients", label: "Clients" },
   { id: "candidates", label: "Candidates" },
   { id: "jobs", label: "Jobs" },
-  { id: "pipeline", label: "Pipeline" },
   { id: "interviews", label: "Interviews" },
   { id: "finance", label: "Finance" },
   { id: "blog", label: "Blog" },
@@ -159,8 +157,6 @@ export function SidebarShell({
         return <Building2 size={size} strokeWidth={1.7} />;
       case "jobs":
         return <JobIcon size={size} />;
-      case "pipeline":
-        return <Kanban size={size} strokeWidth={1.7} />;
       case "interviews":
         return <CalendarDays size={size} strokeWidth={1.7} />;
       case "blog":
