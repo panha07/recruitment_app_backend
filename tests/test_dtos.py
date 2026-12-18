@@ -1,11 +1,19 @@
 """Unit tests for Request and Response DTO validation, coercion, and serialization."""
 
+from datetime import date, datetime, timezone
 import unittest
 
 from werkzeug.exceptions import BadRequest
 
 from recrument_management_app import create_app
-from recrument_management_app.dtos.auth_admin import LoginDTO, OrganizationUpdateDTO, UserCreateDTO
+from recrument_management_app.dtos import ApiResponseDTO, ResponseDTO
+from recrument_management_app.dtos.auth_admin import (
+    LoginDTO,
+    LoginResponseDTO,
+    MessageResponseDTO,
+    OrganizationUpdateDTO,
+    UserCreateDTO,
+)
 from recrument_management_app.dtos.crm import AgreementCreateDTO, LeadUpdateDTO
 from recrument_management_app.dtos.finance import PaymentCreateDTO
 from recrument_management_app.dtos.selection import OfferCreateDTO
@@ -69,6 +77,54 @@ class DtoValidationTestCase(unittest.TestCase):
         self.assertTrue(dto.has_field("next_follow_up_at"))
         self.assertFalse(dto.has_field("status"))
         self.assertEqual(dto.provided_dict(), {"company_name": "Updated Co", "next_follow_up_at": None})
+
+    def test_api_response_dto_serialization_and_flask_response(self) -> None:
+        nested = MessageResponseDTO(message="Inner ok")
+        ok_dto = ApiResponseDTO.ok(
+            data={"item": nested, "created_on": date(2026, 12, 18), "at": datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)},
+            message="Fetched",
+            meta={"page": 1},
+        )
+        self.assertEqual(
+            ok_dto.to_dict(),
+            {
+                "success": True,
+                "status": 200,
+                "message": "Fetched",
+                "data": {
+                    "item": {"message": "Inner ok"},
+                    "created_on": "2026-12-18",
+                    "at": "2026-12-18T12:00:00+00:00",
+                },
+                "meta": {"page": 1},
+            },
+        )
+        flask_res = ok_dto.to_response(headers={"X-Request-Id": "req-1"})
+        self.assertEqual(flask_res.status_code, 200)
+        self.assertEqual(flask_res.headers.get("X-Request-Id"), "req-1")
+        self.assertEqual(flask_res.get_json()["data"]["item"]["message"], "Inner ok")
+
+        created_dto = ApiResponseDTO.created(data={"id": 42}, message="Created")
+        self.assertEqual(created_dto.to_response().status_code, 201)
+
+        fail_dto = ApiResponseDTO.fail("Bad Request", "Invalid payload", status=400)
+        self.assertEqual(
+            fail_dto.to_dict(),
+            {
+                "success": False,
+                "status": 400,
+                "error": "Bad Request",
+                "message": "Invalid payload",
+            },
+        )
+
+        login_dto = LoginResponseDTO(
+            access_token="acc",
+            refresh_token="ref",
+            user={"id": 1, "email": "admin@agency.local"},
+        )
+        self.assertIsInstance(login_dto, ResponseDTO)
+        self.assertEqual(login_dto.to_response(200).get_json()["access_token"], "acc")
 
 
 if __name__ == "__main__":

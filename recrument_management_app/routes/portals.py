@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import json
 
 from flask import Blueprint, abort, g, jsonify, request
-from flask_jwt_extended import create_access_token, create_refresh_token
 
 from recrument_management_app.dtos.base import apply_dto_updates, parse_iso_date
 from recrument_management_app.dtos.portals import (
@@ -35,9 +34,9 @@ from recrument_management_app.models.recruitment import (
     Job,
 )
 from recrument_management_app.models.selection import Interview, InterviewFeedback, Offer, Placement
-from recrument_management_app.routes.auth import _build_token_claims
 from recrument_management_app.security.rbac import require_portal
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.auth_service import issue_auth_tokens
 from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import create_guarantee_claim
@@ -314,9 +313,7 @@ def public_apply_to_job(job_id: int):
         history_note="Applied via public website form",
     )
 
-    claims = _build_token_claims(user)
-    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
-    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    access_token, refresh_token = issue_auth_tokens(user)
     db.session.commit()
 
     return (
@@ -382,9 +379,7 @@ def register_candidate_portal():
     db.session.add(user)
     db.session.flush()
 
-    claims = _build_token_claims(user)
-    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
-    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    access_token, refresh_token = issue_auth_tokens(user)
     record_audit_log("candidate", "portal_register", candidate.id, None, {"user_id": user.id})
     db.session.commit()
 

@@ -5,7 +5,7 @@ from datetime import date, datetime
 import types
 from typing import Any, Self, Union, get_args, get_origin
 
-from flask import abort
+from flask import Response, abort, jsonify, make_response
 
 from recrument_management_app.routes.helpers import get_json_object
 
@@ -208,3 +208,124 @@ def apply_dto_updates(instance: Any, dto: RequestDTO, field_map: dict[str, str] 
             after[model_attr] = getattr(instance, model_attr)
 
     return {"before": before, "after": after}
+
+
+def _serialize_dto_value(value: Any) -> Any:
+    """Recursively convert DTOs and date/datetime values into JSON-serializable primitives."""
+    if isinstance(value, ResponseDTO):
+        return value.to_dict()
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _serialize_dto_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_serialize_dto_value(v) for v in value]
+    return value
+
+
+@dataclass(frozen=True)
+class ResponseDTO:
+    """Base response DTO supporting clean dict and Flask JSON response serialization."""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize all declared DTO fields into a JSON-ready dictionary."""
+        return {
+            f.name: _serialize_dto_value(getattr(self, f.name))
+            for f in fields(self)
+        }
+
+    def to_response(
+        self,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+    ) -> Response:
+        """Build a Flask JSON Response with the given HTTP status code and headers."""
+        response = make_response(jsonify(self.to_dict()), status_code)
+        if headers:
+            for key, value in headers.items():
+                response.headers[key] = str(value)
+        return response
+
+
+@dataclass(frozen=True)
+class ApiResponseDTO(ResponseDTO):
+    """Standardized API response envelope DTO for success and error payloads."""
+
+    success: bool = True
+    status: int = 200
+    message: str | None = None
+    data: Any = None
+    meta: dict[str, Any] | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize envelope omitting unset optional fields."""
+        payload: dict[str, Any] = {
+            "success": self.success,
+            "status": self.status,
+        }
+        if self.error is not None:
+            payload["error"] = self.error
+        if self.message is not None:
+            payload["message"] = self.message
+        if self.data is not None:
+            payload["data"] = _serialize_dto_value(self.data)
+        if self.meta is not None:
+            payload["meta"] = _serialize_dto_value(self.meta)
+        return payload
+
+    def to_response(
+        self,
+        status_code: int | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Response:
+        """Build a Flask JSON Response using self.status unless overridden."""
+        code = self.status if status_code is None else status_code
+        return super().to_response(status_code=code, headers=headers)
+
+    @classmethod
+    def ok(
+        cls,
+        data: Any = None,
+        *,
+        message: str | None = None,
+        meta: dict[str, Any] | None = None,
+        status: int = 200,
+    ) -> Self:
+        """Create a success ApiResponseDTO."""
+        return cls(
+            success=True,
+            status=status,
+            message=message,
+            data=data,
+            meta=meta,
+        )
+
+    @classmethod
+    def created(
+        cls,
+        data: Any = None,
+        *,
+        message: str | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> Self:
+        """Create a 201 Created ApiResponseDTO."""
+        return cls.ok(data=data, message=message, meta=meta, status=201)
+
+    @classmethod
+    def fail(
+        cls,
+        error: str,
+        message: str,
+        *,
+        status: int = 400,
+        meta: dict[str, Any] | None = None,
+    ) -> Self:
+        """Create an error ApiResponseDTO."""
+        return cls(
+            success=False,
+            status=status,
+            error=error,
+            message=message,
+            meta=meta,
+        )

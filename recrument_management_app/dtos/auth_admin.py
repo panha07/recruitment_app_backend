@@ -1,9 +1,12 @@
 """Request and Response DTOs for Auth & Administration endpoints."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from recrument_management_app.dtos.base import RequestDTO, dto_field
+from recrument_management_app.dtos.base import RequestDTO, ResponseDTO, dto_field
+
+if TYPE_CHECKING:
+    from recrument_management_app.models.foundation import User
 
 
 @dataclass
@@ -21,6 +24,12 @@ class ForgotPasswordDTO(RequestDTO):
 class VerifyResetOtpDTO(RequestDTO):
     email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
     otp: str = dto_field(required=True, strip=True, non_empty=True)
+
+
+@dataclass
+class UserProfileSelfUpdateDTO(RequestDTO):
+    full_name: str | None = dto_field(default=None, strip=True)
+    avatar_url: str | None = dto_field(default=None, strip=True)
 
 
 @dataclass
@@ -115,3 +124,91 @@ class MasterDataCreateDTO(RequestDTO):
 class MasterDataUpdateDTO(RequestDTO):
     label: str | None = dto_field(default=None, strip=True, non_empty=True)
     is_active: bool | None = dto_field(default=None)
+
+
+# --- Response DTOs ---
+
+
+@dataclass(frozen=True)
+class LoginResponseDTO(ResponseDTO):
+    """Response payload for authenticated login endpoints."""
+
+    access_token: str
+    refresh_token: str
+    user: dict[str, Any]
+
+    @classmethod
+    def from_user(
+        cls,
+        user: "User",
+        access_token: str,
+        refresh_token: str,
+    ) -> "LoginResponseDTO":
+        return cls(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            user=user.to_dict(),
+        )
+
+
+@dataclass(frozen=True)
+class RefreshTokenResponseDTO(ResponseDTO):
+    """Response payload for JWT token refresh."""
+
+    access_token: str
+
+
+@dataclass(frozen=True)
+class AuthProfileResponseDTO(ResponseDTO):
+    """Response payload for current authenticated user and effective permissions."""
+
+    user: dict[str, Any]
+    permissions: list[dict[str, Any]]
+
+    @classmethod
+    def from_user(cls, user: "User") -> "AuthProfileResponseDTO":
+        permissions = (
+            user.role.to_dict(include_permissions=True)["permissions"]
+            if user.role
+            else []
+        )
+        return cls(user=user.to_dict(), permissions=permissions)
+
+
+@dataclass(frozen=True)
+class UserProfileResponseDTO(ResponseDTO):
+    """Response payload wrapping an updated user profile."""
+
+    user: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class AvatarResponseDTO(ResponseDTO):
+    """Response payload for profile avatar upload or deletion."""
+
+    avatar_url: str
+    user: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class MessageResponseDTO(ResponseDTO):
+    """Generic message response payload."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class VerifyResetOtpResponseDTO(ResponseDTO):
+    """Response payload for password-reset OTP verification."""
+
+    valid: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class ForgotPasswordResponseDTO(ResponseDTO):
+    """Response payload for forgot-password OTP requests."""
+
+    message: str
+    expires_in_seconds: int
+    resend_cooldown_seconds: int

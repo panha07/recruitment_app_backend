@@ -8,7 +8,6 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
-from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
 from werkzeug.exceptions import HTTPException
 
@@ -23,7 +22,6 @@ from recrument_management_app.extensions import db
 from recrument_management_app.models.foundation import MasterData, Organization, Role, User
 from recrument_management_app.models.recruitment import Candidate, CandidateDocument
 from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
-from recrument_management_app.routes.auth import _build_token_claims
 from recrument_management_app.security.login_limiter import (
     clear_login_failures,
     enforce_login_rate_limit,
@@ -32,6 +30,7 @@ from recrument_management_app.security.login_limiter import (
 )
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.auth_service import issue_auth_tokens
 from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
@@ -155,9 +154,7 @@ def telegram_register():
     db.session.add(user)
     db.session.flush()
 
-    claims = _build_token_claims(user)
-    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
-    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    access_token, refresh_token = issue_auth_tokens(user)
     record_audit_log("user", "telegram_register", user.id, None, {"telegram_user_id": tg_id})
     db.session.commit()
 
@@ -219,9 +216,7 @@ def telegram_login():
     if dto.photo_url and not user.avatar_url:
         user.avatar_url = dto.photo_url.strip()[:500]
 
-    claims = _build_token_claims(user)
-    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
-    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    access_token, refresh_token = issue_auth_tokens(user)
     record_audit_log("user", "telegram_login", user.id, actor_user_id=user.id)
     db.session.commit()
 
