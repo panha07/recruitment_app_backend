@@ -2042,9 +2042,58 @@ textarea {
   max-width: 340px;
 }
 
+.toolbar__search.inwrap > svg {
+  left: 16px;
+  transition: color 0.18s var(--ease);
+}
+
+.toolbar__search.inwrap:focus-within > svg {
+  color: var(--act);
+}
+
+.toolbar__search.inwrap > .input {
+  background: var(--card);
+  border-color: transparent;
+  border-radius: 99px;
+  box-shadow: var(--shadow);
+  padding: 0 16px 0 40px;
+  font-weight: 500;
+  transition:
+    background-color 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+
+.toolbar__search.inwrap > .input::placeholder {
+  color: var(--faint);
+}
+
+.toolbar__search.inwrap > .input:hover:not(:focus) {
+  background: var(--well);
+}
+
+.toolbar__search.inwrap > .input:focus,
+.toolbar__search.inwrap > .input:focus-visible {
+  outline: none;
+  background: var(--card-hi);
+  border-color: var(--act);
+  border-radius: 99px;
+  box-shadow: 0 0 0 2px var(--accent-tint), var(--shadow);
+}
+
+[data-theme="dark"] .toolbar__search.inwrap > .input:focus,
+[data-theme="dark"] .toolbar__search.inwrap > .input:focus-visible {
+  background: var(--well);
+}
+
 .toolbar .select {
   width: auto;
   min-width: 155px;
+  background-color: var(--card);
+  border-color: transparent;
+  border-radius: 99px;
+  box-shadow: var(--shadow);
+  font-weight: 600;
 }
 
 .pipeline-board {
