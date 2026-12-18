@@ -4,6 +4,7 @@ import { JobIcon } from "./JobIcon";
 import { PublicLanguagePicker } from "./PublicLanguagePicker";
 import { usePublicLanguage } from "./usePublicLanguage";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -140,18 +141,15 @@ export function PublicShell({
     <div className="app public-app" lang={language}>
       <header className={`top${stuck ? " is-stuck" : ""}`}>
         <div className="top__in">
-          <Link href="/" className="brand">
-            <span className="mark" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                <circle cx="12" cy="7" r="2.7" />
-                <circle cx="17.5" cy="11.2" r="2.7" />
-                <circle cx="15.4" cy="17.2" r="2.7" />
-                <circle cx="8.6" cy="17.2" r="2.7" />
-                <circle cx="6.5" cy="11.2" r="2.7" />
-                <circle cx="12" cy="12.5" r="1.4" fill="currentColor" />
-              </svg>
-            </span>
-            <span className="brand__text">Kindro Talent</span>
+          <Link href="/" className="brand" aria-label="First Solutions">
+            <Image
+              src="/fs_logo.png"
+              alt="First Solutions"
+              width={70}
+              height={50}
+              className="brand__logo"
+              priority
+            />
           </Link>
 
           <nav className="nav" ref={navRef} aria-label={t("Public navigation")}>
@@ -273,10 +271,13 @@ export function PublicShell({
         <div className="pub-footer__in">
           <div className="pub-footer__brand">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span className="mark" aria-hidden="true">
-                <JobIcon size={15} />
-              </span>
-              <b style={{ fontSize: "var(--fs-lg)" }}>Kindro Talent</b>
+              <Image
+                src="/fs_logo.png"
+                alt="First Solutions"
+                width={78}
+                height={56}
+                className="brand__logo brand__logo--footer"
+              />
             </div>
             <p className="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 420 }}>
               {t("Permanent-placement recruitment agency operations across Cambodia — connecting vetted professionals with high-trust hiring teams.")}

@@ -28,6 +28,7 @@ import {
   DashboardResponse,
   NotificationItem,
   TaskItem,
+  AUTH_SESSION_CLEARED_EVENT,
   clearAuthSession,
   createTask,
   fetchCurrentUser,
@@ -36,6 +37,7 @@ import {
   fetchInterviews,
   fetchNotifications,
   fetchTasks,
+  getStoredRefreshToken,
   getStoredToken,
   markNotificationRead,
   updateTaskStatus,
@@ -263,7 +265,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
 
   const loadLiveDashboard = useCallback(async (filterVal: string) => {
     await Promise.resolve();
-    const token = getStoredToken();
+    const token = getStoredToken() || getStoredRefreshToken();
     if (!token) {
       setIsLiveConnected(false);
       setDashboardLoading(false);
@@ -296,13 +298,29 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
 
   useEffect(() => {
     let active = true;
-    const token = getStoredToken();
-    if (!token) {
+    const onAuthCleared = () => {
+      if (!active) return;
       setUser(null);
-      setSessionLoaded(true);
       setIsLiveConnected(false);
+      setDashboardData(EMPTY_DASHBOARD);
+      setTasks([]);
+      setScheduleEvents([]);
+      setNotifications([]);
+      setSessionLoaded(true);
+    };
+    window.addEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
+
+    const token = getStoredToken() || getStoredRefreshToken();
+    if (!token) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setUser(null);
+        setSessionLoaded(true);
+        setIsLiveConnected(false);
+      });
       return () => {
         active = false;
+        window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
       };
     }
 
@@ -326,6 +344,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
 
     return () => {
       active = false;
+      window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
     };
   }, [loadLiveDashboard, recruiterFilter, sessionRevision]);
 

@@ -39,7 +39,7 @@ export function AppearanceDrawer({
           <div className="row-set">
             <div>
               <b style={{ display: "block", fontSize: "var(--fs-md)" }}>Color mode</b>
-              <small className="muted">Switch between soft sage daylight and graphite night.</small>
+              <small className="muted">Switch between soft blossom daylight and plum night.</small>
             </div>
             <div style={{ display: "inline-flex", gap: 6 }}>
               <button

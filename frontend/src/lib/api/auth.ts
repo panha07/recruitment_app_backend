@@ -36,7 +36,7 @@ export async function loginAccount(
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  setAuthSession(data.access_token, data.user);
+  setAuthSession(data.access_token, data.user, data.refresh_token);
   return { access_token: data.access_token, user: data.user };
 }
 
@@ -123,7 +123,7 @@ export async function registerCandidate(payload: {
     method: "POST",
     body: JSON.stringify({ ...payload, consent_given: true }),
   });
-  setAuthSession(data.access_token, data.user);
+  setAuthSession(data.access_token, data.user, data.refresh_token);
   return { user: data.user };
 }
 
@@ -136,7 +136,7 @@ async function storeTelegramAuthResponse(
     refresh_token: string;
     user: AuthUser;
   }>(path, { method: "POST", body: JSON.stringify(payload) });
-  setAuthSession(data.access_token, data.user);
+  setAuthSession(data.access_token, data.user, data.refresh_token);
   return { user: data.user };
 }
 

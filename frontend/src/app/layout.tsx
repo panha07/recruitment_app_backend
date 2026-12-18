@@ -25,7 +25,7 @@ const khmer = Kantumruy_Pro({
 export const metadata: Metadata = {
   title: "Kindro Talent — Recruitment Agency Operations",
   description:
-    "HR Recruitment Agency Management dashboard inspired by Kindro's sage, graphite, and lime workspace aesthetic.",
+    "HR Recruitment Agency Management dashboard styled in First Solutions' blossom rose, rosewood, and warm blush workspace aesthetic.",
 };
 
 const appearanceBootScript = `
@@ -50,12 +50,25 @@ const appearanceBootScript = `
     }
     if (typeof a.ring === 'number') d.style.setProperty('--ring-w', a.ring + 'px');
     if (typeof a.glow === 'number') d.style.setProperty('--glow', String(a.glow));
-    if (a.primary && a.theme !== 'dark') {
-      d.style.setProperty('--accent', a.primary);
-      d.style.setProperty('--act', a.primary);
+    if (a.theme === 'dark') {
+      if (a.v >= 2 && a.secondary) {
+        d.style.setProperty('--accent-2', a.secondary);
+        d.style.setProperty('--act', a.secondary);
+        d.style.setProperty('--act-hi', 'color-mix(in srgb, ' + a.secondary + ' 86%, white)');
+        d.style.setProperty('--accent-text', a.secondary);
+      }
+      d.style.setProperty('--on-act', '#1e1416');
+      d.style.setProperty('--bg', '#130f10');
+    } else if (a.v >= 2) {
+      if (a.primary) {
+        d.style.setProperty('--accent', a.primary);
+        d.style.setProperty('--act', a.primary);
+        d.style.setProperty('--act-hi', 'color-mix(in srgb, ' + a.primary + ' 86%, white)');
+        d.style.setProperty('--accent-text', a.primary);
+      }
+      if (a.secondary) d.style.setProperty('--accent-2', a.secondary);
+      if (a.tint) d.style.setProperty('--bg', a.tint);
     }
-    if (a.secondary) d.style.setProperty('--accent-2', a.secondary);
-    if (a.tint && a.theme !== 'dark') d.style.setProperty('--bg', a.tint);
   } catch (e) {}
 })();
 `;

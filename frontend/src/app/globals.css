@@ -28,29 +28,29 @@
   --row-h: 52px;
   --top-h: 84px;
 
-  --bg: #e7ebe6;
-  --card: #f5f7f4;
-  --well: #edf0ec;
-  --card-hi: #fbfcfa;
-  --ink: #15181a;
-  --ink-2: #2d3230;
-  --muted: #545b56;
-  --faint: #7d847f;
-  --line: #15181a12;
-  --line-2: #15181a24;
-  --shadow: 0 1px 1px #1e282008, 0 12px 32px -22px #1e2c2252;
-  --shadow-lg: 0 2px 6px #141e1814, 0 34px 70px -26px #141e1861;
-  --glass: #f7f9f6a8;
+  --bg: #f4ecec;
+  --card: #fcf9f9;
+  --well: #f4ebeb;
+  --card-hi: #ffffff;
+  --ink: #1e1618;
+  --ink-2: #382b2e;
+  --muted: #635256;
+  --faint: #8c7a7e;
+  --line: #1e161812;
+  --line-2: #1e161824;
+  --shadow: 0 1px 1px #2b181c08, 0 12px 32px -22px #2b181c4a;
+  --shadow-lg: 0 2px 6px #24121614, 0 34px 70px -26px #2412165c;
+  --glass: #fcf9f9ad;
 
-  --accent: #1c1f1d;
-  --accent-2: #dbee7e;
-  --act: #1c1f1d;
-  --act-hi: #343836;
+  --accent: #7f2f39;
+  --accent-2: #f19c9d;
+  --act: #7f2f39;
+  --act-hi: #963945;
   --on-act: #ffffff;
-  --on-accent-2: #15181a;
-  --accent-tint: #1c1f1d17;
-  --accent-2-tint: #dbee7e73;
-  --accent-text: #1c1f1d;
+  --on-accent-2: #241417;
+  --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-2-tint: color-mix(in srgb, var(--accent-2) 38%, transparent);
+  --accent-text: var(--accent);
 
   --sky: #c9d8f2;
   --sky-ink: #4f74b8;
@@ -60,15 +60,15 @@
   --clay-ink: #b8603e;
   --sage: #cfe0df;
   --sage-ink: #38716e;
-  --hatch-c: #15181a29;
+  --hatch-c: #1e161829;
   --hatch: repeating-linear-gradient(-45deg, var(--hatch-c) 0 1.5px, transparent 1.5px 7px);
 
   --av-0: #cfe3c6;
   --av-1: #c9d8f2;
-  --av-2: #f1cfbf;
-  --av-3: #e6e9b9;
+  --av-2: #f7cdce;
+  --av-3: #f2dfd3;
   --av-4: #cfe0df;
-  --av-ink: #1d2320;
+  --av-ink: #23191b;
 
   --good: #2f6f38;
   --good-soft: #2f6f381f;
@@ -79,32 +79,32 @@
   --info: #2f5d98;
   --info-soft: #2f5d981c;
   --dot-bad: #e5484d;
-  --scrim: #12161452;
+  --scrim: #18111352;
 
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --bg: #0f1210;
-  --card: #181c19;
-  --well: #202521;
-  --card-hi: #1d221e;
-  --ink: #eef1ec;
-  --ink-2: #d4d9d3;
-  --muted: #a3aba5;
-  --faint: #7f8882;
-  --line: #eef1ec12;
-  --line-2: #eef1ec26;
+  --bg: #130f10;
+  --card: #1d1719;
+  --well: #261e21;
+  --card-hi: #221b1d;
+  --ink: #f4edee;
+  --ink-2: #ddd0d3;
+  --muted: #b29fa4;
+  --faint: #8c797e;
+  --line: #f4edee14;
+  --line-2: #f4edee26;
   --shadow: 0 1px 0 #ffffff08 inset, 0 16px 34px -22px #000000b3;
   --shadow-lg: 0 2px 6px #00000059, 0 34px 70px -26px #000000bf;
-  --glass: #1a1f1b9e;
+  --glass: #1f181aa8;
 
-  --act: #dbee7e;
-  --act-hi: #e6f59d;
-  --on-act: #15181a;
-  --accent-text: #dbee7e;
-  --accent-tint: #dbee7e24;
-  --accent-2-tint: #dbee7e29;
+  --act: #f19c9d;
+  --act-hi: #f5b1b2;
+  --on-act: #1e1416;
+  --accent-text: #f19c9d;
+  --accent-tint: color-mix(in srgb, var(--accent-2) 15%, transparent);
+  --accent-2-tint: color-mix(in srgb, var(--accent-2) 18%, transparent);
 
   --sky: #34466a;
   --sky-ink: #8fb0ec;
@@ -114,7 +114,7 @@
   --clay-ink: #ef9c7a;
   --sage: #2b4443;
   --sage-ink: #8ad0cc;
-  --hatch-c: #eef1ec29;
+  --hatch-c: #f4edee29;
 
   --good: #7fcf87;
   --good-soft: #7fcf8721;
@@ -439,6 +439,20 @@ textarea {
 
 .brand__text {
   white-space: nowrap;
+}
+
+.brand__logo {
+  height: 50px;
+  max-height: 50px;
+  width: auto;
+  max-width: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.brand__logo--footer {
+  height: 56px;
+  max-height: 56px;
 }
 
 .frame {
@@ -1251,7 +1265,7 @@ textarea {
   font-weight: 700;
   position: absolute;
   transform: translate(-50%, -50%);
-  box-shadow: 0 4px 14px -4px #15181a40, 0 0 0 1px #15181a8c;
+  box-shadow: 0 4px 14px -4px #1e161840, 0 0 0 1px #1e16188c;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1929,7 +1943,7 @@ textarea {
 }
 
 [data-theme="dark"] .switch[aria-checked="true"] i {
-  background: #15181a;
+  background: #1e1416;
 }
 
 /* Jobs Tabs, Toolbar, Data Table & Forms (Kindro Style) */
@@ -1999,7 +2013,7 @@ textarea {
 }
 
 .tabs button[aria-current="page"] .badge {
-  background: #15181a1a;
+  background: #1e16181a;
 }
 
 .tabs--dark .tabs__line {
@@ -2649,6 +2663,16 @@ textarea {
 
   .top .nav {
     display: none;
+  }
+
+  .brand__logo {
+    height: 38px;
+    max-height: 38px;
+  }
+
+  .brand__logo--footer {
+    height: 48px;
+    max-height: 48px;
   }
 
   .frame {
@@ -3603,11 +3627,11 @@ textarea {
   overflow: hidden;
   padding: 16px;
   background:
-    radial-gradient(ellipse at 15% 85%, #54662f, transparent 66%),
-    linear-gradient(#e3f5cf13 1px, transparent 1px) 0 0 / 30px 30px,
-    linear-gradient(90deg, #e3f5cf13 1px, transparent 1px) 0 0 / 30px 30px,
-    #1c2a22;
-  color: #dbee7e;
+    radial-gradient(ellipse at 15% 85%, #7f2f39, transparent 66%),
+    linear-gradient(#f19c9d1a 1px, transparent 1px) 0 0 / 30px 30px,
+    linear-gradient(90deg, #f19c9d1a 1px, transparent 1px) 0 0 / 30px 30px,
+    #2a1519;
+  color: var(--accent-2);
   font: 700 clamp(5.5rem, 14vw, 12rem) / .92 var(--font-head);
   letter-spacing: -.07em;
   padding-inline-end: .16em;
@@ -3785,7 +3809,7 @@ textarea {
   border-radius: 14px;
   background: var(--card);
   color: var(--ink);
-  box-shadow: 0 8px 18px #151a1520;
+  box-shadow: 0 8px 18px #1e161820;
   text-align: start;
   text-decoration: none;
 }
@@ -5455,7 +5479,7 @@ textarea {
 }
 
 .blog-status-tabs button[aria-pressed="true"] .badge {
-  background: #15181a1a;
+  background: #1e16181a;
 }
 
 .blog-editor-dialog {

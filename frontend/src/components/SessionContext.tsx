@@ -4,8 +4,10 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import {
+  AUTH_SESSION_CLEARED_EVENT,
   AuthUser,
   clearAuthSession,
+  getStoredRefreshToken,
   getStoredToken,
   getStoredUser,
 } from "@/lib/api";
@@ -53,12 +55,28 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     Promise.resolve().then(() => {
       if (!active) return;
       setUser(getStoredUser());
-      setHasToken(Boolean(getStoredToken()));
+      setHasToken(Boolean(getStoredToken() || getStoredRefreshToken()));
     });
+    const onAuthCleared = () => {
+      if (!active) return;
+      setUser(null);
+      setHasToken(false);
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
+      if (
+        currentPath === "/portal" ||
+        currentPath.startsWith("/portal/") ||
+        currentPath === "/admin" ||
+        currentPath.startsWith("/admin/")
+      ) {
+        router.replace("/login");
+      }
+    };
+    window.addEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
     return () => {
       active = false;
+      window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
     };
-  }, []);
+  }, [router]);
 
   const syncSessionFromStorage = useCallback((hasTok: boolean) => {
     setHasToken(hasTok);

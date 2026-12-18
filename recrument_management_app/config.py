@@ -1,6 +1,7 @@
 """Application configuration classes."""
 
 from datetime import timedelta
+import importlib.util
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -13,10 +14,17 @@ load_dotenv(BASE_DIR / ".env", override=False)
 
 
 def _normalize_database_url(raw_url: str) -> str:
-    """Normalize legacy postgres:// URLs for SQLAlchemy 2.x compatibility."""
-    if raw_url.startswith("postgres://"):
-        return "postgresql://" + raw_url[len("postgres://"):]
-    return raw_url
+    """Normalize PostgreSQL URLs for SQLAlchemy 2.x and installed psycopg2 driver."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if (
+        url.startswith("postgresql://")
+        and importlib.util.find_spec("psycopg") is None
+        and importlib.util.find_spec("psycopg2") is not None
+    ):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
 
 
 class Config:

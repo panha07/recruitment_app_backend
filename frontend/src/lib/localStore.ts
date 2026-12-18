@@ -4,6 +4,7 @@ const LOCAL_STORE_EVENT = "app:local-store";
 
 export const STORAGE_KEYS = {
   authToken: "auth.access_token",
+  authRefreshToken: "auth.refresh_token",
   authUser: "auth.user",
   appearance: "ui.appearance",
   locale: "ui.locale",
@@ -17,6 +18,7 @@ export const STORAGE_KEYS = {
 
 export const LEGACY_STORAGE_KEYS = {
   authToken: ["kindro.auth.access_token", "kindro:token"],
+  authRefreshToken: ["kindro.auth.refresh_token", "kindro:refresh_token"],
   authUser: ["kindro.auth.user", "kindro:user"],
   appearance: ["kindro.ui.appearance", "kindro:appearance"],
   locale: ["kindro.ui.locale", "kindro:public-language"],

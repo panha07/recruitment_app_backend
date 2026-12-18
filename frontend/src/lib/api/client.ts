@@ -15,8 +15,27 @@ export interface AuthUser {
   avatar_url?: string;
 }
 
+export const AUTH_SESSION_CLEARED_EVENT = "app:auth-cleared";
+
 export function getStoredToken(): string | null {
   return readMigratedStorageItem(STORAGE_KEYS.authToken, LEGACY_STORAGE_KEYS.authToken);
+}
+
+export function getStoredRefreshToken(): string | null {
+  return readMigratedStorageItem(
+    STORAGE_KEYS.authRefreshToken,
+    LEGACY_STORAGE_KEYS.authRefreshToken
+  );
+}
+
+export function setStoredAccessToken(token: string) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.authToken, token);
+    removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -29,12 +48,16 @@ export function getStoredUser(): AuthUser | null {
   }
 }
 
-export function setAuthSession(token: string, user: AuthUser) {
+export function setAuthSession(token: string, user: AuthUser, refreshToken?: string) {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEYS.authToken, token);
+    if (refreshToken) {
+      localStorage.setItem(STORAGE_KEYS.authRefreshToken, refreshToken);
+    }
     localStorage.setItem(STORAGE_KEYS.authUser, JSON.stringify(user));
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
+    removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authRefreshToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authUser);
   } catch {
     // ignore storage errors
@@ -45,9 +68,12 @@ export function clearAuthSession() {
   if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(STORAGE_KEYS.authToken);
+    localStorage.removeItem(STORAGE_KEYS.authRefreshToken);
     localStorage.removeItem(STORAGE_KEYS.authUser);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
+    removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authRefreshToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authUser);
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_CLEARED_EVENT));
   } catch {
     // ignore
   }
@@ -78,21 +104,166 @@ export function apiPath(path: string, version: string = DEFAULT_API_VERSION): st
 
 export interface ApiRequestInit extends RequestInit {
   apiVersion?: string;
+  skipAuthRefresh?: boolean;
 }
 
-export async function apiFetch<T>(path: string, init?: ApiRequestInit): Promise<T> {
-  const { apiVersion = DEFAULT_API_VERSION, ...requestInit } = init ?? {};
-  const token = getStoredToken();
-  const isFormData =
-    typeof FormData !== "undefined" && requestInit.body instanceof FormData;
+const NON_REFRESHABLE_AUTH_PATHS = new Set([
+  "/api/v1/auth/login",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/forgot-password",
+  "/api/v1/auth/verify-reset-otp",
+  "/api/v1/auth/reset-password",
+  "/api/v1/auth/telegram/login",
+  "/api/v1/auth/telegram/register",
+]);
+
+function shouldAttemptRefresh(resolvedUrl: string): boolean {
+  const pathOnly = resolvedUrl.split("?")[0].toLowerCase();
+  return !NON_REFRESHABLE_AUTH_PATHS.has(pathOnly);
+}
+
+function isJwtExpiringSoon(token: string, leewaySeconds = 30): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3 || typeof atob !== "function") return false;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now() + leewaySeconds * 1000;
+  } catch {
+    return false;
+  }
+}
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+/**
+ * Exchange the stored refresh token for a fresh access token, deduplicating
+ * concurrent callers into a single `/auth/refresh` request.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = (async () => {
+    const refreshToken = getStoredRefreshToken();
+    if (!refreshToken) return null;
+
+    try {
+      const res = await fetch(apiPath("/auth/refresh"), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${refreshToken}`,
+        },
+      });
+
+      if (res.status === 401 || res.status === 403 || res.status === 422) {
+        clearAuthSession();
+        return null;
+      }
+      if (!res.ok) {
+        return null;
+      }
+
+      const data = (await res.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+      };
+      if (!data?.access_token) return null;
+
+      setStoredAccessToken(data.access_token);
+      if (data.refresh_token) {
+        try {
+          localStorage.setItem(STORAGE_KEYS.authRefreshToken, data.refresh_token);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      return data.access_token;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+function buildRequestHeaders(
+  rawHeaders: HeadersInit | undefined,
+  body: BodyInit | null | undefined,
+  token: string | null
+): Record<string, string> {
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const hasBody = body !== undefined && body !== null;
   const headers: Record<string, string> = {
-    ...(isFormData ? {} : { "Content-Type": "application/json" }),
-    ...(requestInit.headers as Record<string, string> | undefined),
+    ...(hasBody && !isFormData ? { "Content-Type": "application/json" } : {}),
   };
+
+  if (rawHeaders instanceof Headers) {
+    rawHeaders.forEach((value, key) => {
+      headers[key] = value;
+    });
+  } else if (Array.isArray(rawHeaders)) {
+    for (const [key, value] of rawHeaders) {
+      headers[key] = value;
+    }
+  } else if (rawHeaders) {
+    Object.assign(headers, rawHeaders);
+  }
+
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
-  const res = await fetch(apiPath(path, apiVersion), { ...requestInit, headers });
+  return headers;
+}
+
+/**
+ * Perform an authenticated fetch with proactive expiry check and single-retry
+ * on HTTP 401 using the stored refresh token.
+ */
+export async function authorizedFetch(
+  path: string,
+  init?: ApiRequestInit
+): Promise<Response> {
+  const {
+    apiVersion = DEFAULT_API_VERSION,
+    skipAuthRefresh = false,
+    ...requestInit
+  } = init ?? {};
+  const url = apiPath(path, apiVersion);
+  const canRefresh = !skipAuthRefresh && shouldAttemptRefresh(url);
+
+  let token = getStoredToken();
+  if (canRefresh && getStoredRefreshToken() && (!token || isJwtExpiringSoon(token))) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      token = refreshed;
+    }
+  }
+
+  let res = await fetch(url, {
+    ...requestInit,
+    headers: buildRequestHeaders(requestInit.headers, requestInit.body, token),
+  });
+
+  if (res.status === 401 && canRefresh && getStoredRefreshToken()) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      res = await fetch(url, {
+        ...requestInit,
+        headers: buildRequestHeaders(requestInit.headers, requestInit.body, refreshed),
+      });
+    }
+  }
+
+  return res;
+}
+
+export async function apiFetch<T>(path: string, init?: ApiRequestInit): Promise<T> {
+  const res = await authorizedFetch(path, init);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     let message = text;

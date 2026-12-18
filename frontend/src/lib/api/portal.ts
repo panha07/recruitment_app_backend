@@ -188,7 +188,7 @@ export async function submitPublicJobApplication(
     method: "POST",
     body: form,
   });
-  setAuthSession(res.access_token, res.user);
+  setAuthSession(res.access_token, res.user, res.refresh_token);
   return res;
 }
 

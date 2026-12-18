@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, apiPath, getStoredToken } from "./client";
+import { ApiError, apiFetch, authorizedFetch } from "./client";
 import type { LanguageSkill } from "./jobs";
 
 export interface CandidateDocumentItem {
@@ -101,12 +101,9 @@ export async function downloadCandidateDocument(
   downloadPath: string,
   fallbackFilename = "candidate_cv.pdf"
 ): Promise<void> {
-  const token = getStoredToken();
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-  const res = await fetch(apiPath(downloadPath), { headers });
+  const res = await authorizedFetch(downloadPath, {
+    headers: {},
+  });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     let message = text;

@@ -12,7 +12,8 @@ export interface AppearancePreset {
 }
 
 export const APPEARANCE_PRESETS: AppearancePreset[] = [
-  { id: "kindro", name: "Sage & lime", primary: "#1c1f1d", secondary: "#dbee7e", tint: "#e7ebe6" },
+  { id: "first-solutions", name: "First Solutions", primary: "#7f2f39", secondary: "#f19c9d", tint: "#f4ecec" },
+  { id: "blush-ink", name: "Blossom & ink", primary: "#261c1f", secondary: "#f19c9d", tint: "#f5eff0" },
   { id: "harbour", name: "Harbour", primary: "#1d3a5c", secondary: "#8fd3e8", tint: "#e5eaef" },
   { id: "terrace", name: "Terrace", primary: "#7a3b22", secondary: "#f2c46b", tint: "#eeeae4" },
   { id: "pine", name: "Pine", primary: "#1f4d3a", secondary: "#a9e3b4", tint: "#e5ece8" },
@@ -37,12 +38,12 @@ export interface AppearanceState {
 }
 
 export const DEFAULT_APPEARANCE: AppearanceState = {
-  v: 1,
+  v: 2,
   theme: "light",
-  preset: "kindro",
-  primary: "#1c1f1d",
-  secondary: "#dbee7e",
-  tint: "#e7ebe6",
+  preset: "first-solutions",
+  primary: "#7f2f39",
+  secondary: "#f19c9d",
+  tint: "#f4ecec",
   text: 1,
   glow: 0,
   head: "urbanist",
@@ -83,13 +84,19 @@ function syncDocumentAppearance(a: AppearanceState) {
 
   if (a.theme === "dark") {
     d.style.setProperty("--act", a.secondary);
-    d.style.setProperty("--act-hi", a.secondary);
-    d.style.setProperty("--on-act", "#15181a");
-    d.style.setProperty("--bg", "#0f1210");
+    d.style.setProperty("--act-hi", `color-mix(in srgb, ${a.secondary} 86%, white)`);
+    d.style.setProperty("--on-act", "#1e1416");
+    d.style.setProperty("--accent-text", a.secondary);
+    d.style.setProperty("--accent-tint", `color-mix(in srgb, ${a.secondary} 15%, transparent)`);
+    d.style.setProperty("--accent-2-tint", `color-mix(in srgb, ${a.secondary} 18%, transparent)`);
+    d.style.setProperty("--bg", "#130f10");
   } else {
     d.style.setProperty("--act", a.primary);
-    d.style.setProperty("--act-hi", "#343836");
+    d.style.setProperty("--act-hi", `color-mix(in srgb, ${a.primary} 86%, white)`);
     d.style.setProperty("--on-act", "#ffffff");
+    d.style.setProperty("--accent-text", a.primary);
+    d.style.setProperty("--accent-tint", `color-mix(in srgb, ${a.primary} 10%, transparent)`);
+    d.style.setProperty("--accent-2-tint", `color-mix(in srgb, ${a.secondary} 38%, transparent)`);
     d.style.setProperty("--bg", a.tint);
   }
 }
@@ -107,7 +114,21 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
           LEGACY_STORAGE_KEYS.appearance
         );
         if (raw && active) {
-          setAppearance({ ...DEFAULT_APPEARANCE, ...JSON.parse(raw) });
+          const parsed = JSON.parse(raw) as Partial<AppearanceState>;
+          const needsPaletteMigration = !parsed.v || parsed.v < 2 || parsed.preset === "kindro";
+          setAppearance(
+            needsPaletteMigration
+              ? {
+                  ...DEFAULT_APPEARANCE,
+                  ...parsed,
+                  v: DEFAULT_APPEARANCE.v,
+                  preset: DEFAULT_APPEARANCE.preset,
+                  primary: DEFAULT_APPEARANCE.primary,
+                  secondary: DEFAULT_APPEARANCE.secondary,
+                  tint: DEFAULT_APPEARANCE.tint,
+                }
+              : { ...DEFAULT_APPEARANCE, ...parsed }
+          );
         }
       } catch {
         // Ignore unavailable or invalid saved appearance data.

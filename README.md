@@ -141,3 +141,4 @@ Configure the backend `.env` file or environment with `AI_PROVIDER` (`gemini` or
 ## Client Asset Uploads
 
 Set `IMAGEKIT_PUBLIC_KEY` and `IMAGEKIT_PRIVATE_KEY` in the backend `.env` or environment. The private key stays on the server; authenticated users with client management permission receive short-lived upload signatures from `GET /api/v1/clients/imagekit-auth`. Client logos and agreement PDFs/images upload directly to ImageKit, and their returned URLs are saved with the client record.
+

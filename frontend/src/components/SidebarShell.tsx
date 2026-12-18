@@ -2,6 +2,7 @@
 
 import { JobIcon } from "./JobIcon";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   Bell,
@@ -168,19 +169,17 @@ export function SidebarShell({
           <button
             type="button"
             className="brand"
+            aria-label="First Solutions"
             onClick={() => onNavigate("dashboard")}
           >
-            <span className="mark" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                <circle cx="12" cy="7" r="2.7" />
-                <circle cx="17.5" cy="11.2" r="2.7" />
-                <circle cx="15.4" cy="17.2" r="2.7" />
-                <circle cx="8.6" cy="17.2" r="2.7" />
-                <circle cx="6.5" cy="11.2" r="2.7" />
-                <circle cx="12" cy="12.5" r="1.4" fill="currentColor" />
-              </svg>
-            </span>
-            <span className="brand__text">Kindro Talent</span>
+            <Image
+              src="/fs_logo.png"
+              alt="First Solutions"
+              width={70}
+              height={50}
+              className="brand__logo"
+              priority
+            />
           </button>
 
           {/* Animated Sliding Pill Top Navigation */}
