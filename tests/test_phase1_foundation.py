@@ -464,6 +464,60 @@ class Phase1ComprehensiveTestCase(unittest.TestCase):
         self.assertTrue(len(items) >= 1)
         self.assertTrue(all(item["entity_type"] == "role" for item in items))
 
+        # Custom role creation, rename, invalid permission validation, and safe deletion
+        custom_role_res = self.client.post(
+            "/api/v1/roles",
+            json={
+                "name": "Senior Coordinator",
+                "description": "Coordinates intake and scheduling",
+                "permissions": [
+                    {"resource": "jobs", "action": "view", "scope": "all"},
+                    {"resource": "interviews", "action": "manage", "scope": "team"},
+                ],
+            },
+            headers=admin_headers,
+        )
+        self.assertEqual(custom_role_res.status_code, 201, custom_role_res.get_json())
+        custom_role = custom_role_res.get_json()
+        self.assertEqual(custom_role["name"], "senior_coordinator")
+        self.assertFalse(custom_role["is_system"])
+        self.assertEqual(len(custom_role["permissions"]), 2)
+
+        # Invalid action or scope rejected
+        self.assertEqual(
+            self.client.put(
+                f"/api/v1/roles/{custom_role['id']}/permissions",
+                json={"permissions": [{"resource": "jobs", "action": "root", "scope": "all"}]},
+                headers=admin_headers,
+            ).status_code,
+            400,
+        )
+
+        # Rename & update description on custom role succeeds; renaming system role fails
+        rename_res = self.client.patch(
+            f"/api/v1/roles/{custom_role['id']}",
+            json={"name": "Lead Coordinator", "description": "Updated summary"},
+            headers=admin_headers,
+        )
+        self.assertEqual(rename_res.status_code, 200, rename_res.get_json())
+        self.assertEqual(rename_res.get_json()["name"], "lead_coordinator")
+        self.assertEqual(
+            self.client.patch(
+                f"/api/v1/roles/{self.sales_role_id}",
+                json={"name": "custom_sales"},
+                headers=admin_headers,
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/v1/roles/{self.sales_role_id}", headers=admin_headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/v1/roles/{custom_role['id']}", headers=admin_headers).status_code,
+            200,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

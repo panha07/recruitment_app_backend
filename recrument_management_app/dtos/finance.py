@@ -31,6 +31,7 @@ class InvoiceCreateDTO(RequestDTO):
     client_id: int = dto_field(required=True)
     agreement_id: int = dto_field(required=True)
     items: list[dict[str, Any]] = dto_field(required=True)
+    candidate_id: int | None = dto_field(default=None)
     idempotency_key: str | None = dto_field(default=None)
     tax_rate: float | None = dto_field(default=None, min_value=0.0)
     currency: str | None = dto_field(default=None)
@@ -68,6 +69,8 @@ class ExpenseCreateDTO(RequestDTO):
     amount: float = dto_field(required=True, gt_value=0.0)
     currency: str = dto_field(default="USD")
     incurred_on: date | None = dto_field(default=None)
+    client_id: int | None = dto_field(default=None)
+    candidate_id: int | None = dto_field(default=None)
     description: str = dto_field(default="")
 
 

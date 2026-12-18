@@ -26,8 +26,10 @@ from recrument_management_app.models.finance import (
     Guarantee,
     GuaranteeClaim,
     Invoice,
+    InvoiceItem,
+    Payment,
 )
-from recrument_management_app.models.recruitment import JobAssignment
+from recrument_management_app.models.recruitment import Candidate, JobAssignment
 from recrument_management_app.models.selection import Placement
 from recrument_management_app.security.rbac import require_permission, resolve_user_scope
 from recrument_management_app.services.audit import record_audit_log
@@ -75,6 +77,39 @@ def _check_invoice_scope(invoice: Invoice) -> None:
         client = db.session.get(Client, invoice.client_id)
         if client is None or client.account_manager_id != g.current_user.id:
             abort(403, description="Invoice is outside your assigned scope.")
+
+
+def _resolve_invoice_candidate_map(invoice_ids: list[int]) -> dict[int, int]:
+    """Map invoice_id -> candidate_id using invoice.candidate_id or linked InvoiceItem placement."""
+    if not invoice_ids:
+        return {}
+    mapping: dict[int, int] = {}
+    rows = (
+        db.session.query(InvoiceItem.invoice_id, Placement.candidate_id)
+        .join(Placement, InvoiceItem.placement_id == Placement.id)
+        .filter(InvoiceItem.invoice_id.in_(invoice_ids))
+        .all()
+    )
+    for inv_id, cand_id in rows:
+        if inv_id not in mapping and cand_id is not None:
+            mapping[inv_id] = cand_id
+    return mapping
+
+
+def _batch_client_candidate_names(
+    client_ids: set[int], candidate_ids: set[int]
+) -> tuple[dict[int, str], dict[int, str]]:
+    clients = (
+        {c.id: c.name for c in Client.query.filter(Client.id.in_(client_ids)).all()}
+        if client_ids
+        else {}
+    )
+    candidates = (
+        {c.id: c.full_name for c in Candidate.query.filter(Candidate.id.in_(candidate_ids)).all()}
+        if candidate_ids
+        else {}
+    )
+    return clients, candidates
 
 
 # --- Guarantees & Claims ---
@@ -203,7 +238,27 @@ def list_invoices():
     invoices = query.order_by(Invoice.id.desc()).all()
     if request.args.get("overdue") in ("true", "1"):
         invoices = [inv for inv in invoices if inv.is_overdue]
-    return jsonify({"items": [inv.to_dict() for inv in invoices]}), 200
+
+    inv_cand_fallback = _resolve_invoice_candidate_map(
+        [inv.id for inv in invoices if inv.candidate_id is None]
+    )
+    client_ids = {inv.client_id for inv in invoices if inv.client_id}
+    candidate_ids = {
+        inv.candidate_id or inv_cand_fallback.get(inv.id)
+        for inv in invoices
+        if (inv.candidate_id or inv_cand_fallback.get(inv.id)) is not None
+    }
+    client_names, candidate_names = _batch_client_candidate_names(client_ids, candidate_ids)
+
+    payload_items = []
+    for inv in invoices:
+        item = inv.to_dict()
+        cand_id = inv.candidate_id or inv_cand_fallback.get(inv.id)
+        item["candidate_id"] = cand_id
+        item["client_name"] = client_names.get(inv.client_id, "")
+        item["candidate_name"] = candidate_names.get(cand_id, "") if cand_id else ""
+        payload_items.append(item)
+    return jsonify({"items": payload_items}), 200
 
 
 @finance_bp.post("/invoices")
@@ -282,11 +337,86 @@ def void_invoice_route(invoice_id: int):
     return jsonify(voided.to_dict()), 200
 
 
+@finance_bp.get("/payments")
+@require_permission("payments", "view")
+def list_payments():
+    query = Payment.query.join(Invoice, Payment.invoice_id == Invoice.id)
+    if g.permission_scope in ("assigned", "own"):
+        query = query.join(Client, Invoice.client_id == Client.id).filter(
+            Client.account_manager_id == g.current_user.id
+        )
+    invoice_id = request.args.get("invoice_id", type=int)
+    if invoice_id:
+        query = query.filter(Payment.invoice_id == invoice_id)
+
+    payments = query.order_by(Payment.payment_date.desc(), Payment.id.desc()).all()
+    inv_map = {
+        inv.id: inv
+        for inv in Invoice.query.filter(Invoice.id.in_({p.invoice_id for p in payments})).all()
+    } if payments else {}
+    inv_cand_fallback = _resolve_invoice_candidate_map(
+        [inv.id for inv in inv_map.values() if inv.candidate_id is None]
+    )
+    client_ids = {inv.client_id for inv in inv_map.values() if inv.client_id}
+    candidate_ids = {
+        inv.candidate_id or inv_cand_fallback.get(inv.id)
+        for inv in inv_map.values()
+        if (inv.candidate_id or inv_cand_fallback.get(inv.id)) is not None
+    }
+    client_names, candidate_names = _batch_client_candidate_names(client_ids, candidate_ids)
+
+    payload_items = []
+    for p in payments:
+        item = p.to_dict()
+        inv = inv_map.get(p.invoice_id)
+        cand_id = (inv.candidate_id or inv_cand_fallback.get(inv.id)) if inv else None
+        item["invoice_number"] = inv.invoice_number if inv else ""
+        item["currency"] = inv.currency if inv else "USD"
+        item["client_id"] = inv.client_id if inv else None
+        item["client_name"] = client_names.get(inv.client_id, "") if inv else ""
+        item["candidate_id"] = cand_id
+        item["candidate_name"] = candidate_names.get(cand_id, "") if cand_id else ""
+        payload_items.append(item)
+    return jsonify({"items": payload_items}), 200
+
+
 @finance_bp.get("/credit-notes")
 @require_permission("invoices", "view")
 def list_credit_notes():
-    notes = CreditNote.query.order_by(CreditNote.id.desc()).all()
-    return jsonify({"items": [cn.to_dict() for cn in notes]}), 200
+    query = CreditNote.query.join(Invoice, CreditNote.invoice_id == Invoice.id)
+    if g.permission_scope in ("assigned", "own"):
+        query = query.join(Client, Invoice.client_id == Client.id).filter(
+            Client.account_manager_id == g.current_user.id
+        )
+    notes = query.order_by(CreditNote.id.desc()).all()
+    inv_map = {
+        inv.id: inv
+        for inv in Invoice.query.filter(Invoice.id.in_({n.invoice_id for n in notes})).all()
+    } if notes else {}
+    inv_cand_fallback = _resolve_invoice_candidate_map(
+        [inv.id for inv in inv_map.values() if inv.candidate_id is None]
+    )
+    client_ids = {inv.client_id for inv in inv_map.values() if inv.client_id}
+    candidate_ids = {
+        inv.candidate_id or inv_cand_fallback.get(inv.id)
+        for inv in inv_map.values()
+        if (inv.candidate_id or inv_cand_fallback.get(inv.id)) is not None
+    }
+    client_names, candidate_names = _batch_client_candidate_names(client_ids, candidate_ids)
+
+    payload_items = []
+    for cn in notes:
+        item = cn.to_dict()
+        inv = inv_map.get(cn.invoice_id)
+        cand_id = (inv.candidate_id or inv_cand_fallback.get(inv.id)) if inv else None
+        item["invoice_number"] = inv.invoice_number if inv else ""
+        item["currency"] = inv.currency if inv else "USD"
+        item["client_id"] = inv.client_id if inv else None
+        item["client_name"] = client_names.get(inv.client_id, "") if inv else ""
+        item["candidate_id"] = cand_id
+        item["candidate_name"] = candidate_names.get(cand_id, "") if cand_id else ""
+        payload_items.append(item)
+    return jsonify({"items": payload_items}), 200
 
 
 @finance_bp.post("/credit-notes")
@@ -313,18 +443,39 @@ def create_credit_note():
 @require_permission("invoices", "view")
 def list_expenses():
     expenses = Expense.query.order_by(Expense.incurred_on.desc(), Expense.id.desc()).all()
-    return jsonify({"items": [e.to_dict() for e in expenses]}), 200
+    client_ids = {e.client_id for e in expenses if e.client_id}
+    candidate_ids = {e.candidate_id for e in expenses if e.candidate_id}
+    client_names, candidate_names = _batch_client_candidate_names(client_ids, candidate_ids)
+
+    payload_items = []
+    for e in expenses:
+        item = e.to_dict()
+        item["client_name"] = client_names.get(e.client_id, "") if e.client_id else ""
+        item["candidate_name"] = candidate_names.get(e.candidate_id, "") if e.candidate_id else ""
+        payload_items.append(item)
+    return jsonify({"items": payload_items}), 200
 
 
 @finance_bp.post("/expenses")
 @require_permission("invoices", "manage")
 def create_expense():
     dto = ExpenseCreateDTO.from_request()
+    if dto.client_id is not None:
+        cli = db.session.get(Client, dto.client_id)
+        if cli is None or cli.is_deleted:
+            abort(404, description="Client not found.")
+    if dto.candidate_id is not None:
+        cand = db.session.get(Candidate, dto.candidate_id)
+        if cand is None or cand.is_deleted:
+            abort(404, description="Candidate not found.")
+
     expense = Expense(
         category=dto.category,
         amount=round(dto.amount, 2),
         currency=dto.currency,
         incurred_on=dto.incurred_on or date.today(),
+        client_id=dto.client_id,
+        candidate_id=dto.candidate_id,
         description=dto.description,
         recorded_by_id=g.current_user.id,
     )
@@ -332,7 +483,18 @@ def create_expense():
     db.session.flush()
     record_audit_log("expense", "create", expense.id, None, expense.to_dict())
     db.session.commit()
-    return jsonify(expense.to_dict()), 201
+    item = expense.to_dict()
+    if expense.client_id or expense.candidate_id:
+        client_names, candidate_names = _batch_client_candidate_names(
+            {expense.client_id} if expense.client_id else set(),
+            {expense.candidate_id} if expense.candidate_id else set(),
+        )
+        item["client_name"] = client_names.get(expense.client_id, "") if expense.client_id else ""
+        item["candidate_name"] = candidate_names.get(expense.candidate_id, "") if expense.candidate_id else ""
+    else:
+        item["client_name"] = ""
+        item["candidate_name"] = ""
+    return jsonify(item), 201
 
 
 # --- Commission Rules & Staff Commissions ---

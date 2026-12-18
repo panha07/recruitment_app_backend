@@ -3,7 +3,7 @@
 from collections import defaultdict
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Client
@@ -48,10 +48,14 @@ def compute_dashboard_kpis(
         Job.status.in_(("open", "in_progress", "partially_filled")),
         Job.deleted_at.is_(None),
     )
+    candidates_q = Candidate.query.filter(
+        Candidate.status != "archived", Candidate.deleted_at.is_(None)
+    )
     apps_q = Application.query.filter(Application.deleted_at.is_(None))
     placements_q = Placement.query.filter(Placement.status.in_(("joined", "completed")))
     invoices_q = Invoice.query.filter(Invoice.status.notin_(("draft", "void")))
     commissions_q = Commission.query.filter(Commission.status != "cancelled")
+    expenses_q = Expense.query
 
     if scope == "own":
         if role_name == "sales":
@@ -89,13 +93,29 @@ def compute_dashboard_kpis(
         commissions_q = commissions_q.filter(Commission.user_id == rid)
 
     if date_from is not None:
+        from_date = date_from.date()
+        clients_q = clients_q.filter(Client.created_at >= date_from)
+        jobs_q = jobs_q.filter(Job.created_at >= date_from)
+        candidates_q = candidates_q.filter(Candidate.created_at >= date_from)
         apps_q = apps_q.filter(Application.created_at >= date_from)
-        placements_q = placements_q.filter(Placement.created_at >= date_from)
-        invoices_q = invoices_q.filter(Invoice.created_at >= date_from)
+        placements_q = placements_q.filter(Placement.joining_date >= from_date)
+        invoices_q = invoices_q.filter(
+            func.coalesce(Invoice.issue_date, func.date(Invoice.created_at)) >= from_date
+        )
+        commissions_q = commissions_q.filter(Commission.created_at >= date_from)
+        expenses_q = expenses_q.filter(Expense.incurred_on >= from_date)
     if date_to is not None:
+        to_date = date_to.date()
+        clients_q = clients_q.filter(Client.created_at <= date_to)
+        jobs_q = jobs_q.filter(Job.created_at <= date_to)
+        candidates_q = candidates_q.filter(Candidate.created_at <= date_to)
         apps_q = apps_q.filter(Application.created_at <= date_to)
-        placements_q = placements_q.filter(Placement.created_at <= date_to)
-        invoices_q = invoices_q.filter(Invoice.created_at <= date_to)
+        placements_q = placements_q.filter(Placement.joining_date <= to_date)
+        invoices_q = invoices_q.filter(
+            func.coalesce(Invoice.issue_date, func.date(Invoice.created_at)) <= to_date
+        )
+        commissions_q = commissions_q.filter(Commission.created_at <= date_to)
+        expenses_q = expenses_q.filter(Expense.incurred_on <= to_date)
 
     apps = apps_q.all()
     app_ids = [a.id for a in apps]
@@ -112,7 +132,7 @@ def compute_dashboard_kpis(
             Guarantee.status == "active",
             Guarantee.placement_id.in_(placement_ids) if placement_ids else False,
         ).count()
-        if scope == "own" or client_id or recruiter_id
+        if scope == "own" or client_id or recruiter_id or date_from is not None or date_to is not None
         else Guarantee.query.filter_by(status="active").count()
     )
 
@@ -139,7 +159,7 @@ def compute_dashboard_kpis(
     collected_revenue = round(sum(i.paid_amount for i in invoices), 2)
     outstanding_payments = round(sum(i.remaining_balance for i in invoices), 2)
     total_commissions = round(sum(c.amount for c in commissions), 2)
-    total_expenses = round(sum(e.amount for e in Expense.query.all()), 2)
+    total_expenses = round(sum(e.amount for e in expenses_q.all()), 2)
 
     monthly_map: dict[str, dict[str, float]] = defaultdict(lambda: {"billed": 0.0, "collected": 0.0})
     for inv in invoices:
@@ -159,9 +179,7 @@ def compute_dashboard_kpis(
         "kpis": {
             "active_clients": clients_q.count(),
             "open_vacancies": jobs_q.count(),
-            "total_candidates": Candidate.query.filter(
-                Candidate.status != "archived", Candidate.deleted_at.is_(None)
-            ).count(),
+            "total_candidates": candidates_q.count(),
             "active_applications": active_apps,
             "successful_placements": len(placements),
             "active_guarantees": active_guarantees,

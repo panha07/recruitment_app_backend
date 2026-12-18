@@ -108,6 +108,19 @@ class UserUpdateDTO(RequestDTO):
 
 
 @dataclass
+class RoleCreateDTO(RequestDTO):
+    name: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
+    description: str = dto_field(default="", strip=True)
+    permissions: list[dict[str, Any]] = dto_field(default_factory=list)
+
+
+@dataclass
+class RoleUpdateDTO(RequestDTO):
+    name: str | None = dto_field(default=None, strip=True, lower=True, non_empty=True)
+    description: str | None = dto_field(default=None, strip=True)
+
+
+@dataclass
 class RolePermissionsUpdateDTO(RequestDTO):
     permissions: list[dict[str, Any]] = dto_field(required=True)
 

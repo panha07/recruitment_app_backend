@@ -1,7 +1,8 @@
 """Phase 7 Operations & Analytics tests: Events, Auto-Tasks, Notifications, Scheduled Checks, KPIs."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import unittest
+from urllib.parse import urlencode
 
 from recrument_management_app import create_app
 from recrument_management_app.extensions import db
@@ -248,6 +249,55 @@ class Phase7OperationsTestCase(unittest.TestCase):
         dash_b = self.client.get("/api/v1/dashboard/kpis", headers=rec_b).get_json()
         self.assertEqual(dash_b["scope"], "own")
         self.assertEqual(dash_b["kpis"]["successful_placements"], 0)
+
+        # Date-range filtering (Today, Month, Year, and out-of-range past window)
+        today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
+        today_qs = urlencode(
+            {"date_from": today_start.isoformat(), "date_to": today_end.isoformat()}
+        )
+        today_res = self.client.get(f"/api/v1/dashboard/kpis?{today_qs}", headers=manager)
+        self.assertEqual(today_res.status_code, 200)
+        dash_today = today_res.get_json()
+        self.assertEqual(dash_today["kpis"]["total_expenses"], 100.0)
+        self.assertEqual(dash_today["kpis"]["total_commissions"], 200.0)
+
+        dec_qs = urlencode(
+            {
+                "date_from": "2026-12-01T00:00:00+00:00",
+                "date_to": "2026-12-31T23:59:59+00:00",
+            }
+        )
+        dec_res = self.client.get(f"/api/v1/dashboard/kpis?{dec_qs}", headers=manager)
+        self.assertEqual(dec_res.status_code, 200)
+        dash_dec = dec_res.get_json()
+        self.assertEqual(dash_dec["kpis"]["successful_placements"], 1)
+        self.assertEqual(dash_dec["kpis"]["billed_revenue"], 0.0)
+
+        year_qs = urlencode(
+            {
+                "date_from": "2026-01-01T00:00:00+00:00",
+                "date_to": "2026-12-31T23:59:59+00:00",
+            }
+        )
+        year_res = self.client.get(f"/api/v1/dashboard/kpis?{year_qs}", headers=manager)
+        self.assertEqual(year_res.status_code, 200)
+        dash_year = year_res.get_json()
+        self.assertEqual(dash_year["kpis"]["successful_placements"], 1)
+        self.assertEqual(dash_year["kpis"]["billed_revenue"], 2000.0)
+
+        past_qs = urlencode(
+            {
+                "date_from": "2025-01-01T00:00:00+00:00",
+                "date_to": "2025-12-31T23:59:59+00:00",
+            }
+        )
+        past_res = self.client.get(f"/api/v1/dashboard/kpis?{past_qs}", headers=manager)
+        self.assertEqual(past_res.status_code, 200)
+        dash_past = past_res.get_json()
+        self.assertEqual(dash_past["kpis"]["successful_placements"], 0)
+        self.assertEqual(dash_past["kpis"]["billed_revenue"], 0.0)
+        self.assertEqual(dash_past["kpis"]["total_expenses"], 0.0)
 
     def test_manual_task_lifecycle_and_permissions(self) -> None:
         rec_a = self._headers("recruiter.a@agency.local", "Recruiter123!")

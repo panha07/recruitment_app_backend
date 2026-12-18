@@ -535,6 +535,20 @@ def ensure_soft_delete_columns() -> None:
             )
         if "gender" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN gender VARCHAR(20) DEFAULT 'both' NOT NULL"))
+        if "show_gender_public" not in cols:
+            db.session.execute(
+                text("ALTER TABLE jobs ADD COLUMN show_gender_public BOOLEAN DEFAULT TRUE NOT NULL")
+            )
+    if "invoices" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("invoices")}
+        if "candidate_id" not in cols:
+            db.session.execute(text("ALTER TABLE invoices ADD COLUMN candidate_id INTEGER"))
+    if "expenses" in existing_tables:
+        cols = {col["name"] for col in inspector.get_columns("expenses")}
+        if "client_id" not in cols:
+            db.session.execute(text("ALTER TABLE expenses ADD COLUMN client_id INTEGER"))
+        if "candidate_id" not in cols:
+            db.session.execute(text("ALTER TABLE expenses ADD COLUMN candidate_id INTEGER"))
     if "interviews" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("interviews")}
         for name, sql_type in (

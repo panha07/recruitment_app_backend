@@ -9,7 +9,9 @@ from recrument_management_app.dtos.auth_admin import (
     MasterDataCreateDTO,
     MasterDataUpdateDTO,
     OrganizationUpdateDTO,
+    RoleCreateDTO,
     RolePermissionsUpdateDTO,
+    RoleUpdateDTO,
     TeamCreateDTO,
     UserCreateDTO,
     UserUpdateDTO,
@@ -28,7 +30,12 @@ from recrument_management_app.models.foundation import (
     Team,
     User,
 )
-from recrument_management_app.security.rbac import require_auth, require_permission
+from recrument_management_app.security.rbac import (
+    ACTION_IMPLICATIONS,
+    SCOPE_RANK,
+    require_auth,
+    require_permission,
+)
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.soft_delete import apply_deleted_filter
 from recrument_management_app.services.telegram_service import ensure_telegram_topic_for_category
@@ -301,11 +308,116 @@ def update_user(user_id: int):
 # --- Roles & Permissions ---
 
 
+def _normalize_role_name(raw_name: str) -> str:
+    slug = "_".join(raw_name.strip().lower().replace("-", " ").split())
+    if not slug or not all(ch.isalnum() or ch == "_" for ch in slug):
+        abort(400, description="Role name may only contain letters, numbers, spaces, hyphens, or underscores.")
+    return slug[:50]
+
+
+def _apply_role_permission_entries(role: Role, entries: list[dict]) -> None:
+    RolePermission.query.filter_by(role_id=role.id).delete()
+    seen_pairs: set[tuple[str, str]] = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not {"resource", "action", "scope"}.issubset(entry):
+            abort(400, description="Each permission must include resource, action, and scope.")
+        resource = str(entry["resource"]).strip().lower()
+        action = str(entry["action"]).strip().lower()
+        scope = str(entry["scope"]).strip().lower()
+        if not resource:
+            abort(400, description="Permission resource cannot be empty.")
+        if action not in ACTION_IMPLICATIONS:
+            abort(400, description=f"Unsupported permission action '{action}'.")
+        if scope not in SCOPE_RANK:
+            abort(400, description=f"Unsupported permission scope '{scope}'.")
+        if (resource, action) in seen_pairs:
+            continue
+        seen_pairs.add((resource, action))
+        perm = Permission.query.filter_by(resource=resource, action=action).first()
+        if perm is None:
+            perm = Permission(resource=resource, action=action)
+            db.session.add(perm)
+            db.session.flush()
+        db.session.add(RolePermission(role_id=role.id, permission_id=perm.id, scope=scope))
+
+
 @admin_bp.get("/roles")
 @require_permission("settings", "view")
 def list_roles():
     roles = Role.query.order_by(Role.id).all()
     return jsonify({"items": [r.to_dict(include_permissions=True) for r in roles]}), 200
+
+
+@admin_bp.post("/roles")
+@require_permission("settings", "full")
+def create_role():
+    dto = RoleCreateDTO.from_request()
+    role_name = _normalize_role_name(dto.name)
+    if Role.query.filter_by(name=role_name).first():
+        abort(409, description=f"Role '{role_name}' already exists.")
+
+    role = Role(name=role_name, description=dto.description, is_system=False)
+    db.session.add(role)
+    db.session.flush()
+    if dto.permissions:
+        _apply_role_permission_entries(role, dto.permissions)
+        db.session.flush()
+
+    created_dict = role.to_dict(include_permissions=True)
+    record_audit_log("role", "create", role.id, None, created_dict)
+    db.session.commit()
+    return jsonify(created_dict), 201
+
+
+@admin_bp.patch("/roles/<int:role_id>")
+@require_permission("settings", "full")
+def update_role(role_id: int):
+    role = db.session.get(Role, role_id)
+    if role is None:
+        abort(404, description="Role not found.")
+
+    dto = RoleUpdateDTO.from_request()
+    before = role.to_dict()
+    changed = False
+    if dto.has_field("name") and dto.name is not None:
+        next_name = _normalize_role_name(dto.name)
+        if next_name != role.name:
+            if role.is_system:
+                abort(400, description="Cannot rename a built-in system role.")
+            if Role.query.filter(Role.name == next_name, Role.id != role.id).first():
+                abort(409, description=f"Role '{next_name}' already exists.")
+            role.name = next_name
+            changed = True
+    if dto.has_field("description") and dto.description is not None:
+        if dto.description != role.description:
+            role.description = dto.description
+            changed = True
+
+    if not changed:
+        abort(400, description="No changes provided for role update.")
+
+    after = role.to_dict(include_permissions=True)
+    record_audit_log("role", "update", role.id, before, after)
+    db.session.commit()
+    return jsonify(after), 200
+
+
+@admin_bp.delete("/roles/<int:role_id>")
+@require_permission("settings", "full")
+def delete_role(role_id: int):
+    role = db.session.get(Role, role_id)
+    if role is None:
+        abort(404, description="Role not found.")
+    if role.is_system:
+        abort(400, description="Built-in system roles cannot be deleted.")
+    if User.query.filter_by(role_id=role.id).count() > 0:
+        abort(409, description="Reassign users on this role before deleting it.")
+
+    snapshot = role.to_dict(include_permissions=True)
+    db.session.delete(role)
+    record_audit_log("role", "delete", role_id, snapshot, None)
+    db.session.commit()
+    return jsonify({"deleted": True, "id": role_id}), 200
 
 
 @admin_bp.put("/roles/<int:role_id>/permissions")
@@ -317,19 +429,7 @@ def set_role_permissions(role_id: int):
 
     dto = RolePermissionsUpdateDTO.from_request()
     before = role.to_dict(include_permissions=True)["permissions"]
-    RolePermission.query.filter_by(role_id=role.id).delete()
-
-    for entry in dto.permissions:
-        if not isinstance(entry, dict) or not {"resource", "action", "scope"}.issubset(entry):
-            abort(400, description="Each permission must include resource, action, and scope.")
-        perm = Permission.query.filter_by(
-            resource=entry["resource"], action=entry["action"]
-        ).first()
-        if perm is None:
-            perm = Permission(resource=entry["resource"], action=entry["action"])
-            db.session.add(perm)
-            db.session.flush()
-        db.session.add(RolePermission(role_id=role.id, permission_id=perm.id, scope=entry["scope"]))
+    _apply_role_permission_entries(role, dto.permissions)
 
     db.session.flush()
     after = role.to_dict(include_permissions=True)["permissions"]

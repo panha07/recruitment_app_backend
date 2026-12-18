@@ -140,3 +140,17 @@ class BlogTestCase(unittest.TestCase):
         self.assertEqual(list_posts(q="mentoring", category="company_activity").json["total"], 0)
         self.assertEqual(list_posts(q="%").json["total"], 0)
         self.assertEqual(list_posts(status="invalid").status_code, 400)
+
+        today = list_posts(
+            date_from="2020-01-01T00:00:00+00:00",
+            date_to="2099-12-31T23:59:59+00:00",
+        )
+        self.assertEqual(today.status_code, 200)
+        self.assertEqual(today.json["total"], 2)
+        past = list_posts(
+            date_from="2020-01-01T00:00:00+00:00",
+            date_to="2020-12-31T23:59:59+00:00",
+        )
+        self.assertEqual(past.status_code, 200)
+        self.assertEqual(past.json["total"], 0)
+        self.assertEqual(past.json["status_counts"], {"draft": 0, "published": 0})

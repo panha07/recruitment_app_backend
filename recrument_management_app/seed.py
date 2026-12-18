@@ -4,7 +4,25 @@ from datetime import date, datetime, timedelta, timezone
 
 from recrument_management_app.extensions import db
 from recrument_management_app.models.blog import BlogPost
-from recrument_management_app.models.crm import Agreement, Client, ClientContact
+from recrument_management_app.models.crm import (
+    Agreement,
+    Client,
+    ClientContact,
+    Lead,
+    LeadActivity,
+    Proposal,
+)
+from recrument_management_app.models.finance import (
+    Commission,
+    CommissionRule,
+    CreditNote,
+    Expense,
+    Guarantee,
+    GuaranteeClaim,
+    Invoice,
+    InvoiceItem,
+    Payment,
+)
 from recrument_management_app.models.foundation import (
     Branch,
     Department,
@@ -16,14 +34,23 @@ from recrument_management_app.models.foundation import (
     Team,
     User,
 )
+from recrument_management_app.models.operations import DomainEvent, Notification, Task
 from recrument_management_app.models.recruitment import (
     Application,
     ApplicationHistory,
     Candidate,
+    CandidateDocument,
     Job,
     JobAssignment,
     Location,
 )
+from recrument_management_app.models.selection import (
+    Interview,
+    InterviewFeedback,
+    Offer,
+    Placement,
+)
+from recrument_management_app.models.telegram import TelegramChannel
 
 ALL_RESOURCES = (
     "settings",
@@ -1017,4 +1044,590 @@ def seed_bulk_jobs(count: int = 500) -> dict[str, int]:
         "created": len(new_jobs),
         "total_jobs": Job.query.count(),
         "public_jobs": Job.query.filter_by(is_public=True).count(),
+    }
+
+
+def _ensure_user(
+    *,
+    email: str,
+    full_name: str,
+    role_name: str,
+    portal_type: str,
+    password: str,
+    org_id: int,
+    branch_id: int | None,
+    team_id: int | None,
+    client_id: int | None = None,
+) -> User:
+    user = User.query.filter_by(email=email).first()
+    if user is not None:
+        return user
+    role = Role.query.filter_by(name=role_name).first()
+    user = User(
+        organization_id=org_id,
+        branch_id=branch_id,
+        team_id=team_id,
+        role_id=role.id if role else None,
+        email=email,
+        full_name=full_name,
+        portal_type=portal_type,
+        client_id=client_id,
+        is_active=True,
+    )
+    user.set_password(password)
+    db.session.add(user)
+    db.session.flush()
+    return user
+
+
+def seed_extended_demo_data() -> dict[str, int]:
+    """Idempotently populate CRM, ATS pipeline, selection, finance, operations, and Telegram tables."""
+    seed_demo_data()
+
+    org = Organization.query.first()
+    branch = Branch.query.first()
+    team = Team.query.first()
+    admin_user = User.query.filter_by(email="admin@agency.local").first()
+    recruiter_user = User.query.filter_by(email="recruiter@agency.local").first()
+    if org is None or admin_user is None:
+        return {}
+
+    actor_id = admin_user.id
+    recruiter_id = recruiter_user.id if recruiter_user else actor_id
+    now_utc = datetime.now(timezone.utc)
+    today = date.today()
+
+    first_client = Client.query.filter_by(code="CLI-2026-0001").first() or Client.query.first()
+    manager_user = _ensure_user(
+        email="manager@agency.local",
+        full_name="Piseth Kem (Recruitment Manager)",
+        role_name="manager",
+        portal_type="staff",
+        password="Manager123!",
+        org_id=org.id,
+        branch_id=branch.id if branch else None,
+        team_id=team.id if team else None,
+    )
+    sales_user = _ensure_user(
+        email="sales@agency.local",
+        full_name="DaraVuth Heng (Account Executive)",
+        role_name="sales",
+        portal_type="staff",
+        password="Sales123!",
+        org_id=org.id,
+        branch_id=branch.id if branch else None,
+        team_id=team.id if team else None,
+    )
+    _ensure_user(
+        email="finance@agency.local",
+        full_name="Malis Tep (Finance Officer)",
+        role_name="finance",
+        portal_type="staff",
+        password="Finance123!",
+        org_id=org.id,
+        branch_id=branch.id if branch else None,
+        team_id=team.id if team else None,
+    )
+    if first_client is not None:
+        _ensure_user(
+            email="client@wingdigital.example",
+            full_name="Vanna Keo (Wing Digital)",
+            role_name="client_portal",
+            portal_type="client",
+            password="Client123!",
+            org_id=org.id,
+            branch_id=branch.id if branch else None,
+            team_id=team.id if team else None,
+            client_id=first_client.id,
+        )
+
+    # Leads, Lead Activities, Proposals
+    angkor_client = Client.query.filter_by(code="CLI-2026-0004").first()
+    lead_specs = [
+        ("LED-2026-0001", "Phnom Penh Logistics Hub", "Kosal Chea", "kosal@pplogistics.example", "+855 12 710 101", "E-Commerce & Logistics", "referral", "new", None),
+        ("LED-2026-0002", "Chaktomuk Microfinance", "Sophea Nhem", "sophea@chaktomuk.example", "+855 12 710 202", "Banking & Finance", "website", "contacted", None),
+        ("LED-2026-0003", "Tonle Health Network", "Ratha Keo", "ratha@tonlehealth.example", "+855 12 710 303", "Healthcare & Medical", "linkedin", "qualified", None),
+        ("LED-2026-0004", "Angkor Capital Partners", "Bora Phan", "bora@angkorcapital.example", "+855 12 345 404", "Banking & Finance", "outbound", "converted", angkor_client.id if angkor_client else None),
+    ]
+    leads_by_code: dict[str, Lead] = {}
+    for code, company, contact, email, phone, industry, source, status, conv_id in lead_specs:
+        lead = Lead.query.filter_by(code=code).first()
+        if lead is None:
+            lead = Lead(
+                code=code,
+                company_name=company,
+                contact_name=contact,
+                email=email,
+                phone=phone,
+                industry=industry,
+                source=source,
+                status=status,
+                next_follow_up_at=now_utc + timedelta(days=3),
+                assigned_to_id=sales_user.id,
+                created_by_id=actor_id,
+                converted_client_id=conv_id,
+            )
+            db.session.add(lead)
+            db.session.flush()
+            db.session.add(
+                LeadActivity(
+                    lead_id=lead.id,
+                    user_id=sales_user.id,
+                    activity_type="call" if status in ("new", "contacted") else "meeting",
+                    summary=f"Initial discovery discussion with {contact} at {company}.",
+                    scheduled_at=now_utc - timedelta(days=2),
+                    completed_at=now_utc - timedelta(days=2),
+                )
+            )
+            if status in ("qualified", "converted"):
+                db.session.add(
+                    Proposal(
+                        lead_id=lead.id,
+                        version=1,
+                        fee_type="monthly_pct",
+                        fee_value=110.0,
+                        currency="USD",
+                        payment_terms_days=30,
+                        guarantee_days=90,
+                        terms_text="Standard permanent placement fee with 90-day replacement guarantee.",
+                        status="accepted" if status == "converted" else "sent",
+                        created_by_id=sales_user.id,
+                    )
+                )
+        leads_by_code[code] = lead
+
+    # Extra Candidates + Candidate Documents
+    extra_candidates = [
+        ("CAN-2026-0003", "Vicheka Touch", "vicheka.touch@example.com", "+85512900303", "Phnom Penh · Toul Kork", "Senior Accountant", "Mekong Audit", 6, ["IFRS", "Tax Compliance", "Budgeting", "ERP"], 2400.0),
+        ("CAN-2026-0004", "Channary Ly", "channary.ly@example.com", "+85512900404", "Phnom Penh · Daun Penh", "Full-Stack Engineer", "KhmTech", 4, ["TypeScript", "React", "Next.js", "Node.js"], 1950.0),
+        ("CAN-2026-0005", "Visal Ouk", "visal.ouk@example.com", "+85512900505", "Siem Reap · Krong Siem Reap", "Operations Supervisor", "Angkor Supply", 5, ["Supply Chain", "Vendor SLA", "Inventory", "Excel"], 1250.0),
+        ("CAN-2026-0006", "Dalin Khiev", "dalin.khiev@example.com", "+85512900606", "Preah Sihanouk · Krong Preah Sihanouk", "B2B Account Executive", "Port Commerce", 4, ["B2B Sales", "Account Management", "CRM"], 1500.0),
+        ("CAN-2026-0007", "Panhavuth Sun", "panhavuth.sun@example.com", "+85512900707", "Phnom Penh · Chamkar Mon", "DevOps Engineer", "Apsara Cloud", 5, ["Docker", "PostgreSQL", "Python", "CI/CD"], 2300.0),
+        ("CAN-2026-0008", "Kunthea Mao", "kunthea.mao@example.com", "+85512900808", "Phnom Penh · Daun Penh", "Digital Marketing Lead", "Silk Media", 4, ["Digital Marketing", "SEO", "Analytics"], 1350.0),
+    ]
+    candidates_by_code: dict[str, Candidate] = {
+        c.code: c for c in Candidate.query.all()
+    }
+    for code, full_name, email, phone, location, pos, company, exp, skills, exp_sal in extra_candidates:
+        cand = Candidate.query.filter_by(email=email).first()
+        if cand is None:
+            cand = Candidate(
+                code=code,
+                full_name=full_name,
+                email=email,
+                phone=phone,
+                location=location,
+                current_position=pos,
+                current_company=company,
+                experience_years=exp,
+                skills_json=skills,
+                expected_salary=exp_sal,
+                notice_period_days=30,
+                source="WEBSITE",
+                consent_given=True,
+                consent_at=now_utc - timedelta(days=10),
+                status="active",
+                created_by_id=recruiter_id,
+            )
+            db.session.add(cand)
+            db.session.flush()
+        candidates_by_code[code] = cand
+        if CandidateDocument.query.filter_by(candidate_id=cand.id).first() is None:
+            db.session.add(
+                CandidateDocument(
+                    candidate_id=cand.id,
+                    doc_type="cv",
+                    filename=f"{code}_{full_name.replace(' ', '_')}_CV.pdf",
+                    storage_key=f"seed/{code.lower()}_cv.pdf",
+                    uploaded_by_id=recruiter_id,
+                )
+            )
+
+    # Applications across pipeline stages + Interviews + Feedback + Offers + Placements
+    jobs_by_code = {
+        j.job_code: j
+        for j in Job.query.filter(
+            Job.job_code.in_(
+                ["JOB-2026-0101", "JOB-2026-0104", "JOB-2026-0105", "JOB-2026-0106", "JOB-2026-0107", "JOB-2026-0108"]
+            )
+        ).all()
+    }
+    app_specs = [
+        ("JOB-2026-0105", "CAN-2026-0003", "placed", "Strong IFRS and audit leadership."),
+        ("JOB-2026-0104", "CAN-2026-0004", "placed", "Excellent Next.js and TypeScript portfolio."),
+        ("JOB-2026-0107", "CAN-2026-0005", "offered", "Operations panel approved offer."),
+        ("JOB-2026-0108", "CAN-2026-0006", "interviewing", "Client interview scheduled this week."),
+        ("JOB-2026-0101", "CAN-2026-0007", "submitted", "Strong cloud and PostgreSQL background."),
+        ("JOB-2026-0104", "CAN-2026-0008", "applied", "Inbound candidate profile under review."),
+    ]
+    apps_by_key: dict[tuple[str, str], Application] = {}
+    for job_code, cand_code, stage, notes in app_specs:
+        job = jobs_by_code.get(job_code)
+        cand = candidates_by_code.get(cand_code)
+        if job is None or cand is None:
+            continue
+        app_rec = Application.query.filter_by(job_id=job.id, candidate_id=cand.id).first()
+        if app_rec is None:
+            app_rec = Application(
+                job_id=job.id,
+                candidate_id=cand.id,
+                assigned_recruiter_id=recruiter_id,
+                stage=stage,
+                evaluation_notes=notes,
+                is_client_visible=stage in ("shortlisted", "submitted", "interviewing", "offered", "accepted", "placed"),
+                created_by_id=recruiter_id,
+            )
+            db.session.add(app_rec)
+            db.session.flush()
+            db.session.add(
+                ApplicationHistory(
+                    application_id=app_rec.id,
+                    from_stage=None,
+                    to_stage=stage,
+                    changed_by_id=recruiter_id,
+                    notes=notes,
+                )
+            )
+        apps_by_key[(job_code, cand_code)] = app_rec
+
+    # Interviews & Feedback
+    interview_specs = [
+        ("JOB-2026-0105", "CAN-2026-0003", "management", "onsite", -18, "completed", "passed", 4.7, "pass", "Confident technical controller with clean audit track record."),
+        ("JOB-2026-0104", "CAN-2026-0004", "technical", "online", -12, "completed", "passed", 4.5, "pass", "Strong architecture instincts and live coding clarity."),
+        ("JOB-2026-0108", "CAN-2026-0006", "management", "online", 2, "scheduled", "pending", None, "hold", ""),
+        ("JOB-2026-0101", "CAN-2026-0007", "hr", "online", 1, "scheduled", "pending", 4.1, "pass", "Good communication and notice period alignment."),
+    ]
+    for job_code, cand_code, rnd, itype, day_offset, istatus, result, score, rec, comment in interview_specs:
+        app_rec = apps_by_key.get((job_code, cand_code))
+        if app_rec is None:
+            continue
+        iv = Interview.query.filter_by(application_id=app_rec.id, round_name=rnd).first()
+        if iv is None:
+            job = jobs_by_code[job_code]
+            contact = ClientContact.query.filter_by(client_id=job.client_id).first()
+            iv = Interview(
+                application_id=app_rec.id,
+                round_name=rnd,
+                interview_type=itype,
+                scheduled_at=now_utc + timedelta(days=day_offset),
+                timezone="Asia/Phnom_Penh",
+                location_or_link="https://meet.example.com/first-solutions" if itype == "online" else "Client Head Office, Phnom Penh",
+                interviewer_names_json=[manager_user.full_name, contact.name if contact else "Hiring Lead"],
+                client_contact_id=contact.id if contact else None,
+                contact_name=contact.name if contact else "",
+                contact_phone=contact.phone if contact else "",
+                contact_position=contact.title if contact else "",
+                status=istatus,
+                result=result,
+                created_by_id=recruiter_id,
+            )
+            db.session.add(iv)
+            db.session.flush()
+            if score is not None:
+                db.session.add(
+                    InterviewFeedback(
+                        interview_id=iv.id,
+                        reviewer_user_id=manager_user.id,
+                        score=score,
+                        recommendation=rec,
+                        comments=comment,
+                        is_internal=True,
+                    )
+                )
+
+    # Offers
+    offer_specs = [
+        ("JOB-2026-0105", "CAN-2026-0003", 2500.0, "accepted", -14),
+        ("JOB-2026-0104", "CAN-2026-0004", 2000.0, "accepted", -8),
+        ("JOB-2026-0107", "CAN-2026-0005", 1300.0, "sent", 14),
+    ]
+    for job_code, cand_code, salary, ostatus, join_offset in offer_specs:
+        app_rec = apps_by_key.get((job_code, cand_code))
+        if app_rec is None:
+            continue
+        if Offer.query.filter_by(application_id=app_rec.id, version=1).first() is None:
+            db.session.add(
+                Offer(
+                    application_id=app_rec.id,
+                    version=1,
+                    offered_salary=salary,
+                    currency="USD",
+                    benefits_json={"health_insurance": True, "annual_leave_days": 18},
+                    proposed_joining_date=today + timedelta(days=join_offset),
+                    expiry_date=today + timedelta(days=max(join_offset + 5, 7)),
+                    status=ostatus,
+                    is_current=True,
+                    approved_by_id=manager_user.id,
+                    approved_at=now_utc - timedelta(days=15),
+                    created_by_id=recruiter_id,
+                )
+            )
+
+    # Placements, Guarantees, Claims, Invoices, Payments, Credit Notes, Commissions
+    recruiter_rule = CommissionRule.query.filter_by(name="Standard Recruiter Placement 10%").first()
+    if recruiter_rule is None:
+        recruiter_rule = CommissionRule(
+            name="Standard Recruiter Placement 10%",
+            role_type="recruiter",
+            rate_pct=10.0,
+            trigger_event="paid",
+            is_active=True,
+        )
+        db.session.add(recruiter_rule)
+        db.session.flush()
+    if CommissionRule.query.filter_by(name="Account Executive Commission 5%").first() is None:
+        db.session.add(
+            CommissionRule(
+                name="Account Executive Commission 5%",
+                role_type="sales",
+                rate_pct=5.0,
+                trigger_event="paid",
+                is_active=True,
+            )
+        )
+        db.session.flush()
+
+    placement_specs = [
+        ("PLC-2026-0001", "JOB-2026-0105", "CAN-2026-0003", 2500.0, 3000.0, -95, "completed", "INV-2026-0001", "paid", 3000.0, "PAY-2026-0001"),
+        ("PLC-2026-0002", "JOB-2026-0104", "CAN-2026-0004", 2000.0, 3600.0, -10, "active", "INV-2026-0002", "partially_paid", 1800.0, "PAY-2026-0002"),
+    ]
+    for pcode, job_code, cand_code, salary, fee, join_offset, gstatus, inv_num, inv_status, paid_amt, pay_num in placement_specs:
+        app_rec = apps_by_key.get((job_code, cand_code))
+        if app_rec is None:
+            continue
+        job = jobs_by_code[job_code]
+        plc = Placement.query.filter_by(placement_code=pcode).first()
+        if plc is None:
+            plc = Placement(
+                placement_code=pcode,
+                application_id=app_rec.id,
+                job_id=job.id,
+                client_id=job.client_id,
+                candidate_id=app_rec.candidate_id,
+                recruiter_id=recruiter_id,
+                agreed_salary=salary,
+                calculated_fee=fee,
+                currency="USD",
+                joining_date=today + timedelta(days=join_offset),
+                joining_evidence="Signed employment contract & onboarding confirmation",
+                guarantee_days=90,
+                status="joined",
+                created_by_id=actor_id,
+            )
+            db.session.add(plc)
+            db.session.flush()
+
+        guar = Guarantee.query.filter_by(placement_id=plc.id).first()
+        if guar is None:
+            guar = Guarantee(
+                placement_id=plc.id,
+                start_date=plc.joining_date,
+                end_date=plc.joining_date + timedelta(days=90),
+                status=gstatus,
+                completed_at=now_utc - timedelta(days=5) if gstatus == "completed" else None,
+            )
+            db.session.add(guar)
+            db.session.flush()
+
+        inv = Invoice.query.filter_by(invoice_number=inv_num).first()
+        if inv is None:
+            credited = 300.0 if inv_status == "partially_paid" else 0.0
+            inv = Invoice(
+                invoice_number=inv_num,
+                client_id=job.client_id,
+                agreement_id=job.agreement_id,
+                status=inv_status,
+                issue_date=today + timedelta(days=join_offset + 1),
+                due_date=today + timedelta(days=join_offset + 31),
+                currency="USD",
+                subtotal=fee,
+                tax_rate=0.0,
+                tax_amount=0.0,
+                total_amount=fee,
+                paid_amount=paid_amt,
+                credited_amount=credited,
+                approved_by_id=actor_id,
+                approved_at=now_utc + timedelta(days=join_offset + 1),
+                created_by_id=actor_id,
+            )
+            db.session.add(inv)
+            db.session.flush()
+            db.session.add(
+                InvoiceItem(
+                    invoice_id=inv.id,
+                    placement_id=plc.id,
+                    description=f"Placement fee for {job.title} ({pcode})",
+                    amount=fee,
+                    tax_amount=0.0,
+                )
+            )
+            db.session.add(
+                Payment(
+                    receipt_number=pay_num,
+                    invoice_id=inv.id,
+                    amount=paid_amt,
+                    payment_date=today + timedelta(days=max(join_offset + 4, -5)),
+                    method="bank_transfer",
+                    reference=f"ABA-{inv_num}",
+                    recorded_by_id=actor_id,
+                )
+            )
+            if credited > 0:
+                claim = GuaranteeClaim.query.filter_by(guarantee_id=guar.id).first()
+                if claim is None:
+                    claim = GuaranteeClaim(
+                        guarantee_id=guar.id,
+                        claim_type="credit",
+                        reason="Goodwill onboarding onboarding delay credit adjustment.",
+                        evidence="Client email confirmation",
+                        status="resolved",
+                        reviewed_by_id=manager_user.id,
+                        reviewed_at=now_utc - timedelta(days=2),
+                        resolution_notes="Issued partial credit note CN-2026-0001.",
+                        created_by_id=actor_id,
+                    )
+                    db.session.add(claim)
+                    db.session.flush()
+                if CreditNote.query.filter_by(credit_note_number="CN-2026-0001").first() is None:
+                    cn = CreditNote(
+                        credit_note_number="CN-2026-0001",
+                        invoice_id=inv.id,
+                        guarantee_claim_id=claim.id,
+                        amount=credited,
+                        reason="Guarantee goodwill adjustment",
+                        status="applied",
+                        created_by_id=actor_id,
+                    )
+                    db.session.add(cn)
+                    db.session.flush()
+                    claim.credit_note_id = cn.id
+
+        if Commission.query.filter_by(placement_id=plc.id, user_id=recruiter_id).first() is None:
+            comm_status = "paid" if inv_status == "paid" else "approved"
+            db.session.add(
+                Commission(
+                    placement_id=plc.id,
+                    user_id=recruiter_id,
+                    rule_id=recruiter_rule.id,
+                    rate_pct=recruiter_rule.rate_pct,
+                    base_amount=fee,
+                    amount=round(fee * recruiter_rule.rate_pct / 100.0, 2),
+                    status=comm_status,
+                    approved_by_id=manager_user.id,
+                    approved_at=now_utc - timedelta(days=4),
+                    paid_by_id=actor_id if comm_status == "paid" else None,
+                    paid_at=now_utc - timedelta(days=2) if comm_status == "paid" else None,
+                    created_by_id=actor_id,
+                )
+            )
+
+    # Expenses
+    expense_specs = [
+        ("job_advertising", 180.0, -25, "Sponsored engineering job listings across Cambodia tech boards"),
+        ("software_tools", 120.0, -15, "ATS & candidate sourcing subscription"),
+        ("client_outreach", 85.0, -7, "Client kickoff lunch and partner materials"),
+        ("office_operations", 210.0, -3, "Phnom Penh office utilities and interview room supplies"),
+    ]
+    for category, amount, day_offset, desc in expense_specs:
+        if Expense.query.filter_by(category=category, description=desc).first() is None:
+            db.session.add(
+                Expense(
+                    category=category,
+                    amount=amount,
+                    currency="USD",
+                    incurred_on=today + timedelta(days=day_offset),
+                    description=desc,
+                    recorded_by_id=actor_id,
+                )
+            )
+
+    # Tasks & Notifications & Telegram Channels & Domain Event
+    task_specs = [
+        ("Review shortlisted CVs for Senior Backend Engineer", "medium", "to_do", 2, recruiter_id),
+        ("Follow up on Wing Digital invoice INV-2026-0002", "high", "in_progress", 3, actor_id),
+        ("Prepare client scorecard for Enterprise B2B Sales Executive", "medium", "to_do", 1, manager_user.id),
+        ("Confirm 90-day warranty check-in for PLC-2026-0001", "low", "completed", -5, recruiter_id),
+    ]
+    for title, priority, status, due_offset, assignee in task_specs:
+        if Task.query.filter_by(title=title).first() is None:
+            db.session.add(
+                Task(
+                    title=title,
+                    description=title,
+                    assigned_to_id=assignee,
+                    entity_type="task",
+                    priority=priority,
+                    due_at=now_utc + timedelta(days=due_offset),
+                    status=status,
+                    completed_at=now_utc - timedelta(days=1) if status == "completed" else None,
+                    created_by_id=actor_id,
+                )
+            )
+
+    notif_specs = [
+        (actor_id, "Placement confirmed", "PLC-2026-0002 joined Mekong Cloud Systems.", "placement", False),
+        (actor_id, "Invoice payment recorded", "PAY-2026-0002 ($1,800) applied to INV-2026-0002.", "invoice", False),
+        (recruiter_id, "Upcoming client interview", "Dalin Khiev client round scheduled in 2 days.", "interview", False),
+        (recruiter_id, "Offer awaiting candidate reply", "Offer sent to Visal Ouk for Operations Coordinator.", "offer", True),
+    ]
+    for uid, title, msg, etype, is_read in notif_specs:
+        if Notification.query.filter_by(user_id=uid, title=title).first() is None:
+            db.session.add(
+                Notification(
+                    user_id=uid,
+                    title=title,
+                    message=msg,
+                    entity_type=etype,
+                    is_read=is_read,
+                    read_at=now_utc - timedelta(hours=6) if is_read else None,
+                )
+            )
+
+    tg_channels = [
+        ("DEFAULT", "-1005892682992", 1, "General CV & application routing fallback"),
+        ("Tech & Engineering", "-1005892682992", 12, "Software & engineering applications"),
+        ("Finance & Accounting", "-1005892682992", 18, "Accounting & finance applications"),
+    ]
+    for cat, chat_id, thread_id, desc in tg_channels:
+        if TelegramChannel.query.filter_by(job_category=cat).first() is None:
+            db.session.add(
+                TelegramChannel(
+                    job_category=cat,
+                    chat_id=chat_id,
+                    topic_thread_id=thread_id,
+                    description=desc,
+                    is_active=True,
+                )
+            )
+
+    if DomainEvent.query.filter_by(idempotency_key="seed:extended:v1").first() is None:
+        db.session.add(
+            DomainEvent(
+                event_name="system.seed_extended",
+                entity_type="organization",
+                entity_id=org.id,
+                payload_json={"seeded_by": actor_id},
+                idempotency_key="seed:extended:v1",
+                status="processed",
+            )
+        )
+
+    db.session.commit()
+    return {
+        "users": User.query.count(),
+        "leads": Lead.query.count(),
+        "clients": Client.query.count(),
+        "jobs": Job.query.count(),
+        "candidates": Candidate.query.count(),
+        "applications": Application.query.count(),
+        "interviews": Interview.query.count(),
+        "offers": Offer.query.count(),
+        "placements": Placement.query.count(),
+        "guarantees": Guarantee.query.count(),
+        "invoices": Invoice.query.count(),
+        "payments": Payment.query.count(),
+        "commissions": Commission.query.count(),
+        "expenses": Expense.query.count(),
+        "tasks": Task.query.count(),
+        "notifications": Notification.query.count(),
     }

@@ -18,7 +18,7 @@ from recrument_management_app.models.finance import (
     Payment,
 )
 from recrument_management_app.models.foundation import Organization, User
-from recrument_management_app.models.recruitment import Job
+from recrument_management_app.models.recruitment import Candidate, Job
 from recrument_management_app.models.selection import Placement
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code, parse_iso_date
@@ -93,6 +93,7 @@ def create_draft_invoice_for_placement(
         invoice_number=generate_code(Invoice, "INV"),
         client_id=placement.client_id,
         agreement_id=job.agreement_id,
+        candidate_id=placement.candidate_id,
         status="draft",
         currency=placement.currency,
         subtotal=subtotal,
@@ -142,6 +143,11 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
         abort(400, description="tax_rate cannot be negative.")
 
     subtotal = 0.0
+    inferred_candidate_id = payload.get("candidate_id")
+    if inferred_candidate_id is not None:
+        cand = db.session.get(Candidate, inferred_candidate_id)
+        if cand is None or cand.is_deleted:
+            abort(404, description="Candidate not found.")
     parsed_items: list[dict[str, Any]] = []
     for entry in items_payload:
         if not isinstance(entry, dict) or not entry.get("description") or entry.get("amount") is None:
@@ -151,9 +157,12 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
             abort(400, description="Item amount cannot be negative.")
         placement_id = entry.get("placement_id")
         if placement_id is not None:
-            if db.session.get(Placement, placement_id) is None:
+            placement_obj = db.session.get(Placement, placement_id)
+            if placement_obj is None:
                 abort(404, description=f"Placement {placement_id} not found.")
             _ensure_placement_not_billed(placement_id)
+            if inferred_candidate_id is None:
+                inferred_candidate_id = placement_obj.candidate_id
         item_tax = round(amt * (tax_rate / 100.0), 2)
         subtotal += amt
         parsed_items.append(
@@ -173,6 +182,7 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
         invoice_number=generate_code(Invoice, "INV"),
         client_id=client.id,
         agreement_id=agreement.id,
+        candidate_id=inferred_candidate_id,
         status="draft",
         currency=payload.get("currency", agreement.currency),
         subtotal=subtotal,

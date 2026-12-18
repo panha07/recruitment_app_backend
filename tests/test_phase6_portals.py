@@ -569,6 +569,53 @@ class Phase6PortalsTestCase(unittest.TestCase):
         mock_smtp.assert_called_once()
         self.assertEqual(mock_smtp.call_args.kwargs["reply_to"], "sokha@example.com")
 
+    def test_public_job_gender_visibility_toggle(self) -> None:
+        manager = self._headers("manager@agency.local", "Manager123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        cli_id, agr_id, _ = self._create_client_user(sales, manager, "Gender Visibility Co", "gv@client.local")
+
+        res = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli_id,
+                "agreement_id": agr_id,
+                "title": "Public Visibility QA Engineer",
+                "gender": "female",
+                "is_public": True,
+            },
+            headers=sales,
+        )
+        self.assertEqual(res.status_code, 201, res.get_json())
+        job_data = res.get_json()
+        self.assertTrue(job_data["show_gender_public"])
+        self.assertEqual(job_data["gender"], "female")
+
+        res_submit = self.client.post(f"/api/v1/jobs/{job_data['id']}/submit", headers=sales)
+        self.assertEqual(res_submit.status_code, 200)
+        res_approve = self.client.post(f"/api/v1/jobs/{job_data['id']}/approve", headers=manager)
+        self.assertEqual(res_approve.status_code, 200)
+
+        # Default: gender is visible on public endpoint
+        pub_default = self.client.get(f"/api/v1/public/jobs/{job_data['id']}")
+        self.assertEqual(pub_default.status_code, 200)
+        self.assertTrue(pub_default.get_json()["show_gender_public"])
+        self.assertEqual(pub_default.get_json()["gender"], "female")
+
+        # Hide gender on public endpoint while preserving internal value
+        res_patch = self.client.patch(
+            f"/api/v1/jobs/{job_data['id']}",
+            json={"show_gender_public": False},
+            headers=manager,
+        )
+        self.assertEqual(res_patch.status_code, 200, res_patch.get_json())
+        self.assertFalse(res_patch.get_json()["show_gender_public"])
+        self.assertEqual(res_patch.get_json()["gender"], "female")
+
+        pub_hidden = self.client.get(f"/api/v1/public/jobs/{job_data['id']}")
+        self.assertEqual(pub_hidden.status_code, 200)
+        self.assertFalse(pub_hidden.get_json()["show_gender_public"])
+        self.assertIsNone(pub_hidden.get_json()["gender"])
+
 
 if __name__ == "__main__":
     unittest.main()

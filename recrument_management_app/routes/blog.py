@@ -11,6 +11,7 @@ from recrument_management_app.models.foundation import utcnow
 from recrument_management_app.routes.helpers import get_json_object
 from recrument_management_app.security.rbac import require_permission
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.crm_service import parse_iso_datetime
 
 
 blog_bp = Blueprint("blog", __name__)
@@ -95,6 +96,14 @@ def list_admin_posts():
     if per_page not in {"10", "25", "50"}:
         abort(400, description="Rows per page must be 10, 25, or 50.")
     query = _editable_posts()
+    date_from_raw = request.args.get("date_from")
+    date_to_raw = request.args.get("date_to")
+    effective_dt = func.coalesce(BlogPost.published_at, BlogPost.created_at)
+    if date_from_raw:
+        query = query.filter(effective_dt >= parse_iso_datetime(date_from_raw, "date_from"))
+    if date_to_raw:
+        query = query.filter(effective_dt <= parse_iso_datetime(date_to_raw, "date_to"))
+
     published = BlogPost.published_at.is_not(None)
     counts = dict(query.with_entities(published, func.count(BlogPost.id)).group_by(published).all())
     status = request.args.get("status")

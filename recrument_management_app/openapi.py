@@ -924,7 +924,40 @@ OPENAPI_SPEC: dict = {
                 "summary": "List roles and assigned permissions",
                 "security": [{"bearerAuth": []}],
                 "responses": {"200": {"description": "Role list"}, **_error_responses(401, 403)},
-            }
+            },
+            "post": {
+                "tags": ["RBAC"],
+                "summary": "Create a custom RBAC role",
+                "security": [{"bearerAuth": []}],
+                "requestBody": _json_body("RoleCreate"),
+                "responses": {
+                    "201": {"description": "Role created"},
+                    **_error_responses(400, 401, 403, 409),
+                },
+            },
+        },
+        "/api/v1/roles/{role_id}": {
+            "patch": {
+                "tags": ["RBAC"],
+                "summary": "Update a custom RBAC role",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("role_id")],
+                "requestBody": _json_body("RoleUpdate"),
+                "responses": {
+                    "200": {"description": "Role updated"},
+                    **_error_responses(400, 401, 403, 404, 409),
+                },
+            },
+            "delete": {
+                "tags": ["RBAC"],
+                "summary": "Delete an unused custom RBAC role",
+                "security": [{"bearerAuth": []}],
+                "parameters": [_id_param("role_id")],
+                "responses": {
+                    "200": {"description": "Role deleted"},
+                    **_error_responses(400, 401, 403, 404, 409),
+                },
+            },
         },
         "/api/v1/roles/{role_id}/permissions": {
             "put": {
@@ -1711,6 +1744,14 @@ OPENAPI_SPEC: dict = {
                 "security": [{"bearerAuth": []}],
                 "parameters": [_id_param("invoice_id")],
                 "responses": {"200": {"description": "Invoice issued"}, **_error_responses(400, 401, 403, 404)},
+            }
+        },
+        "/api/v1/payments": {
+            "get": {
+                "tags": ["Finance - Invoices & Payments"],
+                "summary": "List payment receipts with client and candidate references",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "Receipt list"}, **_error_responses(401, 403)},
             }
         },
         "/api/v1/invoices/{invoice_id}/payments": {

@@ -260,6 +260,21 @@ class Phase5FinanceTestCase(unittest.TestCase):
         self.assertEqual(p2.get_json()["invoice"]["status"], "paid")
         self.assertFalse(p2.get_json()["invoice"]["is_overdue"])
 
+        # Payment receipts list endpoint enriched with client & candidate
+        receipts_res = self.client.get("/api/v1/payments", headers=finance)
+        self.assertEqual(receipts_res.status_code, 200)
+        receipts = receipts_res.get_json()["items"]
+        self.assertEqual(len(receipts), 2)
+        self.assertEqual(receipts[0]["client_id"], plc["client_id"])
+        self.assertEqual(receipts[0]["candidate_id"], plc["candidate_id"])
+        self.assertTrue(bool(receipts[0]["client_name"]))
+        self.assertTrue(bool(receipts[0]["candidate_name"]))
+
+        # Placement-generated invoice also carries candidate_id & candidate_name
+        inv_list = self.client.get("/api/v1/invoices", headers=finance).get_json()["items"]
+        self.assertEqual(inv_list[0]["candidate_id"], plc["candidate_id"])
+        self.assertTrue(bool(inv_list[0]["candidate_name"]))
+
         self.assertEqual(
             self.client.post(
                 f"/api/v1/commissions/{comm['id']}/mark-payable", headers=finance
@@ -416,16 +431,33 @@ class Phase5FinanceTestCase(unittest.TestCase):
         self.assertEqual(void_res.status_code, 200)
         self.assertEqual(void_res.get_json()["status"], "void")
 
-        # Expenses
+        # Expenses (with optional client & candidate links)
         exp_res = self.client.post(
             "/api/v1/expenses",
-            json={"category": "job_board", "amount": 95.5, "description": "LinkedIn slot"},
+            json={
+                "category": "job_board",
+                "amount": 95.5,
+                "client_id": plc2["client_id"],
+                "candidate_id": plc2["candidate_id"],
+                "description": "LinkedIn slot",
+            },
             headers=finance,
         )
-        self.assertEqual(exp_res.status_code, 201)
-        self.assertEqual(
-            len(self.client.get("/api/v1/expenses", headers=finance).get_json()["items"]), 1
-        )
+        self.assertEqual(exp_res.status_code, 201, exp_res.get_json())
+        self.assertEqual(exp_res.get_json()["client_id"], plc2["client_id"])
+        self.assertEqual(exp_res.get_json()["candidate_id"], plc2["candidate_id"])
+        exp_list = self.client.get("/api/v1/expenses", headers=finance).get_json()["items"]
+        self.assertEqual(len(exp_list), 1)
+        self.assertTrue(bool(exp_list[0]["client_name"]))
+        self.assertTrue(bool(exp_list[0]["candidate_name"]))
+
+        # Credit notes list enriched with client & candidate
+        cn_list = self.client.get("/api/v1/credit-notes", headers=finance).get_json()["items"]
+        self.assertEqual(len(cn_list), 1)
+        self.assertEqual(cn_list[0]["client_id"], plc2["client_id"])
+        self.assertEqual(cn_list[0]["candidate_id"], plc2["candidate_id"])
+        self.assertTrue(bool(cn_list[0]["client_name"]))
+        self.assertTrue(bool(cn_list[0]["candidate_name"]))
 
 
 if __name__ == "__main__":

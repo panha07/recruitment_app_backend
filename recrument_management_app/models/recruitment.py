@@ -75,6 +75,7 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     location: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     experience_years: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     gender: Mapped[str] = mapped_column(String(20), default="both", nullable=False)
+    show_gender_public: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     education_level: Mapped[str] = mapped_column(String(80), default="", nullable=False)
     language_skills_json: Mapped[list[dict[str, str]]] = mapped_column(
         JSON, default=list, nullable=False
@@ -121,6 +122,7 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
             "location": self.location,
             "experience_years": self.experience_years,
             "gender": self.gender,
+            "show_gender_public": self.show_gender_public,
             "education_level": self.education_level,
             "language_skills": self.language_skills_json,
             "required_skills": self.required_skills_json,

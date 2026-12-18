@@ -110,6 +110,7 @@ class Invoice(TimestampMixin, db.Model):
     invoice_number: Mapped[str] = mapped_column(String(30), unique=True, nullable=False, index=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
     agreement_id: Mapped[int] = mapped_column(ForeignKey("agreements.id"), nullable=False)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="draft", nullable=False, index=True)
     issue_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -154,6 +155,7 @@ class Invoice(TimestampMixin, db.Model):
             "invoice_number": self.invoice_number,
             "client_id": self.client_id,
             "agreement_id": self.agreement_id,
+            "candidate_id": self.candidate_id,
             "status": self.status,
             "is_overdue": self.is_overdue,
             "issue_date": self.issue_date.isoformat() if self.issue_date else None,
@@ -279,6 +281,8 @@ class Expense(db.Model):
     amount: Mapped[float] = mapped_column(Float, nullable=False)
     currency: Mapped[str] = mapped_column(String(10), default="USD", nullable=False)
     incurred_on: Mapped[date] = mapped_column(Date, nullable=False)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id"), nullable=True, index=True)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"), nullable=True, index=True)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -290,6 +294,8 @@ class Expense(db.Model):
             "amount": self.amount,
             "currency": self.currency,
             "incurred_on": self.incurred_on.isoformat(),
+            "client_id": self.client_id,
+            "candidate_id": self.candidate_id,
             "description": self.description,
             "recorded_by_id": self.recorded_by_id,
             "created_at": self.created_at.isoformat(),
