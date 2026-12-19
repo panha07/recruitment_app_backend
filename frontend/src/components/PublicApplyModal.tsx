@@ -23,6 +23,7 @@ import {
   uploadCandidatePortalDocument,
 } from "@/lib/api";
 import { formatPublicLocation, formatSalaryBand } from "@/lib/jobHelpers";
+import { useModalA11y } from "@/lib/useModalA11y";
 import { useSession } from "./SessionContext";
 import { usePublicLanguage } from "./usePublicLanguage";
 
@@ -62,6 +63,8 @@ export function PublicApplyModal({
     cvFilename?: string | null;
   } | null>(null);
 
+  const drawerRef = useModalA11y(Boolean(job), onClose, { escapeDisabled: submitting });
+
   useEffect(() => {
     if (!job || !isCandidateSignedIn) return;
     let active = true;
@@ -99,7 +102,7 @@ export function PublicApplyModal({
           setSavedCv(doc);
           attachedName = doc.filename;
         }
-        const app = await applyToCandidateJob(job.id, notes);
+        const app = await applyToCandidateJob(job.uuid || job.id, notes);
         onApplied(job.id);
         setSubmittedInfo({ applicationId: app.id, cvFilename: attachedName });
         showToast(t("Application submitted for {title}", { title: job.title }));
@@ -131,7 +134,7 @@ export function PublicApplyModal({
 
     setSubmitting(true);
     try {
-      const res = await submitPublicJobApplication(job.id, {
+      const res = await submitPublicJobApplication(job.uuid || job.id, {
         full_name: mode === "new" ? fullName.trim() : undefined,
         email: cleanEmail,
         password,
@@ -166,7 +169,7 @@ export function PublicApplyModal({
       aria-label={`Apply for ${job.title}`}
     >
       <div className="scrim" onClick={() => !submitting && onClose()} />
-      <aside className="drawer drawer--wide">
+      <aside ref={drawerRef} tabIndex={-1} className="drawer drawer--wide">
         <div className="drawer__head">
           <div>
             <h2>{t("Apply for this Position")}</h2>

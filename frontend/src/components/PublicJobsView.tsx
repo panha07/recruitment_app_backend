@@ -1,9 +1,9 @@
 "use client";
 
 import { JobIcon } from "./JobIcon";
-import { AdminPageSizeSelect, Pagination, usePagination } from "./AdminPagination";
+import { AdminPageSizeSelect, Pagination, type PaginationController } from "./AdminPagination";
 import { usePublicLanguage } from "./usePublicLanguage";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -30,11 +30,13 @@ import {
   CAMBODIA_PROVINCES,
   getDistrictsForProvince,
 } from "@/lib/cambodiaLocations";
+import { copyJobShareUrl } from "@/lib/formatters";
 import {
   formatEmploymentType,
   formatPublicLocation,
   formatSalaryBand,
   getDepartmentTone,
+  getJobRouteRef,
   parseRequirementsList,
   splitJdAndJr,
 } from "@/lib/jobHelpers";
@@ -134,11 +136,28 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
   const [sortBy, setSortBy] = useState<JobSortKey>("newest");
   const [layoutMode, setLayoutMode] = useState<"list" | "grid">("list");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [pageSize, setPageSize] = useState(JOBS_PER_PAGE);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const filterKey = JSON.stringify([query.trim(), province, district, department, empType, expBand, minSalary, sortBy]);
+  const deferredQuery = useDeferredValue(query.trim());
+  const filterKey = JSON.stringify([
+    deferredQuery,
+    province,
+    district,
+    department,
+    empType,
+    expBand,
+    minSalary,
+    sortBy,
+    pageSize,
+  ]);
+  const currentPage = pageState.key === filterKey ? pageState.page : 1;
 
   const {
     jobs,
+    totalCount,
+    totalPages,
+    facets,
     appliedJobIds,
     loading,
     error,
@@ -149,7 +168,19 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     markJobApplied,
     reload,
     handleApply,
-  } = usePublicJobsFeed();
+  } = usePublicJobsFeed({
+    q: deferredQuery || undefined,
+    province_city: province,
+    district,
+    department,
+    employment_type: empType,
+    exp_band: expBand,
+    min_salary: minSalary,
+    sort: sortBy,
+    page: currentPage,
+    page_size: pageSize,
+    include_facets: true,
+  });
 
   const provinceOptions = useMemo(
     () => [
@@ -175,7 +206,12 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     ];
   }, [province, t]);
 
+  const totalOpenJobs = facets?.total_open ?? totalCount;
+
   const departmentCounts = useMemo(() => {
+    if (facets?.departments) {
+      return new Map(Object.entries(facets.departments));
+    }
     const map = new Map<string, number>();
     for (const job of jobs) {
       if (job.department) {
@@ -183,105 +219,61 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
       }
     }
     return map;
-  }, [jobs]);
+  }, [facets, jobs]);
 
   const departmentOptions = useMemo(() => {
     const unique = Array.from(departmentCounts.keys()).sort();
     return [
-      { value: "all", label: t("All Departments"), sub: t("{count} total roles", { count: jobs.length }) },
+      { value: "all", label: t("All Departments"), sub: t("{count} total roles", { count: totalOpenJobs }) },
       ...unique.map((d) => ({
         value: d,
         label: d,
         sub: t("{count} open", { count: departmentCounts.get(d) ?? 0 }),
       })),
     ];
-  }, [departmentCounts, jobs.length, t]);
+  }, [departmentCounts, totalOpenJobs, t]);
 
   const empTypeCounts = useMemo(() => {
+    if (facets?.employment_types) {
+      return { all: totalOpenJobs, ...facets.employment_types };
+    }
     const counts: Record<string, number> = { all: jobs.length };
     for (const job of jobs) {
       counts[job.employment_type] = (counts[job.employment_type] ?? 0) + 1;
     }
     return counts;
-  }, [jobs]);
+  }, [facets, jobs, totalOpenJobs]);
 
-  const filteredJobs = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = jobs.filter((job) => {
-      if (province !== "all") {
-        const provMatch =
-          job.province_city?.toLowerCase() === province.toLowerCase() ||
-          job.location?.toLowerCase().includes(province.toLowerCase());
-        if (!provMatch) return false;
-      }
-      if (district !== "all") {
-        const distMatch =
-          job.district?.toLowerCase() === district.toLowerCase() ||
-          job.location?.toLowerCase().includes(district.toLowerCase());
-        if (!distMatch) return false;
-      }
-      if (department !== "all" && job.department !== department) return false;
-      if (empType !== "all" && job.employment_type !== empType) return false;
-      if (expBand === "0-2" && job.experience_years > 2) return false;
-      if (expBand === "3-5" && (job.experience_years < 3 || job.experience_years > 5)) return false;
-      if (expBand === "5+" && job.experience_years < 5) return false;
-      if (minSalary > 0) {
-        const topSal = job.salary_max ?? job.salary_min ?? 0;
-        if (topSal < minSalary) return false;
-      }
-
-      if (!q) return true;
-      const haystack = [
-        job.title,
-        job.job_code,
-        job.department,
-        job.province_city,
-        job.province_city && t(job.province_city),
-        job.district,
-        job.location,
-        job.description,
-        ...(job.required_skills || []),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-
-    if (sortBy === "salary") {
-      return [...list].sort(
-        (a, b) => (b.salary_max ?? b.salary_min ?? 0) - (a.salary_max ?? a.salary_min ?? 0)
-      );
-    }
-    if (sortBy === "experience") {
-      return [...list].sort((a, b) => a.experience_years - b.experience_years);
-    }
-    if (sortBy === "deadline") {
-      return [...list].sort((a, b) => {
-        if (!a.deadline && !b.deadline) return b.id - a.id;
-        if (!a.deadline) return 1;
-        if (!b.deadline) return -1;
-        return a.deadline.localeCompare(b.deadline);
-      });
-    }
-    return [...list].sort((a, b) => b.id - a.id);
-  }, [department, district, empType, expBand, jobs, minSalary, province, query, sortBy, t]);
-
-  const jobPagination = usePagination(filteredJobs, {
-    initialPageSize: JOBS_PER_PAGE,
-    resetKey: filterKey,
-  });
-  const visibleJobs = jobPagination.pagedItems;
+  const filteredJobs = jobs;
+  const visibleJobs = jobs;
+  const safePageCount = Math.max(1, totalPages);
+  const clampedPage = Math.min(currentPage, safePageCount);
+  const jobPagination: PaginationController<typeof jobs[number]> = {
+    currentPage: clampedPage,
+    pageSize,
+    totalItems: totalCount,
+    pageCount: safePageCount,
+    startIndex: totalCount === 0 ? 0 : (clampedPage - 1) * pageSize,
+    endIndex: totalCount === 0 ? 0 : Math.min(totalCount, clampedPage * pageSize),
+    pagedItems: jobs,
+    setPage: (nextPage) => setPageState({ key: filterKey, page: Math.max(1, nextPage) }),
+    setPageSize: (nextSize) => {
+      setPageSize(nextSize);
+      setPageState({ key: filterKey, page: 1 });
+    },
+  };
   const activeJob = visibleJobs.find((job) => job.id === selectedId) ?? null;
 
   function changePage(page: number) {
-    jobPagination.setPage(page);
+    setPageState({ key: filterKey, page: Math.min(safePageCount, Math.max(1, page)) });
     setSelectedId(null);
     resultsHeadingRef.current?.focus({ preventScroll: true });
     resultsHeadingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function changePageSize(size: number) {
-    jobPagination.setPageSize(size);
+    setPageSize(size);
+    setPageState({ key: filterKey, page: 1 });
     setSelectedId(null);
     resultsHeadingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -337,15 +329,9 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
     setMinSalary(0);
   };
 
-  const handleCopyLink = async (jobId: number) => {
-    const url =
-      typeof window !== "undefined" ? `${window.location.origin}/jobs/${jobId}` : `/jobs/${jobId}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast(t("Job link copied to clipboard"));
-    } catch {
-      showToast(t("Share link: {url}", { url: `/jobs/${jobId}` }));
-    }
+  const handleCopyLink = async (jobRef: number | string) => {
+    const { copied, path } = await copyJobShareUrl(jobRef);
+    showToast(copied ? t("Job link copied to clipboard") : t("Share link: {url}", { url: path }));
   };
 
   const activeJobParts = activeJob ? splitJdAndJr(activeJob.description) : null;
@@ -356,7 +342,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
   const activeTone = activeJob ? getDepartmentTone(activeJob.department) : null;
 
   return (
-    <PublicShell openJobsCount={jobs.length}>
+    <PublicShell openJobsCount={totalOpenJobs}>
       {/* Hero Search Header */}
       <section className="career-hero career-hero--jobs" aria-labelledby="jobs-title">
         <div className="career-frame career-hero__inner">
@@ -738,7 +724,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                           <button
                             type="button"
                             className="btn btn--sm"
-                            onClick={() => void handleCopyLink(activeJob.id)}
+                            onClick={() => void handleCopyLink(getJobRouteRef(activeJob))}
                           >
                             <Copy size={13} /> {t("Share")}
                           </button>
@@ -870,7 +856,7 @@ function PublicJobsBoard({ searchParams }: { searchParams: ReturnType<typeof use
                             </>
                           )}
                         </button>
-                        <Link href={`/jobs/${activeJob.id}`} className="btn">
+                        <Link href={`/jobs/${getJobRouteRef(activeJob)}`} className="btn">
                           {t("Open full page")} <ArrowUpRight size={15} />
                         </Link>
                       </div>

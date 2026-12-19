@@ -123,20 +123,6 @@ export interface KanbanApplication {
   updated_at?: string;
 }
 
-export interface ApplicationHistoryItem {
-  id: number;
-  from_stage?: string | null;
-  to_stage: string;
-  changed_by_id?: number | null;
-  reason?: string;
-  notes?: string;
-  created_at: string;
-}
-
-export interface ApplicationDetail extends KanbanApplication {
-  history: ApplicationHistoryItem[];
-}
-
 export async function fetchInterviews(): Promise<{ items: InterviewItem[] }> {
   return apiFetch<{ items: InterviewItem[] }>("/interviews");
 }
@@ -180,45 +166,6 @@ export async function restoreInterview(interviewId: number): Promise<InterviewIt
   return apiFetch<InterviewItem>(`/interviews/${interviewId}/restore`, {
     method: "POST",
   });
-}
-
-export async function fetchKanban(): Promise<{
-  columns: Record<string, KanbanApplication[]>;
-  total: number;
-}> {
-  return apiFetch<{
-    columns: Record<string, KanbanApplication[]>;
-    total: number;
-  }>("/applications/kanban");
-}
-
-export async function createApplication(payload: {
-  job_id: number;
-  candidate_id: number;
-  assigned_recruiter_id?: number | null;
-  evaluation_notes?: string;
-  internal_notes?: string;
-}): Promise<KanbanApplication> {
-  return apiFetch<KanbanApplication>("/applications", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function transitionApplication(
-  applicationId: number,
-  stage: string,
-  notes?: string,
-  reason?: string
-): Promise<KanbanApplication> {
-  return apiFetch<KanbanApplication>(`/applications/${applicationId}/transition`, {
-    method: "POST",
-    body: JSON.stringify({ stage, notes, reason }),
-  });
-}
-
-export async function fetchApplication(applicationId: number): Promise<ApplicationDetail> {
-  return apiFetch<ApplicationDetail>(`/applications/${applicationId}`);
 }
 
 export async function fetchApplications(): Promise<{ items: KanbanApplication[] }> {

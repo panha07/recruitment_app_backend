@@ -1,19 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PublicJobItem,
+  PublicJobsFacets,
   fetchCandidateApplications,
   fetchPublicJobs,
 } from "@/lib/api";
 import { useSession } from "./SessionContext";
 
-export function usePublicJobsFeed(filters?: {
+export interface PublicJobsFeedFilters {
   province_city?: string;
   district?: string;
-}) {
+  department?: string;
+  employment_type?: string;
+  exp_band?: string;
+  min_salary?: number;
+  q?: string;
+  sort?: string;
+  page?: number;
+  page_size?: number;
+  include_facets?: boolean;
+}
+
+export function usePublicJobsFeed(filters?: PublicJobsFeedFilters) {
   const { user, showToast } = useSession();
   const [jobs, setJobs] = useState<PublicJobItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [facets, setFacets] = useState<PublicJobsFacets | null>(null);
   const [appliedForUser, setAppliedForUser] = useState<{
     userId: number;
     ids: Set<number>;
@@ -25,60 +40,111 @@ export function usePublicJobsFeed(filters?: {
 
   const provinceFilter = filters?.province_city;
   const districtFilter = filters?.district;
+  const departmentFilter = filters?.department;
+  const empTypeFilter = filters?.employment_type;
+  const expBandFilter = filters?.exp_band;
+  const minSalaryFilter = filters?.min_salary;
+  const qFilter = filters?.q;
+  const sortFilter = filters?.sort;
+  const pageFilter = filters?.page;
+  const pageSizeFilter = filters?.page_size;
+  const includeFacets = filters?.include_facets;
+  const manualControllerRef = useRef<AbortController | null>(null);
+
+  const buildQuery = useCallback(
+    (signal?: AbortSignal) => ({
+      province_city: provinceFilter && provinceFilter !== "all" ? provinceFilter : undefined,
+      district: districtFilter && districtFilter !== "all" ? districtFilter : undefined,
+      department: departmentFilter && departmentFilter !== "all" ? departmentFilter : undefined,
+      employment_type: empTypeFilter && empTypeFilter !== "all" ? empTypeFilter : undefined,
+      exp_band: expBandFilter && expBandFilter !== "all" ? expBandFilter : undefined,
+      min_salary: minSalaryFilter && minSalaryFilter > 0 ? minSalaryFilter : undefined,
+      q: qFilter?.trim() || undefined,
+      sort: sortFilter || undefined,
+      page: pageFilter,
+      page_size: pageSizeFilter,
+      include_facets: includeFacets,
+      signal,
+    }),
+    [
+      departmentFilter,
+      districtFilter,
+      empTypeFilter,
+      expBandFilter,
+      includeFacets,
+      minSalaryFilter,
+      pageFilter,
+      pageSizeFilter,
+      provinceFilter,
+      qFilter,
+      sortFilter,
+    ]
+  );
 
   const loadJobs = useCallback(async () => {
-    await Promise.resolve();
+    manualControllerRef.current?.abort();
+    const controller = new AbortController();
+    manualControllerRef.current = controller;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchPublicJobs({
-        province_city: provinceFilter && provinceFilter !== "all" ? provinceFilter : undefined,
-        district: districtFilter && districtFilter !== "all" ? districtFilter : undefined,
-      });
-      setJobs(res.items || []);
+      const res = await fetchPublicJobs(buildQuery(controller.signal));
+      if (controller.signal.aborted) return;
+      const items = res.items || [];
+      setJobs(items);
+      setTotalCount(res.total ?? items.length);
+      setTotalPages(res.pages ?? 1);
+      if (res.facets) setFacets(res.facets);
       setIsLiveApi(true);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setJobs([]);
+      setTotalCount(0);
+      setTotalPages(1);
       setIsLiveApi(false);
       setError(err instanceof Error ? err.message : "Could not load open positions.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [provinceFilter, districtFilter]);
+  }, [buildQuery]);
 
   useEffect(() => {
-    let active = true;
-    fetchPublicJobs({
-      province_city: provinceFilter && provinceFilter !== "all" ? provinceFilter : undefined,
-      district: districtFilter && districtFilter !== "all" ? districtFilter : undefined,
-    })
+    const controller = new AbortController();
+    fetchPublicJobs(buildQuery(controller.signal))
       .then((res) => {
-        if (!active) return;
-        setJobs(res.items || []);
+        if (controller.signal.aborted) return;
+        const items = res.items || [];
+        setJobs(items);
+        setTotalCount(res.total ?? items.length);
+        setTotalPages(res.pages ?? 1);
+        if (res.facets) setFacets(res.facets);
         setError(null);
         setIsLiveApi(true);
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setJobs([]);
+        setTotalCount(0);
+        setTotalPages(1);
         setIsLiveApi(false);
         setError(err instanceof Error ? err.message : "Could not load open positions.");
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
+      manualControllerRef.current?.abort();
     };
-  }, [provinceFilter, districtFilter]);
+  }, [buildQuery]);
 
   useEffect(() => {
-    let active = true;
     if (user?.portal_type !== "candidate") return;
+    const controller = new AbortController();
     const currentUserId = user.id;
-    fetchCandidateApplications()
+    fetchCandidateApplications(controller.signal)
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setAppliedForUser({
           userId: currentUserId,
           ids: new Set((res.items || []).map((app) => app.job_id)),
@@ -88,7 +154,7 @@ export function usePublicJobsFeed(filters?: {
         // Application state is optional on public job listings.
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [user]);
 
@@ -128,6 +194,9 @@ export function usePublicJobsFeed(filters?: {
 
   return {
     jobs,
+    totalCount,
+    totalPages,
+    facets,
     appliedJobIds,
     loading,
     error,

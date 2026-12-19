@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import { PublicJobsView } from "@/components/PublicJobsView";
 
 export default function JobsPage() {

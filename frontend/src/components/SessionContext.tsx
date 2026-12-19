@@ -5,19 +5,31 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import {
   AUTH_SESSION_CLEARED_EVENT,
+  AUTH_SESSION_UPDATED_EVENT,
   AuthUser,
   clearAuthSession,
-  getStoredRefreshToken,
+  fetchCurrentUser,
   getStoredToken,
   getStoredUser,
+  hasStoredSessionHint,
+  setAuthSession,
 } from "@/lib/api";
+import { STORAGE_KEYS } from "@/lib/localStore";
 import { resolvePostAuthRedirect } from "@/lib/authRouting";
 import { AuthModal } from "./AuthModal";
 import { AppearanceDrawer } from "./AppearanceDrawer";
 import { ConfirmModal } from "./ConfirmModal";
 
+export interface SessionPermission {
+  resource: string;
+  action: string;
+  scope: string;
+}
+
 interface SessionContextValue {
   user: AuthUser | null;
+  permissions: SessionPermission[];
+  sessionLoaded: boolean;
   hasToken: boolean;
   setUser: React.Dispatch<React.SetStateAction<AuthUser | null>>;
   syncSessionFromStorage: (hasTok: boolean) => void;
@@ -33,6 +45,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [permissions, setPermissions] = useState<SessionPermission[]>([]);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -52,15 +66,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      setUser(getStoredUser());
-      setHasToken(Boolean(getStoredToken() || getStoredRefreshToken()));
-    });
-    const onAuthCleared = () => {
-      if (!active) return;
-      setUser(null);
-      setHasToken(false);
+    let activeController: AbortController | null = null;
+
+    const redirectIfProtectedRoute = () => {
       const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
       if (
         currentPath === "/portal" ||
@@ -71,10 +79,96 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         router.replace("/login");
       }
     };
+
+    const hydrateStoredSession = () => {
+      if (!active) return;
+      const hasSession = hasStoredSessionHint();
+      const nextUser = getStoredUser();
+      setUser(nextUser);
+      setHasToken(hasSession);
+
+      activeController?.abort();
+
+      if (!hasSession) {
+        setPermissions([]);
+        setSessionLoaded(true);
+        return;
+      }
+
+      const controller = new AbortController();
+      activeController = controller;
+      fetchCurrentUser(controller.signal)
+        .then((data) => {
+          if (!active || controller.signal.aborted) return;
+          setUser(data.user);
+          setPermissions(data.permissions || []);
+          setHasToken(true);
+          setSessionLoaded(true);
+          const latestToken = getStoredToken();
+          const stored = getStoredUser();
+          if (
+            latestToken &&
+            (!stored ||
+              stored.id !== data.user.id ||
+              stored.full_name !== data.user.full_name ||
+              stored.avatar_url !== data.user.avatar_url ||
+              stored.portal_type !== data.user.portal_type)
+          ) {
+            setAuthSession(latestToken, data.user);
+          }
+        })
+        .catch(() => {
+          if (!active || controller.signal.aborted) return;
+          if (!hasStoredSessionHint()) {
+            setUser(null);
+            setPermissions([]);
+            setHasToken(false);
+          }
+          setSessionLoaded(true);
+        });
+    };
+
+    Promise.resolve().then(hydrateStoredSession);
+
+    const onAuthCleared = () => {
+      if (!active) return;
+      activeController?.abort();
+      setUser(null);
+      setPermissions([]);
+      setHasToken(false);
+      setSessionLoaded(true);
+      redirectIfProtectedRoute();
+    };
+
+    const onAuthUpdated = () => {
+      hydrateStoredSession();
+    };
+
+    const onStorageChange = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === STORAGE_KEYS.authToken ||
+        event.key === STORAGE_KEYS.authSession ||
+        event.key === STORAGE_KEYS.authRefreshToken ||
+        event.key === STORAGE_KEYS.authUser
+      ) {
+        if (!hasStoredSessionHint()) {
+          onAuthCleared();
+        } else {
+          hydrateStoredSession();
+        }
+      }
+    };
+
     window.addEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
+    window.addEventListener(AUTH_SESSION_UPDATED_EVENT, onAuthUpdated);
+    window.addEventListener("storage", onStorageChange);
     return () => {
       active = false;
+      activeController?.abort();
       window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
+      window.removeEventListener(AUTH_SESSION_UPDATED_EVENT, onAuthUpdated);
+      window.removeEventListener("storage", onStorageChange);
     };
   }, [router]);
 
@@ -94,7 +188,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const signOutNow = useCallback(() => {
     clearAuthSession();
     setUser(null);
+    setPermissions([]);
     setHasToken(false);
+    setSessionLoaded(true);
     showToast("Signed out");
     const currentPath = typeof window !== "undefined" ? window.location.pathname : "";
     if (
@@ -115,6 +211,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     <SessionContext.Provider
       value={{
         user,
+        permissions,
+        sessionLoaded,
         hasToken,
         setUser,
         syncSessionFromStorage,

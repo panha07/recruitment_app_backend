@@ -5,6 +5,7 @@ const LOCAL_STORE_EVENT = "app:local-store";
 export const STORAGE_KEYS = {
   authToken: "auth.access_token",
   authRefreshToken: "auth.refresh_token",
+  authSession: "auth.session",
   authUser: "auth.user",
   appearance: "ui.appearance",
   locale: "ui.locale",

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import { Building2, CheckCircle2, Copy, FileText, ImageUp, Pencil, Plus, Save, Star, Trash2, UploadCloud, Users, X } from "lucide-react";
 import {
   ClientContactItem,
@@ -548,7 +549,14 @@ export function ClientsView({
                     >
                       <input className="client-upload-card__input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled={uploadingAsset !== null} onChange={(event) => void handleAssetUpload(event.target.files?.[0], "logo")} />
                       {form.logo_url ? (
-                        <img className="client-upload-card__logo" src={form.logo_url} alt="Company logo preview" />
+                        <Image
+                          className="client-upload-card__logo"
+                          src={form.logo_url}
+                          alt="Company logo preview"
+                          width={44}
+                          height={44}
+                          unoptimized
+                        />
                       ) : (
                         <span className="client-upload-card__icon"><ImageUp size={21} /></span>
                       )}

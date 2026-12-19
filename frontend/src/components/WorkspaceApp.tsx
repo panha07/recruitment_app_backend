@@ -3,13 +3,10 @@
 import { JobIcon } from "./JobIcon";
 import React, { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Sparkles, Users, Wallet } from "lucide-react";
+import { ArrowLeft, Sparkles, Users, Wallet } from "lucide-react";
 import { ClientsView } from "@/components/ClientsView";
 import { CandidatesView } from "@/components/CandidatesView";
-import { AppearanceDrawer } from "@/components/AppearanceDrawer";
-import { AuthModal } from "@/components/AuthModal";
 import { CommandFinder } from "@/components/CommandFinder";
-import { ConfirmModal } from "@/components/ConfirmModal";
 import { DashboardPeriod, DashboardView } from "@/components/DashboardView";
 import { FinanceView } from "@/components/FinanceView";
 import { JobsView } from "@/components/JobsView";
@@ -20,26 +17,21 @@ import { InterviewsView } from "@/components/InterviewsView";
 import { SettingsView } from "@/components/SettingsView";
 import { PublicShell } from "@/components/PublicShell";
 import { DashboardSkeleton } from "@/components/Skeleton";
-import { resolvePostAuthRedirect } from "@/lib/authRouting";
+import { useSession } from "@/components/SessionContext";
 import {
-  AuthUser,
   InterviewItem,
   KanbanApplication,
   ScheduleEvent,
   DashboardResponse,
   NotificationItem,
   TaskItem,
-  AUTH_SESSION_CLEARED_EVENT,
-  clearAuthSession,
   createTask,
-  fetchCurrentUser,
   fetchDashboardKpis,
   fetchApplications,
   fetchInterviews,
   fetchNotifications,
   fetchTasks,
-  getStoredRefreshToken,
-  getStoredToken,
+  hasStoredSessionHint,
   markNotificationRead,
   updateTaskStatus,
 } from "@/lib/api";
@@ -90,14 +82,14 @@ function SectionPlaceholder({
       ],
     },
     jobs: {
-      title: "Clients, Jobs & AI JD Generator",
+      title: "Clients & Job Requisitions",
       subtitle:
-        "Create vacancies with structured Province/City + District addresses and AI JD/JR extraction.",
+        "Create vacancies with structured Province/City + District addresses and approval workflows.",
       icon: <JobIcon size={22} />,
       endpoints: [
         "GET /api/v1/jobs",
-        "POST /api/v1/jobs/ai-generate",
-        "POST /api/v1/jobs/ai-parse-file",
+        "POST /api/v1/jobs",
+        "POST /api/v1/jobs/<id>/approve",
       ],
     },
     finance: {
@@ -224,18 +216,30 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
       router.push(`/admin/${section}`, { scroll: false });
     }
   }
+  const {
+    user,
+    permissions,
+    sessionLoaded,
+    openAuth,
+    openAppearance,
+    requestSignOut,
+    signOutNow,
+    showToast,
+  } = useSession();
+
   const [recruiterFilter, setRecruiterFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState<DashboardPeriod>("all");
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [canManageBlog, setCanManageBlog] = useState(false);
-  const [sessionRevision, setSessionRevision] = useState(0);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [isLiveConnected, setIsLiveConnected] = useState(false);
+  const canManageBlog = Boolean(
+    user?.portal_type === "staff" &&
+      permissions.some(
+        ({ resource, action, scope }) =>
+          resource === "settings" && action === "full" && scope === "all"
+      )
+  );
+  const [isLiveLoaded, setIsLiveLoaded] = useState(false);
+  const isLiveConnected = isLiveLoaded && sessionLoaded && user?.portal_type === "staff";
   const [dashboardData, setDashboardData] =
     useState<DashboardResponse>(EMPTY_DASHBOARD);
   const [dashboardLoading, setDashboardLoading] = useState(true);
@@ -243,110 +247,68 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
+  const loadLiveDashboard = useCallback(
+    async (
+      filterVal: string,
+      periodVal: DashboardPeriod,
+      background = false,
+      signal?: AbortSignal
+    ) => {
+      await Promise.resolve();
+      if (!hasStoredSessionHint()) {
+        setIsLiveLoaded(false);
+        setDashboardLoading(false);
+        setDashboardRefreshing(false);
+        return;
+      }
+
+      if (background) {
+        setDashboardRefreshing(true);
+      } else {
+        setDashboardLoading(true);
+      }
+      try {
+        const recruiterId =
+          filterVal !== "all" ? Number(filterVal) || undefined : undefined;
+        const dateRange = getDatePeriodIsoRange(periodVal);
+        const [kpisRes, tasksRes, notifRes, interviewsRes, applicationsRes] = await Promise.all([
+          fetchDashboardKpis({ recruiter_id: recruiterId, ...dateRange }),
+          fetchTasks().catch(() => ({ items: [] })),
+          fetchNotifications().catch(() => ({ items: [] })),
+          fetchInterviews().catch(() => ({ items: [] })),
+          fetchApplications().catch(() => ({ items: [] })),
+        ]);
+        if (signal?.aborted) return;
+        setDashboardData(kpisRes);
+        setTasks(tasksRes.items || []);
+        setNotifications(notifRes.items || []);
+        setScheduleEvents(
+          makeScheduleEvents(interviewsRes.items || [], applicationsRes.items || [])
+        );
+        setIsLiveLoaded(true);
+      } catch {
+        // Authentication is verified separately through SessionContext (/auth/me).
+      } finally {
+        if (!signal?.aborted) {
+          setDashboardLoading(false);
+          setDashboardRefreshing(false);
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  const loadLiveDashboard = useCallback(async (filterVal: string, periodVal: DashboardPeriod, background = false) => {
-    await Promise.resolve();
-    const token = getStoredToken() || getStoredRefreshToken();
-    if (!token) {
-      setIsLiveConnected(false);
-      setDashboardLoading(false);
-      setDashboardRefreshing(false);
-      return;
-    }
-
-    if (background) {
-      setDashboardRefreshing(true);
-    } else {
-      setDashboardLoading(true);
-    }
-    try {
-      const recruiterId =
-        filterVal !== "all" ? Number(filterVal) || undefined : undefined;
-      const dateRange = getDatePeriodIsoRange(periodVal);
-      const [kpisRes, tasksRes, notifRes, interviewsRes, applicationsRes] = await Promise.all([
-        fetchDashboardKpis({ recruiter_id: recruiterId, ...dateRange }),
-        fetchTasks().catch(() => ({ items: [] })),
-        fetchNotifications().catch(() => ({ items: [] })),
-        fetchInterviews().catch(() => ({ items: [] })),
-        fetchApplications().catch(() => ({ items: [] })),
-      ]);
-      setDashboardData(kpisRes);
-      setTasks(tasksRes.items || []);
-      setNotifications(notifRes.items || []);
-      setScheduleEvents(makeScheduleEvents(interviewsRes.items || [], applicationsRes.items || []));
-      setIsLiveConnected(true);
-    } catch {
-      // Authentication is verified separately through /auth/me. A dashboard
-      // metrics failure should not make every workspace view look signed out.
-    } finally {
-      setDashboardLoading(false);
-      setDashboardRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const onAuthCleared = () => {
-      if (!active) return;
-      setUser(null);
-      setIsLiveConnected(false);
-      setDashboardData(EMPTY_DASHBOARD);
-      setTasks([]);
-      setScheduleEvents([]);
-      setNotifications([]);
-      setSessionLoaded(true);
-    };
-    window.addEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
-
-    const token = getStoredToken() || getStoredRefreshToken();
-    if (!token) {
-      Promise.resolve().then(() => {
-        if (!active) return;
-        setUser(null);
-        setSessionLoaded(true);
-        setIsLiveConnected(false);
-      });
-      return () => {
-        active = false;
-        window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
-      };
-    }
-
-    fetchCurrentUser()
-      .then(({ user: currentUser, permissions }) => {
-        if (!active) return;
-        setUser(currentUser);
-        setCanManageBlog(currentUser.portal_type === "staff" && permissions.some(
-          ({ resource, action, scope }) => resource === "settings" && action === "full" && scope === "all",
-        ));
-        setIsLiveConnected(true);
-        setSessionLoaded(true);
-        if (currentUser.portal_type === "staff") void loadLiveDashboard(recruiterFilter, periodFilter);
-      })
-      .catch(() => {
-        if (!active) return;
-        setUser(null);
-        setIsLiveConnected(false);
-        setSessionLoaded(true);
-      });
-
-    return () => {
-      active = false;
-      window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, onAuthCleared);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadLiveDashboard, sessionRevision]);
+    if (!sessionLoaded || user?.portal_type !== "staff") return;
+    const controller = new AbortController();
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        void loadLiveDashboard(recruiterFilter, periodFilter, false, controller.signal);
+      }
+    });
+    return () => controller.abort();
+  }, [loadLiveDashboard, periodFilter, recruiterFilter, sessionLoaded, user?.id, user?.portal_type]);
 
   const handleToggleTask = async (task: TaskItem) => {
     const done = task.status === "completed" || task.status === "done";
@@ -403,18 +365,6 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
     }
   };
 
-  const handleSignOut = () => {
-    clearAuthSession();
-    setUser(null);
-    setIsLiveConnected(false);
-    setDashboardData(EMPTY_DASHBOARD);
-    setTasks([]);
-    setScheduleEvents([]);
-    setNotifications([]);
-    showToast("Signed out");
-    router.replace("/login");
-  };
-
   useEffect(() => {
     if (!sessionLoaded) return;
     if (!user) {
@@ -447,7 +397,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
             <section className="card" style={{ maxWidth: 620, margin: "0 auto", display: "grid", gap: 12 }}>
               <h1 style={{ font: "600 var(--fs-2xl)/1.1 var(--font-head)" }}>Workspace access unavailable</h1>
               <p className="muted">This account does not have staff dashboard access.</p>
-              <button type="button" className="btn" style={{ justifySelf: "start" }} onClick={handleSignOut}>Sign out</button>
+              <button type="button" className="btn" style={{ justifySelf: "start" }} onClick={signOutNow}>Sign out</button>
             </section>
           </div>
         </PublicShell>
@@ -456,9 +406,9 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           activeSection={activeSection}
           onNavigate={navigateToSection}
           onOpenFinder={() => setFinderOpen(true)}
-          onOpenAppearance={() => setAppearanceOpen(true)}
-          onOpenAuth={() => setAuthOpen(true)}
-          onSignOut={() => setSignOutConfirmOpen(true)}
+          onOpenAppearance={openAppearance}
+          onOpenAuth={() => openAuth("login")}
+          onSignOut={requestSignOut}
           onMarkNotificationRead={handleMarkNotificationRead}
           user={user}
           canManageBlog={canManageBlog}
@@ -468,13 +418,13 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           {activeSection === "candidates" ? (
             <CandidatesView
               isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onShowToast={showToast}
             />
           ) : activeSection === "interviews" ? (
             <InterviewsView
               isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onShowToast={showToast}
               onInterviewsChanged={() => {
                 if (isLiveConnected) void loadLiveDashboard(recruiterFilter, periodFilter, true);
@@ -483,7 +433,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           ) : activeSection === "clients" ? (
             <ClientsView
               isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onShowToast={showToast}
             />
           ) : activeSection === "dashboard" ? (
@@ -516,13 +466,13 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
                 }
               }}
               onNavigate={navigateToSection}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
             />
           ) : activeSection === "jobs" ? (
             <JobsView
               isLiveConnected={isLiveConnected}
               onShowToast={showToast}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onJobsChanged={() => {
                 if (isLiveConnected) void loadLiveDashboard(recruiterFilter, periodFilter, true);
               }}
@@ -531,7 +481,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           ) : activeSection === "finance" ? (
             <FinanceView
               isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onShowToast={showToast}
             />
           ) : activeSection === "blog" ? (
@@ -540,7 +490,7 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
           ) : activeSection === "settings" ? (
             <SettingsView
               isLiveConnected={isLiveConnected}
-              onOpenAuth={() => setAuthOpen(true)}
+              onOpenAuth={() => openAuth("login")}
               onShowToast={showToast}
             />
           ) : (
@@ -552,56 +502,12 @@ export function WorkspaceApp({ initialSection = "dashboard" }: { initialSection?
         </SidebarShell>
       )}
 
-      <AppearanceDrawer
-        open={appearanceOpen}
-        onClose={() => setAppearanceOpen(false)}
-      />
-
       <CommandFinder
         open={finderOpen}
         onClose={() => setFinderOpen(false)}
         onNavigate={navigateToSection}
-        onOpenAppearance={() => setAppearanceOpen(true)}
+        onOpenAppearance={openAppearance}
       />
-
-      <AuthModal
-        open={authOpen}
-        initialMode="login"
-        onClose={() => setAuthOpen(false)}
-        onSuccess={(loggedInUser) => {
-          setCanManageBlog(false);
-          setSessionLoaded(false);
-          setSessionRevision((revision) => revision + 1);
-          showToast(`Connected as ${loggedInUser.full_name}`);
-          const target = resolvePostAuthRedirect(loggedInUser, pathname);
-          if (target) {
-            router.replace(target);
-          }
-        }}
-      />
-
-      <ConfirmModal
-        open={signOutConfirmOpen}
-        title="Sign out of First Solutions?"
-        description="Your current session token will be cleared on this browser."
-        confirmLabel="Sign out"
-        tone="warn"
-        icon="alert"
-        onCancel={() => setSignOutConfirmOpen(false)}
-        onConfirm={() => {
-          setSignOutConfirmOpen(false);
-          handleSignOut();
-        }}
-      />
-
-      {toast && (
-        <div className="toasts" role="status" aria-live="polite">
-          <div className="toast">
-            <CheckCircle2 size={17} strokeWidth={2} />
-            <span>{toast}</span>
-          </div>
-        </div>
-      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect } from "react";
 import { AlertTriangle, CheckCircle2, RotateCcw, WifiOff, X } from "lucide-react";
+import { useModalA11y } from "@/lib/useModalA11y";
 
 export type ConfirmTone = "danger" | "warn" | "lime" | "primary";
 
@@ -28,17 +28,7 @@ export function ConfirmModal({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !loading) {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loading, onCancel, open]);
+  const modalRef = useModalA11y(open, onCancel, { escapeDisabled: loading });
 
   if (!open) return null;
 
@@ -68,7 +58,7 @@ export function ConfirmModal({
     <div className="layer" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
       <div className="scrim" onClick={loading ? undefined : onCancel} />
       <div className="modal-wrap">
-        <div className="modal" style={{ width: "min(440px, 100%)" }}>
+        <div ref={modalRef} tabIndex={-1} className="modal" style={{ width: "min(440px, 100%)" }}>
           <div className="modal__head">
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
               <span

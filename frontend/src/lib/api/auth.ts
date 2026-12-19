@@ -72,14 +72,14 @@ export function resetPasswordWithOtp(
   });
 }
 
-export async function fetchCurrentUser(): Promise<{
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<{
   user: AuthUser;
   permissions: { resource: string; action: string; scope: string }[];
 }> {
   return apiFetch<{
     user: AuthUser;
     permissions: { resource: string; action: string; scope: string }[];
-  }>("/auth/me");
+  }>("/auth/me", { signal });
 }
 
 export async function uploadUserAvatar(

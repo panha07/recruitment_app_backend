@@ -11,7 +11,6 @@ import {
   RotateCcw,
   ShieldCheck,
   Wallet,
-  X,
 } from "lucide-react";
 import {
   AgreementItem,
@@ -47,9 +46,17 @@ import {
   voidInvoice,
 } from "@/lib/api";
 import { DatePeriod, matchesAnyDatePeriod } from "@/lib/dateFilter";
+import { formatLabel, formatMoney } from "@/lib/formatters";
 import { EmptyState, FilterTabs, FilterToolbar, PageHeader } from "./AdminListControls";
 import { AdminPagination, usePagination } from "./AdminPagination";
 import { DataTable, DataTableColumn } from "./DataTable";
+import {
+  CreateInvoiceDrawer,
+  IssueRefundDrawer,
+  RecordExpenseDrawer,
+  RecordReceiptDrawer,
+  VoidInvoiceDrawer,
+} from "./finance/FinanceDrawers";
 import { SearchableSelect } from "./SearchableSelect";
 
 type FinanceTab = "invoices" | "receipts" | "refunds" | "expenses" | "guarantees" | "commissions";
@@ -86,17 +93,6 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: "check", label: "Check" },
   { value: "card", label: "Card" },
 ];
-
-function formatMoney(amount: number, currency = "USD") {
-  return `${currency === "USD" ? "$" : `${currency} `}${Number(amount || 0).toLocaleString("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
-function formatLabel(value: string) {
-  return value.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
 
 export function FinanceView({
   isLiveConnected,
@@ -1432,482 +1428,103 @@ export function FinanceView({
         </>
       )}
 
-      {/* New Invoice Drawer */}
-      {invoiceDrawerOpen && (
-        <div className="layer" role="dialog" aria-modal="true" aria-label="Create invoice">
-          <div className="scrim" onClick={() => setInvoiceDrawerOpen(false)} />
-          <aside className="drawer drawer--wide">
-            <div className="drawer__head">
-              <div>
-                <h2>Create Client Invoice</h2>
-                <p>Generate from a confirmed placement or create a custom fee invoice linked to a client & candidate.</p>
-              </div>
-              <button
-                type="button"
-                className="ibtn ibtn--line"
-                onClick={() => setInvoiceDrawerOpen(false)}
-                aria-label="Close invoice drawer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <form className="drawer__body" onSubmit={(e) => void handleCreateInvoice(e)}>
-              {placements.length > 0 && (
-                <div className="field">
-                  <span>Generate From Placement (Optional)</span>
-                  <SearchableSelect
-                    ariaLabel="Select placement"
-                    searchPlaceholder="Search placement, client, or candidate..."
-                    value={invPlacementId}
-                    onChange={(val) => {
-                      setInvPlacementId(val);
-                      const plc = placements.find((p) => String(p.id) === val);
-                      if (plc) {
-                        setInvClientId(String(plc.client_id));
-                        setInvCandidateId(String(plc.candidate_id));
-                        setInvAmount(String(plc.calculated_fee));
-                      }
-                    }}
-                    options={[
-                      { value: "", label: "Manual invoice entry" },
-                      ...placements.map((p) => ({
-                        value: String(p.id),
-                        label: `${p.placement_code} · ${resolveClientName(p.client_id)}`,
-                        sub: `${resolveCandidateName(p.candidate_id)} · ${formatMoney(p.calculated_fee, p.currency)}`,
-                      })),
-                    ]}
-                  />
-                </div>
-              )}
+      <CreateInvoiceDrawer
+        open={invoiceDrawerOpen}
+        saving={savingInvoice}
+        invPlacementId={invPlacementId}
+        invClientId={invClientId}
+        invAgreementId={invAgreementId}
+        invCandidateId={invCandidateId}
+        invDesc={invDesc}
+        invAmount={invAmount}
+        invTaxRate={invTaxRate}
+        placements={placements}
+        clients={clients}
+        agreements={agreements}
+        clientAgreements={clientAgreements}
+        candidates={candidates}
+        resolveClientName={resolveClientName}
+        resolveCandidateName={resolveCandidateName}
+        onClose={() => setInvoiceDrawerOpen(false)}
+        onSubmit={handleCreateInvoice}
+        setInvPlacementId={setInvPlacementId}
+        setInvClientId={setInvClientId}
+        setInvAgreementId={setInvAgreementId}
+        setInvCandidateId={setInvCandidateId}
+        setInvDesc={setInvDesc}
+        setInvAmount={setInvAmount}
+        setInvTaxRate={setInvTaxRate}
+      />
 
-              {!invPlacementId && (
-                <div className="formgrid">
-                  <div className="field">
-                    <span>Client *</span>
-                    <SearchableSelect
-                      ariaLabel="Select client"
-                      searchPlaceholder="Search client..."
-                      value={invClientId}
-                      onChange={(val) => {
-                        setInvClientId(val);
-                        const matchAgr = agreements.find((a) => String(a.client_id) === val);
-                        setInvAgreementId(matchAgr ? String(matchAgr.id) : "");
-                      }}
-                      options={clients.map((c) => ({
-                        value: String(c.id),
-                        label: c.name,
-                        badge: c.code,
-                      }))}
-                    />
-                  </div>
-                  <div className="field">
-                    <span>Agreement *</span>
-                    <SearchableSelect
-                      searchable={false}
-                      ariaLabel="Select agreement"
-                      value={invAgreementId}
-                      onChange={setInvAgreementId}
-                      options={(clientAgreements.length ? clientAgreements : agreements).map((a) => ({
-                        value: String(a.id),
-                        label: a.agreement_code,
-                        sub: a.status,
-                      }))}
-                    />
-                  </div>
-                  <div className="field span2">
-                    <span>Candidate (Optional)</span>
-                    <SearchableSelect
-                      ariaLabel="Select candidate"
-                      searchPlaceholder="Search candidate..."
-                      value={invCandidateId}
-                      onChange={setInvCandidateId}
-                      options={[
-                        { value: "", label: "No specific candidate" },
-                        ...candidates.map((c) => ({
-                          value: String(c.id),
-                          label: c.full_name,
-                          sub: c.email,
-                        })),
-                      ]}
-                    />
-                  </div>
-                  <label className="field span2">
-                    <span>Line Item Description *</span>
-                    <input
-                      className="input"
-                      required
-                      value={invDesc}
-                      onChange={(e) => setInvDesc(e.target.value)}
-                      placeholder="Placement service fee"
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Subtotal (USD) *</span>
-                    <input
-                      className="input"
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      required
-                      value={invAmount}
-                      onChange={(e) => setInvAmount(e.target.value)}
-                      placeholder="1500.00"
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Tax Rate (%)</span>
-                    <input
-                      className="input"
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      value={invTaxRate}
-                      onChange={(e) => setInvTaxRate(e.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
+      <RecordReceiptDrawer
+        open={receiptDrawerOpen}
+        saving={savingReceipt}
+        recInvoiceId={recInvoiceId}
+        recAmount={recAmount}
+        recMethod={recMethod}
+        recDate={recDate}
+        recRef={recRef}
+        receivableInvoices={receivableInvoices}
+        invoiceMap={invoiceMap}
+        paymentMethodOptions={PAYMENT_METHOD_OPTIONS}
+        resolveClientName={resolveClientName}
+        resolveCandidateName={resolveCandidateName}
+        onClose={() => setReceiptDrawerOpen(false)}
+        onSubmit={handleRecordReceipt}
+        setRecInvoiceId={setRecInvoiceId}
+        setRecAmount={setRecAmount}
+        setRecMethod={setRecMethod}
+        setRecDate={setRecDate}
+        setRecRef={setRecRef}
+      />
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn" onClick={() => setInvoiceDrawerOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--primary" disabled={savingInvoice}>
-                  {savingInvoice ? "Creating..." : "Create invoice"}
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
+      <IssueRefundDrawer
+        open={refundDrawerOpen}
+        saving={savingRefund}
+        refInvoiceId={refInvoiceId}
+        refAmount={refAmount}
+        refReason={refReason}
+        refundableInvoices={refundableInvoices}
+        invoiceMap={invoiceMap}
+        resolveClientName={resolveClientName}
+        resolveCandidateName={resolveCandidateName}
+        onClose={() => setRefundDrawerOpen(false)}
+        onSubmit={handleIssueRefund}
+        setRefInvoiceId={setRefInvoiceId}
+        setRefAmount={setRefAmount}
+        setRefReason={setRefReason}
+      />
 
-      {/* Record Receipt Drawer */}
-      {receiptDrawerOpen && (
-        <div className="layer" role="dialog" aria-modal="true" aria-label="Record receipt">
-          <div className="scrim" onClick={() => setReceiptDrawerOpen(false)} />
-          <aside className="drawer">
-            <div className="drawer__head">
-              <div>
-                <h2>Record Payment Receipt</h2>
-                <p>Log full or partial payment and generate an official RCP receipt.</p>
-              </div>
-              <button
-                type="button"
-                className="ibtn ibtn--line"
-                onClick={() => setReceiptDrawerOpen(false)}
-                aria-label="Close receipt drawer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <form className="drawer__body" onSubmit={(e) => void handleRecordReceipt(e)}>
-              <div className="field">
-                <span>Invoice *</span>
-                <SearchableSelect
-                  ariaLabel="Select invoice for payment"
-                  searchPlaceholder="Search invoice, client, or candidate..."
-                  value={recInvoiceId}
-                  onChange={(val) => {
-                    setRecInvoiceId(val);
-                    const inv = invoiceMap.get(Number(val));
-                    if (inv) setRecAmount(String(inv.remaining_balance));
-                  }}
-                  options={receivableInvoices.map((inv) => ({
-                    value: String(inv.id),
-                    label: `${inv.invoice_number} · ${resolveClientName(inv.client_id, inv.client_name)}`,
-                    sub: `${
-                      resolveCandidateName(inv.candidate_id, inv.candidate_name) || "General"
-                    } · Due ${formatMoney(inv.remaining_balance, inv.currency)}`,
-                  }))}
-                />
-              </div>
-              <label className="field">
-                <span>Receipt Amount (USD) *</span>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={recAmount}
-                  onChange={(e) => setRecAmount(e.target.value)}
-                />
-              </label>
-              <div className="field">
-                <span>Payment Method</span>
-                <SearchableSelect
-                  searchable={false}
-                  ariaLabel="Select payment method"
-                  value={recMethod}
-                  onChange={setRecMethod}
-                  options={PAYMENT_METHOD_OPTIONS}
-                />
-              </div>
-              <label className="field">
-                <span>Payment Date</span>
-                <input
-                  className="input"
-                  type="date"
-                  value={recDate}
-                  onChange={(e) => setRecDate(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Bank / Transaction Reference</span>
-                <input
-                  className="input"
-                  value={recRef}
-                  onChange={(e) => setRecRef(e.target.value)}
-                  placeholder="ABA / Wire transfer ref"
-                />
-              </label>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn" onClick={() => setReceiptDrawerOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--primary" disabled={savingReceipt}>
-                  {savingReceipt ? "Recording..." : "Issue receipt"}
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
+      <VoidInvoiceDrawer
+        target={voidTarget}
+        voidReason={voidReason}
+        voiding={voiding}
+        onClose={() => setVoidTarget(null)}
+        onSubmit={handleVoidInvoice}
+        setVoidReason={setVoidReason}
+      />
 
-      {/* Issue Refund / Credit Note Drawer */}
-      {refundDrawerOpen && (
-        <div className="layer" role="dialog" aria-modal="true" aria-label="Issue refund">
-          <div className="scrim" onClick={() => setRefundDrawerOpen(false)} />
-          <aside className="drawer">
-            <div className="drawer__head">
-              <div>
-                <h2>Issue Refund / Credit Note</h2>
-                <p>Credit or refund part or all of an issued or paid invoice.</p>
-              </div>
-              <button
-                type="button"
-                className="ibtn ibtn--line"
-                onClick={() => setRefundDrawerOpen(false)}
-                aria-label="Close refund drawer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <form className="drawer__body" onSubmit={(e) => void handleIssueRefund(e)}>
-              <div className="field">
-                <span>Invoice *</span>
-                <SearchableSelect
-                  ariaLabel="Select invoice to refund"
-                  searchPlaceholder="Search invoice, client, or candidate..."
-                  value={refInvoiceId}
-                  onChange={(val) => {
-                    setRefInvoiceId(val);
-                    const inv = invoiceMap.get(Number(val));
-                    if (inv) {
-                      setRefAmount(
-                        String(Math.max(0, Math.round((inv.total_amount - inv.credited_amount) * 100) / 100))
-                      );
-                    }
-                  }}
-                  options={refundableInvoices.map((inv) => ({
-                    value: String(inv.id),
-                    label: `${inv.invoice_number} · ${resolveClientName(inv.client_id, inv.client_name)}`,
-                    sub: `${
-                      resolveCandidateName(inv.candidate_id, inv.candidate_name) || "General"
-                    } · Max ${formatMoney(inv.total_amount - inv.credited_amount, inv.currency)}`,
-                  }))}
-                />
-              </div>
-              <label className="field">
-                <span>Refund / Credit Amount (USD) *</span>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={refAmount}
-                  onChange={(e) => setRefAmount(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Reason *</span>
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  required
-                  value={refReason}
-                  onChange={(e) => setRefReason(e.target.value)}
-                  placeholder="Guarantee refund, fee adjustment, or cancellation credit..."
-                />
-              </label>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn" onClick={() => setRefundDrawerOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--primary" disabled={savingRefund}>
-                  {savingRefund ? "Issuing..." : "Issue refund"}
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
-
-      {/* Void Invoice Drawer */}
-      {voidTarget && (
-        <div className="layer" role="dialog" aria-modal="true" aria-label="Void invoice">
-          <div className="scrim" onClick={() => setVoidTarget(null)} />
-          <aside className="drawer">
-            <div className="drawer__head">
-              <div>
-                <h2>Void {voidTarget.invoice_number}</h2>
-                <p>Voiding permanently cancels this unpaid invoice with an audit trail.</p>
-              </div>
-              <button
-                type="button"
-                className="ibtn ibtn--line"
-                onClick={() => setVoidTarget(null)}
-                aria-label="Close void drawer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <form className="drawer__body" onSubmit={(e) => void handleVoidInvoice(e)}>
-              <label className="field">
-                <span>Void Reason *</span>
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  required
-                  value={voidReason}
-                  onChange={(e) => setVoidReason(e.target.value)}
-                  placeholder="Why is this invoice being voided?"
-                />
-              </label>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn" onClick={() => setVoidTarget(null)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--danger" disabled={voiding}>
-                  {voiding ? "Voiding..." : "Void invoice"}
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
-
-      {/* Record Expense Drawer */}
-      {expenseOpen && (
-        <div className="layer" role="dialog" aria-modal="true" aria-label="Record expense">
-          <div className="scrim" onClick={() => setExpenseOpen(false)} />
-          <aside className="drawer drawer--wide">
-            <div className="drawer__head">
-              <div>
-                <h2>Record Expense</h2>
-                <p>Log an agency expense and optionally link it to a client or candidate.</p>
-              </div>
-              <button
-                type="button"
-                className="ibtn ibtn--line"
-                onClick={() => setExpenseOpen(false)}
-                aria-label="Close expense drawer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <form className="drawer__body" onSubmit={(e) => void handleCreateExpense(e)}>
-              <div className="formgrid">
-                <div className="field">
-                  <span>Category *</span>
-                  <SearchableSelect
-                    ariaLabel="Select expense category"
-                    searchPlaceholder="Search category..."
-                    value={expCategory}
-                    onChange={setExpCategory}
-                    options={EXPENSE_CATEGORIES}
-                  />
-                </div>
-                <label className="field">
-                  <span>Amount (USD) *</span>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={expAmount}
-                    onChange={(e) => setExpAmount(e.target.value)}
-                    placeholder="150.00"
-                  />
-                </label>
-                <div className="field">
-                  <span>Client (Optional)</span>
-                  <SearchableSelect
-                    ariaLabel="Select linked client"
-                    searchPlaceholder="Search client..."
-                    value={expClientId}
-                    onChange={setExpClientId}
-                    options={[
-                      { value: "", label: "General agency expense" },
-                      ...clients.map((c) => ({
-                        value: String(c.id),
-                        label: c.name,
-                        badge: c.code,
-                      })),
-                    ]}
-                  />
-                </div>
-                <div className="field">
-                  <span>Candidate (Optional)</span>
-                  <SearchableSelect
-                    ariaLabel="Select linked candidate"
-                    searchPlaceholder="Search candidate..."
-                    value={expCandidateId}
-                    onChange={setExpCandidateId}
-                    options={[
-                      { value: "", label: "No specific candidate" },
-                      ...candidates.map((c) => ({
-                        value: String(c.id),
-                        label: c.full_name,
-                        sub: c.email,
-                      })),
-                    ]}
-                  />
-                </div>
-                <label className="field span2">
-                  <span>Incurred date</span>
-                  <input
-                    className="input"
-                    type="date"
-                    value={expDate}
-                    onChange={(e) => setExpDate(e.target.value)}
-                  />
-                </label>
-                <label className="field span2">
-                  <span>Description</span>
-                  <textarea
-                    className="textarea"
-                    rows={3}
-                    value={expDesc}
-                    onChange={(e) => setExpDesc(e.target.value)}
-                    placeholder="Background check, sourcing ad, candidate travel, or client meeting..."
-                  />
-                </label>
-              </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button type="button" className="btn" onClick={() => setExpenseOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--primary" disabled={savingExpense}>
-                  {savingExpense ? "Saving..." : "Save expense"}
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
+      <RecordExpenseDrawer
+        open={expenseOpen}
+        saving={savingExpense}
+        expCategory={expCategory}
+        expAmount={expAmount}
+        expDate={expDate}
+        expClientId={expClientId}
+        expCandidateId={expCandidateId}
+        expDesc={expDesc}
+        clients={clients}
+        candidates={candidates}
+        expenseCategories={EXPENSE_CATEGORIES}
+        onClose={() => setExpenseOpen(false)}
+        onSubmit={handleCreateExpense}
+        setExpCategory={setExpCategory}
+        setExpAmount={setExpAmount}
+        setExpDate={setExpDate}
+        setExpClientId={setExpClientId}
+        setExpCandidateId={setExpCandidateId}
+        setExpDesc={setExpDesc}
+      />
     </div>
   );
 }

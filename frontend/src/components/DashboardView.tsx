@@ -29,6 +29,7 @@ import {
 } from "@/lib/api";
 import { CompanyContactPreview, DatePeriodFilter, getClientContactKey, getClientContacts } from "./AdminListControls";
 import type { DatePeriod } from "@/lib/dateFilter";
+import { formatMoney, toLocalDateTimeInput } from "@/lib/formatters";
 import {
   AnimatedNumber,
   AreaSparkChart,
@@ -40,11 +41,6 @@ import {
 import { DateTimePicker } from "./DateTimePicker";
 import { SearchableSelect } from "./SearchableSelect";
 import { DashboardSkeleton } from "./Skeleton";
-
-function toLocalDateTimeValue(date: Date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
 
 type MetricTab = "revenue" | "placements" | "guarantees";
 type ScheduleTab = "today" | "tomorrow" | "tasks";
@@ -263,8 +259,8 @@ export function DashboardView({
   const tomorrowEvents = scheduleEvents.filter((e) => e.dayOffset === 1);
   const activeEvents = schedTab === "today" ? todayEvents : tomorrowEvents;
 
-  const formatMoney = (val: number) =>
-    "$" + Math.round(val).toLocaleString("en-US");
+  const formatDashMoney = (val: number) =>
+    formatMoney(val, "USD", { maximumFractionDigits: 0 });
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,7 +279,7 @@ export function DashboardView({
 
   const openAddTask = () => {
     setTaskError(null);
-    setNewDue(toLocalDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)));
+    setNewDue(toLocalDateTimeInput(new Date(Date.now() + 60 * 60 * 1000)));
     setAddOpen(true);
   };
 
@@ -298,7 +294,7 @@ export function DashboardView({
     setInterviewCompanyId("");
     setInterviewApplicationId("");
     setInterviewContactKey("");
-    setInterviewAt(toLocalDateTimeValue(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+    setInterviewAt(toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000)));
     setScheduleOpen(true);
     try {
       const [appRes, clientRes] = await Promise.all([
@@ -502,7 +498,7 @@ export function DashboardView({
                   className="kpi__value kpi__value--big"
                 />
                 <small className="muted">
-                  AI JD & structured locations
+                  Structured locations & approvals
                 </small>
               </div>
               <HBarsChart
@@ -701,7 +697,7 @@ export function DashboardView({
               label="Monthly recruitment revenue and placement velocity scrubber"
               unit={
                 metricTab === "revenue"
-                  ? (v) => formatMoney(v)
+                  ? (v) => formatDashMoney(v)
                   : (v) => `${Math.round(v)} roles`
               }
               seriesLabels={
@@ -751,7 +747,7 @@ export function DashboardView({
                 style={{ flexGrow: Math.max(0.3, kpis.collected_revenue / billedTotal) }}
               >
                 <small>Collected:</small>
-                <b>{formatMoney(kpis.collected_revenue)}</b>
+                <b>{formatDashMoney(kpis.collected_revenue)}</b>
                 <StackBar
                   label="Collected revenue"
                   parts={[{ label: "Collected", value: kpis.collected_revenue, hatch: true }]}
@@ -765,7 +761,7 @@ export function DashboardView({
                 }}
               >
                 <small>Outstanding:</small>
-                <b>{formatMoney(kpis.outstanding_payments)}</b>
+                <b>{formatDashMoney(kpis.outstanding_payments)}</b>
                 <StackBar
                   label="Outstanding invoices"
                   parts={[
@@ -785,7 +781,7 @@ export function DashboardView({
                 }}
               >
                 <small>Commissions:</small>
-                <b>{formatMoney(kpis.total_commissions)}</b>
+                <b>{formatDashMoney(kpis.total_commissions)}</b>
                 <StackBar
                   label="Staff commissions"
                   parts={[

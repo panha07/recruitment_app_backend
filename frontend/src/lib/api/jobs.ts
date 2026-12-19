@@ -8,6 +8,7 @@ export interface LanguageSkill {
 
 export interface JobItem {
   id: number;
+  uuid?: string;
   job_code: string;
   client_id: number;
   agreement_id: number;
@@ -71,28 +72,6 @@ export interface MasterDataItem {
 export interface DeletedMasterDataItem extends MasterDataItem {
   deleted_at?: string | null;
   deleted_by_id?: number | null;
-}
-
-export interface AiJobFormResult {
-  provider: string;
-  sources?: string[];
-  job_form: {
-    title?: string;
-    department?: string;
-    employment_type?: string;
-    headcount?: number;
-    salary_min?: number | null;
-    salary_max?: number | null;
-    currency?: string;
-    province_city?: string;
-    district?: string;
-    address_detail?: string;
-    experience_years?: number;
-    required_skills?: string[];
-    priority?: string;
-    description?: string;
-    requirements?: string;
-  };
 }
 
 export interface JobCreatePayload {
@@ -246,28 +225,5 @@ export async function softDeleteMasterData(itemId: number): Promise<void> {
 export async function restoreMasterData(itemId: number): Promise<DeletedMasterDataItem> {
   return apiFetch<DeletedMasterDataItem>(`/master-data/${itemId}/restore`, {
     method: "POST",
-  });
-}
-
-export async function aiGenerateJobContent(payload: {
-  title: string;
-  department?: string;
-  experience_years?: number;
-  employment_type?: string;
-  province_city?: string;
-  key_skills?: string[];
-  notes?: string;
-  mode?: "both" | "description" | "requirements";
-}): Promise<AiJobFormResult> {
-  return apiFetch<AiJobFormResult>("/ai/jobs/generate", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function aiParseJobFiles(formData: FormData): Promise<AiJobFormResult> {
-  return apiFetch<AiJobFormResult>("/ai/jobs/parse-files", {
-    method: "POST",
-    body: formData,
   });
 }

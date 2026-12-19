@@ -1,24 +1,24 @@
 "use client";
 
 import { JobIcon } from "./JobIcon";
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronRight,
   LayoutDashboard,
   Palette,
   Search,
-  Sparkles,
   Users,
   Wallet,
 } from "lucide-react";
+import { useModalA11y } from "@/lib/useModalA11y";
 
 interface QuickCommand {
   id: string;
   group: string;
   title: string;
   sub: string;
-  icon: "dash" | "users" | "jobs" | "calendar" | "finance" | "palette" | "ai";
+  icon: "dash" | "users" | "jobs" | "calendar" | "finance" | "palette";
   action: () => void;
 }
 
@@ -63,8 +63,8 @@ export function CommandFinder({
       {
         id: "nav-jobs",
         group: "Workspace",
-        title: "Clients, Jobs & AI JD Generator",
-        sub: "Open vacancies, structured locations & AI JD/JR parser",
+        title: "Clients & Job Requisitions",
+        sub: "Open vacancies, structured locations & approval workflows",
         icon: "jobs",
         action: () => {
           onNavigate("jobs");
@@ -119,15 +119,13 @@ export function CommandFinder({
     );
   }, [items, query]);
 
+  const finderRef = useModalA11y(open, onClose);
   const activeIdx = Math.min(selectedIdx, Math.max(0, filtered.length - 1));
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "ArrowDown") {
+      if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIdx((i) => Math.min(filtered.length - 1, i + 1));
       } else if (e.key === "ArrowUp") {
@@ -140,7 +138,7 @@ export function CommandFinder({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeIdx, filtered, onClose, open]);
+  }, [activeIdx, filtered, open]);
 
   if (!open) return null;
 
@@ -158,15 +156,13 @@ export function CommandFinder({
         return <Wallet size={17} strokeWidth={1.7} />;
       case "palette":
         return <Palette size={17} strokeWidth={1.7} />;
-      case "ai":
-        return <Sparkles size={17} strokeWidth={1.7} />;
     }
   };
 
   return (
     <div className="layer" role="dialog" aria-modal="true" aria-label="Quick command finder">
       <div className="scrim" onClick={onClose} />
-      <div className="finder">
+      <div ref={finderRef} tabIndex={-1} className="finder">
         <div className="finder__in">
           <Search size={19} strokeWidth={1.8} className="muted" />
           <input

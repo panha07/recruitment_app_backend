@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { PublicJobItem } from "@/lib/api";
-import { formatPublicLocation } from "@/lib/jobHelpers";
+import { formatPublicLocation, getJobRouteRef } from "@/lib/jobHelpers";
 import { usePublicLanguage } from "./usePublicLanguage";
 
 function getWorkplacePhoto(department: string) {
@@ -43,7 +43,7 @@ export function HomeJobCarousel({ jobs }: { jobs: PublicJobItem[] }) {
 
           return (
             <div className="home-job-carousel__slot" key={job.id} data-offset={offset}>
-              <Link className="home-job-carousel__card" href={`/jobs/${job.id}`}>
+              <Link className="home-job-carousel__card" href={`/jobs/${getJobRouteRef(job)}`}>
                 <Image
                   src={`/hero-jobs/${getWorkplacePhoto(job.department)}.webp`}
                   alt=""

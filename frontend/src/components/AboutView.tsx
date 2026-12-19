@@ -2,7 +2,6 @@
 
 import { JobIcon } from "./JobIcon";
 import { usePublicLanguage } from "./usePublicLanguage";
-import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {

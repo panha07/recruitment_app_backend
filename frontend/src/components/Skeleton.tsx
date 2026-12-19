@@ -173,46 +173,6 @@ export function CardGridSkeleton({
   );
 }
 
-export function PipelineSkeleton({ columns = 5 }: { columns?: number }) {
-  return (
-    <div
-      className="pipeline-board"
-      role="status"
-      aria-label="Loading pipeline"
-      style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 12 }}
-    >
-      {Array.from({ length: columns }, (_, col) => (
-        <div
-          key={col}
-          className="card"
-          style={{ minWidth: 260, flex: "1 0 260px", padding: 14, display: "grid", gap: 10 }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <Skeleton style={{ width: 110, height: 18 }} />
-            <Skeleton style={{ width: 28, height: 22, borderRadius: 999 }} />
-          </div>
-          {Array.from({ length: 3 }, (_, cardIdx) => (
-            <div
-              key={cardIdx}
-              style={{
-                border: "1px solid var(--line)",
-                borderRadius: 14,
-                padding: 12,
-                display: "grid",
-                gap: 8,
-              }}
-            >
-              <Skeleton style={{ width: "78%", height: 16 }} />
-              <Skeleton style={{ width: "54%", height: 13 }} />
-              <Skeleton style={{ width: "42%", height: 20, borderRadius: 999 }} />
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function DashboardSkeleton() {
   return (
     <div className="dash" role="status" aria-label="Loading dashboard">

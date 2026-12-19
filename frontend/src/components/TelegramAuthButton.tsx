@@ -1,13 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fetchTelegramAuthConfig, TelegramAuthPayload } from "@/lib/api";
-
-declare global {
-  interface Window {
-    onTelegramAuth?: (payload: TelegramAuthPayload) => void;
-  }
-}
 
 export function TelegramAuthButton({
   onAuth,
@@ -16,6 +10,8 @@ export function TelegramAuthButton({
   onAuth: (payload: TelegramAuthPayload) => void;
   onError: (message: string) => void;
 }) {
+  const reactId = useId();
+  const callbackName = `onTelegramAuth_${reactId.replace(/[^a-zA-Z0-9_]/g, "")}`;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onAuthRef = useRef(onAuth);
   const onErrorRef = useRef(onError);
@@ -51,8 +47,9 @@ export function TelegramAuthButton({
     const container = containerRef.current;
     if (!container || !botUsername) return;
 
+    const win = window as unknown as Record<string, ((payload: TelegramAuthPayload) => void) | undefined>;
     const callback = (payload: TelegramAuthPayload) => onAuthRef.current(payload);
-    window.onTelegramAuth = callback;
+    win[callbackName] = callback;
     const script = document.createElement("script");
     script.src = "https://telegram.org/js/telegram-widget.js?22";
     script.async = true;
@@ -61,16 +58,16 @@ export function TelegramAuthButton({
     script.setAttribute("data-radius", "10");
     script.setAttribute("data-userpic", "false");
     script.setAttribute("data-request-access", "write");
-    script.setAttribute("data-onauth", "onTelegramAuth(user)");
+    script.setAttribute("data-onauth", `${callbackName}(user)`);
     script.onerror = () => onErrorRef.current("Telegram sign-in could not load. Check your connection and try again.");
     container.appendChild(script);
 
     return () => {
       script.onerror = null;
       script.remove();
-      if (window.onTelegramAuth === callback) delete window.onTelegramAuth;
+      if (win[callbackName] === callback) delete win[callbackName];
     };
-  }, [botUsername]);
+  }, [botUsername, callbackName]);
 
   if (!botUsername) {
     return (

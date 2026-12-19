@@ -75,7 +75,24 @@ export function DataTable<T>({
               <tr
                 key={rowKey(row)}
                 className={combinedClass || undefined}
+                tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onKeyDown={
+                  onRowClick
+                    ? (event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        const target = event.target as HTMLElement | null;
+                        if (
+                          target &&
+                          target.closest("a,button,input,select,textarea,[role='button']")
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        onRowClick(row);
+                      }
+                    : undefined
+                }
               >
               {columns.map((col) => (
                 <td

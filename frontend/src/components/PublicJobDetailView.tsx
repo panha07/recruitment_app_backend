@@ -2,7 +2,7 @@
 
 import { JobIcon } from "./JobIcon";
 import { usePublicLanguage } from "./usePublicLanguage";
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -10,17 +10,18 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   MapPin,
   Send,
 } from "lucide-react";
 import { PublicJobItem, fetchPublicJob } from "@/lib/api";
+import { copyJobShareUrl } from "@/lib/formatters";
 import {
   formatEmploymentType,
   formatPublicLocation,
   formatSalaryBand,
   getDepartmentTone,
+  getJobRouteRef,
   parseRequirementsList,
   splitJdAndJr,
 } from "@/lib/jobHelpers";
@@ -38,13 +39,14 @@ export function PublicJobDetailView() {
   const { user, openAuth, showToast } = useSession();
   const {
     jobs,
+    totalCount,
     appliedJobIds,
     applyingId,
     applyTarget,
     closeApplyModal,
     markJobApplied,
     handleApply,
-  } = usePublicJobsFeed();
+  } = usePublicJobsFeed({ page: 1, page_size: 4 });
 
   const [fetchedState, setFetchedState] = useState<{
     id: string;
@@ -53,15 +55,18 @@ export function PublicJobDetailView() {
   } | null>(null);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
-    fetchPublicJob(jobId)
+    fetchPublicJob(jobId, controller.signal)
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setFetchedState({ id: jobId, job: res, notFound: false });
+        if (typeof window !== "undefined" && res.uuid && jobId !== res.uuid) {
+          window.history.replaceState(null, "", `/jobs/${res.uuid}`);
+        }
       })
       .catch(() => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setFetchedState({
           id: jobId,
           job: null,
@@ -70,7 +75,7 @@ export function PublicJobDetailView() {
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [jobId]);
 
@@ -80,22 +85,25 @@ export function PublicJobDetailView() {
   const notFoundError = resolved ? resolved.notFound : false;
 
   const relatedJobs = useMemo(() => {
-    return jobs.filter((item) => String(item.id) !== String(jobId)).slice(0, 3);
-  }, [jobId, jobs]);
+    return jobs
+      .filter((item) =>
+        job
+          ? item.id !== job.id
+          : String(item.id) !== String(jobId) && item.uuid !== jobId
+      )
+      .slice(0, 3);
+  }, [job, jobId, jobs]);
 
   const handleCopyLink = async () => {
-    const url = typeof window !== "undefined" ? window.location.href : `/jobs/${jobId}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast(t("Job link copied to clipboard"));
-    } catch {
-      showToast(t("Share URL ready in your browser address bar"));
-    }
+    const { copied } = await copyJobShareUrl(job ? getJobRouteRef(job) : jobId);
+    showToast(
+      copied ? t("Job link copied to clipboard") : t("Share URL ready in your browser address bar")
+    );
   };
 
   if (loading && !job) {
     return (
-      <PublicShell openJobsCount={jobs.length}>
+      <PublicShell openJobsCount={totalCount}>
         <JobDetailSkeleton />
       </PublicShell>
     );
@@ -103,7 +111,7 @@ export function PublicJobDetailView() {
 
   if (notFoundError || !job) {
     return (
-      <PublicShell openJobsCount={jobs.length}>
+      <PublicShell openJobsCount={totalCount}>
         <div className="pub-wrap">
           <section className="card" style={{ display: "grid", gap: 14, justifyItems: "start" }}>
             <span className="pill pill--warn">{t("Position unavailable")}</span>
@@ -128,7 +136,7 @@ export function PublicJobDetailView() {
   const deptTone = getDepartmentTone(job.department);
 
   return (
-    <PublicShell openJobsCount={jobs.length}>
+    <PublicShell openJobsCount={totalCount}>
       <div className="pub-wrap">
         {/* Breadcrumb */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
@@ -331,7 +339,7 @@ export function PublicJobDetailView() {
                   {relatedJobs.map((rel) => (
                     <Link
                       key={rel.id}
-                      href={`/jobs/${rel.id}`}
+                      href={`/jobs/${getJobRouteRef(rel)}`}
                       className="pub-job-detail__related-item"
                     >
                       <b style={{ fontSize: "var(--fs-sm)" }}>{rel.title}</b>

@@ -15,6 +15,7 @@ import type { InterviewItem } from "./pipeline";
 
 export interface CandidatePortalJob {
   id: number;
+  uuid?: string;
   job_code: string;
   title: string;
   department: string;
@@ -43,6 +44,7 @@ export type PublicJobItem = CandidatePortalJob;
 export interface CandidatePortalApplication {
   id: number;
   job_id: number;
+  job_uuid?: string | null;
   job_title: string | null;
   stage: string;
   rejection_reason?: string;
@@ -54,21 +56,66 @@ export interface CandidatePortalApplication {
   created_at: string;
 }
 
+export interface PublicJobsFacets {
+  total_open: number;
+  departments: Record<string, number>;
+  employment_types: Record<string, number>;
+}
+
+export interface PublicJobsResponse {
+  items: PublicJobItem[];
+  total?: number;
+  page?: number;
+  page_size?: number;
+  pages?: number;
+  facets?: PublicJobsFacets;
+}
+
 export async function fetchPublicJobs(filters?: {
   location?: string;
   province_city?: string;
   district?: string;
-}): Promise<{ items: PublicJobItem[] }> {
+  department?: string;
+  employment_type?: string;
+  exp_band?: string;
+  min_salary?: number;
+  q?: string;
+  sort?: string;
+  page?: number;
+  page_size?: number;
+  include_facets?: boolean;
+  signal?: AbortSignal;
+}): Promise<PublicJobsResponse> {
   const qs = new URLSearchParams();
   if (filters?.location) qs.set("location", filters.location);
-  if (filters?.province_city) qs.set("province_city", filters.province_city);
-  if (filters?.district) qs.set("district", filters.district);
+  if (filters?.province_city && filters.province_city !== "all") {
+    qs.set("province_city", filters.province_city);
+  }
+  if (filters?.district && filters.district !== "all") qs.set("district", filters.district);
+  if (filters?.department && filters.department !== "all") {
+    qs.set("department", filters.department);
+  }
+  if (filters?.employment_type && filters.employment_type !== "all") {
+    qs.set("employment_type", filters.employment_type);
+  }
+  if (filters?.exp_band && filters.exp_band !== "all") qs.set("exp_band", filters.exp_band);
+  if (filters?.min_salary && filters.min_salary > 0) {
+    qs.set("min_salary", String(filters.min_salary));
+  }
+  if (filters?.q?.trim()) qs.set("q", filters.q.trim());
+  if (filters?.sort) qs.set("sort", filters.sort);
+  if (filters?.page !== undefined) qs.set("page", String(filters.page));
+  if (filters?.page_size !== undefined) qs.set("page_size", String(filters.page_size));
+  if (filters?.include_facets) qs.set("include_facets", "1");
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return apiFetch<{ items: PublicJobItem[] }>(`/public/jobs${suffix}`);
+  return apiFetch<PublicJobsResponse>(`/public/jobs${suffix}`, { signal: filters?.signal });
 }
 
-export async function fetchPublicJob(jobId: number | string): Promise<PublicJobItem> {
-  return apiFetch<PublicJobItem>(`/public/jobs/${jobId}`);
+export async function fetchPublicJob(
+  jobId: number | string,
+  signal?: AbortSignal
+): Promise<PublicJobItem> {
+  return apiFetch<PublicJobItem>(`/public/jobs/${jobId}`, { signal });
 }
 
 export async function fetchCandidatePortalProfile(): Promise<CandidateItem> {
@@ -94,11 +141,12 @@ export async function fetchCandidateJobs(): Promise<{ items: CandidatePortalJob[
   return apiFetch<{ items: CandidatePortalJob[] }>("/portal/candidate/jobs");
 }
 
-export async function fetchCandidateApplications(): Promise<{
+export async function fetchCandidateApplications(signal?: AbortSignal): Promise<{
   items: CandidatePortalApplication[];
 }> {
   return apiFetch<{ items: CandidatePortalApplication[] }>(
-    "/portal/candidate/applications"
+    "/portal/candidate/applications",
+    { signal }
   );
 }
 
@@ -126,20 +174,24 @@ export async function uploadCandidatePortalDocument(
 }
 
 export async function applyToCandidateJob(
-  jobId: number,
+  jobRef: number | string,
   notes?: string
 ): Promise<CandidatePortalApplication> {
+  const payload =
+    typeof jobRef === "number" || /^\d+$/.test(String(jobRef).trim())
+      ? { job_id: Number(jobRef) }
+      : { job_uuid: String(jobRef).trim() };
   return apiFetch<CandidatePortalApplication>("/portal/candidate/applications", {
     method: "POST",
     body: JSON.stringify({
-      job_id: jobId,
+      ...payload,
       ...(notes?.trim() ? { notes: notes.trim() } : {}),
     }),
   });
 }
 
 export async function submitPublicJobApplication(
-  jobId: number,
+  jobId: number | string,
   payload: {
     full_name?: string;
     email: string;

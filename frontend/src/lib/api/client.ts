@@ -16,6 +16,28 @@ export interface AuthUser {
 }
 
 export const AUTH_SESSION_CLEARED_EVENT = "app:auth-cleared";
+export const AUTH_SESSION_UPDATED_EVENT = "app:auth-updated";
+
+export interface JwtClaims {
+  sub?: string;
+  exp?: number;
+  type?: string;
+  portal_type?: string;
+  role?: string | null;
+}
+
+export function decodeJwtClaims(token: string | null): JwtClaims | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || typeof atob !== "function") return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    return JSON.parse(atob(padded)) as JwtClaims;
+  } catch {
+    return null;
+  }
+}
 
 export function getStoredToken(): string | null {
   return readMigratedStorageItem(STORAGE_KEYS.authToken, LEGACY_STORAGE_KEYS.authToken);
@@ -28,11 +50,27 @@ export function getStoredRefreshToken(): string | null {
   );
 }
 
+export function hasStoredSessionHint(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(
+      getStoredToken() ||
+        localStorage.getItem(STORAGE_KEYS.authSession) ||
+        localStorage.getItem(STORAGE_KEYS.authUser) ||
+        getStoredRefreshToken()
+    );
+  } catch {
+    return Boolean(getStoredToken());
+  }
+}
+
 export function setStoredAccessToken(token: string) {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEYS.authToken, token);
+    localStorage.setItem(STORAGE_KEYS.authSession, "1");
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_UPDATED_EVENT));
   } catch {
     // ignore storage errors
   }
@@ -42,23 +80,39 @@ export function getStoredUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = readMigratedStorageItem(STORAGE_KEYS.authUser, LEGACY_STORAGE_KEYS.authUser);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser;
+    const activeToken = getStoredToken() || getStoredRefreshToken();
+    const claims = decodeJwtClaims(activeToken);
+    if (claims?.sub !== undefined && String(parsed.id) !== String(claims.sub)) {
+      return null;
+    }
+    if (
+      claims?.portal_type &&
+      parsed.portal_type &&
+      parsed.portal_type !== claims.portal_type
+    ) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
-export function setAuthSession(token: string, user: AuthUser, refreshToken?: string) {
+export function setAuthSession(token: string, user: AuthUser, _refreshToken?: string) {
   if (typeof window === "undefined") return;
+  void _refreshToken;
   try {
     localStorage.setItem(STORAGE_KEYS.authToken, token);
-    if (refreshToken) {
-      localStorage.setItem(STORAGE_KEYS.authRefreshToken, refreshToken);
-    }
+    localStorage.setItem(STORAGE_KEYS.authSession, "1");
     localStorage.setItem(STORAGE_KEYS.authUser, JSON.stringify(user));
+    // Refresh tokens live in Flask's HttpOnly cookie; clear any legacy localStorage copy.
+    localStorage.removeItem(STORAGE_KEYS.authRefreshToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authRefreshToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authUser);
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_UPDATED_EVENT, { detail: { user } }));
   } catch {
     // ignore storage errors
   }
@@ -69,11 +123,17 @@ export function clearAuthSession() {
   try {
     localStorage.removeItem(STORAGE_KEYS.authToken);
     localStorage.removeItem(STORAGE_KEYS.authRefreshToken);
+    localStorage.removeItem(STORAGE_KEYS.authSession);
     localStorage.removeItem(STORAGE_KEYS.authUser);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authRefreshToken);
     removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authUser);
     window.dispatchEvent(new CustomEvent(AUTH_SESSION_CLEARED_EVENT));
+    void fetch(apiPath("/auth/logout"), {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    }).catch(() => {});
   } catch {
     // ignore
   }
@@ -113,8 +173,11 @@ const NON_REFRESHABLE_AUTH_PATHS = new Set([
   "/api/v1/auth/forgot-password",
   "/api/v1/auth/verify-reset-otp",
   "/api/v1/auth/reset-password",
+  "/api/v1/auth/request-register-otp",
+  "/api/v1/auth/verify-register-otp",
   "/api/v1/auth/telegram/login",
   "/api/v1/auth/telegram/register",
+  "/api/v1/portal/candidate/register",
 ]);
 
 function shouldAttemptRefresh(resolvedUrl: string): boolean {
@@ -123,17 +186,9 @@ function shouldAttemptRefresh(resolvedUrl: string): boolean {
 }
 
 function isJwtExpiringSoon(token: string, leewaySeconds = 30): boolean {
-  const parts = token.split(".");
-  if (parts.length !== 3 || typeof atob !== "function") return false;
-  try {
-    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
-    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
-    if (typeof payload.exp !== "number") return false;
-    return payload.exp * 1000 <= Date.now() + leewaySeconds * 1000;
-  } catch {
-    return false;
-  }
+  const payload = decodeJwtClaims(token);
+  if (!payload || typeof payload.exp !== "number") return false;
+  return payload.exp * 1000 <= Date.now() + leewaySeconds * 1000;
 }
 
 let refreshInFlight: Promise<string | null> | null = null;
@@ -147,15 +202,20 @@ export async function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
-    const refreshToken = getStoredRefreshToken();
-    if (!refreshToken) return null;
+    const legacyRefreshToken = getStoredRefreshToken();
+    if (!hasStoredSessionHint() && !legacyRefreshToken) return null;
 
     try {
+      const headers: Record<string, string> = {
+        "X-Requested-With": "XMLHttpRequest",
+      };
+      if (legacyRefreshToken) {
+        headers["Authorization"] = `Bearer ${legacyRefreshToken}`;
+      }
       const res = await fetch(apiPath("/auth/refresh"), {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${refreshToken}`,
-        },
+        credentials: "include",
+        headers,
       });
 
       if (res.status === 401 || res.status === 403 || res.status === 422) {
@@ -169,16 +229,25 @@ export async function refreshAccessToken(): Promise<string | null> {
       const data = (await res.json()) as {
         access_token?: string;
         refresh_token?: string;
+        user?: AuthUser;
       };
       if (!data?.access_token) return null;
 
-      setStoredAccessToken(data.access_token);
-      if (data.refresh_token) {
-        try {
-          localStorage.setItem(STORAGE_KEYS.authRefreshToken, data.refresh_token);
-        } catch {
-          // ignore storage errors
+      try {
+        localStorage.setItem(STORAGE_KEYS.authToken, data.access_token);
+        localStorage.setItem(STORAGE_KEYS.authSession, "1");
+        localStorage.removeItem(STORAGE_KEYS.authRefreshToken);
+        removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authToken);
+        removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authRefreshToken);
+        if (data.user) {
+          localStorage.setItem(STORAGE_KEYS.authUser, JSON.stringify(data.user));
+          removeLegacyStorageKeys(LEGACY_STORAGE_KEYS.authUser);
         }
+        window.dispatchEvent(
+          new CustomEvent(AUTH_SESSION_UPDATED_EVENT, { detail: { user: data.user } })
+        );
+      } catch {
+        // ignore storage errors
       }
       return data.access_token;
     } catch {
@@ -237,7 +306,7 @@ export async function authorizedFetch(
   const canRefresh = !skipAuthRefresh && shouldAttemptRefresh(url);
 
   let token = getStoredToken();
-  if (canRefresh && getStoredRefreshToken() && (!token || isJwtExpiringSoon(token))) {
+  if (canRefresh && hasStoredSessionHint() && (!token || isJwtExpiringSoon(token))) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
       token = refreshed;
@@ -245,17 +314,23 @@ export async function authorizedFetch(
   }
 
   let res = await fetch(url, {
+    credentials: requestInit.credentials ?? "same-origin",
     ...requestInit,
     headers: buildRequestHeaders(requestInit.headers, requestInit.body, token),
   });
 
-  if (res.status === 401 && canRefresh && getStoredRefreshToken()) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
-      res = await fetch(url, {
-        ...requestInit,
-        headers: buildRequestHeaders(requestInit.headers, requestInit.body, refreshed),
-      });
+  if (res.status === 401 && canRefresh) {
+    if (hasStoredSessionHint()) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        res = await fetch(url, {
+          credentials: requestInit.credentials ?? "same-origin",
+          ...requestInit,
+          headers: buildRequestHeaders(requestInit.headers, requestInit.body, refreshed),
+        });
+      }
+    } else if (token) {
+      clearAuthSession();
     }
   }
 

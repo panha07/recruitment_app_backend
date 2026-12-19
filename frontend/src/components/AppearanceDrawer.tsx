@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
 import { RotateCcw, Sun, Moon, X } from "lucide-react";
 import { APPEARANCE_PRESETS, useAppearance } from "./AppearanceContext";
+import { useModalA11y } from "@/lib/useModalA11y";
 
 export function AppearanceDrawer({
   open,
@@ -12,13 +12,14 @@ export function AppearanceDrawer({
   onClose: () => void;
 }) {
   const { appearance, setAppearance, applyPreset, resetAppearance } = useAppearance();
+  const drawerRef = useModalA11y(open, onClose);
 
   if (!open) return null;
 
   return (
     <div className="layer" role="dialog" aria-modal="true" aria-label="Appearance settings">
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer">
+      <aside ref={drawerRef} tabIndex={-1} className="drawer">
         <div className="drawer__head">
           <div>
             <h2>Appearance</h2>

@@ -8,6 +8,7 @@ import {
   formatPublicLocation,
   formatSalaryBand,
   getDepartmentTone,
+  getJobRouteRef,
 } from "@/lib/jobHelpers";
 
 export function PublicJobCard({
@@ -25,6 +26,7 @@ export function PublicJobCard({
 }) {
   const { t } = usePublicLanguage();
   const tone = getDepartmentTone(job.department);
+  const jobRef = getJobRouteRef(job);
   const skills = job.required_skills || [];
   const visibleSkills = skills.slice(0, 4);
   const extraSkills = skills.length - visibleSkills.length;
@@ -43,7 +45,7 @@ export function PublicJobCard({
             </span>
             <div style={{ minWidth: 0 }}>
               <h3>
-                <Link href={`/jobs/${job.id}`} className="pub-job-card__title">
+                <Link href={`/jobs/${jobRef}`} className="pub-job-card__title">
                   {job.title}
                 </Link>
               </h3>
@@ -105,7 +107,7 @@ export function PublicJobCard({
         </div>
 
         <div className="career-job__actions">
-          <Link href={`/jobs/${job.id}`} className="btn btn--sm">
+          <Link href={`/jobs/${jobRef}`} className="btn btn--sm">
             {t("Details")} <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
           <button

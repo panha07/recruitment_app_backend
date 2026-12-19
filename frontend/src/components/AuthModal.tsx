@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import {
+  AUTH_SESSION_CLEARED_EVENT,
+  AUTH_SESSION_UPDATED_EVENT,
   ApiError,
   AuthUser,
   TelegramAuthPayload,
@@ -32,6 +34,7 @@ import {
   resetPasswordWithOtp,
   uploadUserAvatar,
 } from "@/lib/api";
+import { useModalA11y } from "@/lib/useModalA11y";
 import { TelegramAuthButton } from "./TelegramAuthButton";
 
 export function AuthFormCard({
@@ -64,6 +67,16 @@ export function AuthFormCard({
   const [error, setError] = useState<string | null>(null);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [validationAttempted, setValidationAttempted] = useState(false);
+
+  useEffect(() => {
+    const syncCurrentUser = () => setCurrentUser(getStoredUser());
+    window.addEventListener(AUTH_SESSION_UPDATED_EVENT, syncCurrentUser);
+    window.addEventListener(AUTH_SESSION_CLEARED_EVENT, syncCurrentUser);
+    return () => {
+      window.removeEventListener(AUTH_SESSION_UPDATED_EVENT, syncCurrentUser);
+      window.removeEventListener(AUTH_SESSION_CLEARED_EVENT, syncCurrentUser);
+    };
+  }, []);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
@@ -660,6 +673,7 @@ export function AuthModal({
   onSuccess: (user: AuthUser) => void;
   initialMode?: "login" | "register";
 }) {
+  const modalRef = useModalA11y(open, onClose);
   if (!open) return null;
 
   return (
@@ -670,7 +684,7 @@ export function AuthModal({
       aria-label={initialMode === "register" ? "Candidate registration" : "Sign in"}
     >
       <div className="scrim" onClick={onClose} />
-      <div className="modal-wrap">
+      <div ref={modalRef} tabIndex={-1} className="modal-wrap">
         <AuthFormCard onClose={onClose} onSuccess={onSuccess} initialMode={initialMode} variant="modal" />
       </div>
     </div>

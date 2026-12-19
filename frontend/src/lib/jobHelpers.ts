@@ -91,3 +91,8 @@ export function getDepartmentTone(department?: string | null): { bg: string; fg:
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
   return DEPT_TONES[hash % DEPT_TONES.length];
 }
+
+export function getJobRouteRef(job: { id: number; uuid?: string | null }): string {
+  const uuid = (job.uuid || "").trim();
+  return uuid || String(job.id);
+}

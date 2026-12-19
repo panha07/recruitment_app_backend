@@ -53,7 +53,7 @@ export function PublicShell({
   const navItems = [
     { id: "home", href: "/", label: t("Home"), current: isHome, icon: <Home size={16} strokeWidth={1.8} /> },
     {
-      id: t("jobs"),
+      id: "jobs",
       href: "/jobs",
       label: t("Jobs"),
       current: isJobs,
