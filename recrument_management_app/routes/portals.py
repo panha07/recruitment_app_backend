@@ -41,6 +41,10 @@ from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.finance_service import create_guarantee_claim
 from recrument_management_app.services.email_service import dispatch_contact_inquiry
+from recrument_management_app.services.password_reset_service import (
+    validate_password_strength,
+    verify_registration_otp,
+)
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
     normalize_phone,
@@ -343,6 +347,9 @@ def register_candidate_portal():
         abort(409, description="Email is already registered.")
     if find_duplicate_candidates(dto.email, norm_phone):
         abort(409, description="A candidate profile with this email or phone already exists.")
+
+    validate_password_strength(dto.password)
+    verify_registration_otp(dto.email, dto.otp, consume=True)
 
     org = Organization.query.first()
     role = Role.query.filter_by(name="candidate_portal").first()

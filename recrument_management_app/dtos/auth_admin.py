@@ -21,6 +21,12 @@ class ForgotPasswordDTO(RequestDTO):
 
 
 @dataclass
+class RegisterOtpRequestDTO(RequestDTO):
+    email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
+    full_name: str = dto_field(default="", strip=True)
+
+
+@dataclass
 class VerifyResetOtpDTO(RequestDTO):
     email: str = dto_field(required=True, strip=True, lower=True, non_empty=True)
     otp: str = dto_field(required=True, strip=True, non_empty=True)

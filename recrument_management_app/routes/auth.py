@@ -8,6 +8,7 @@ from recrument_management_app.dtos.auth_admin import (
     ForgotPasswordResponseDTO,
     LoginDTO,
     MessageResponseDTO,
+    RegisterOtpRequestDTO,
     ResetPasswordDTO,
     UserProfileSelfUpdateDTO,
     VerifyResetOtpDTO,
@@ -25,8 +26,10 @@ from recrument_management_app.services.auth_service import (
 )
 from recrument_management_app.services.password_reset_service import (
     request_password_reset_otp,
+    request_registration_otp,
     reset_password_with_otp,
     verify_password_reset_otp,
+    verify_registration_otp,
 )
 
 auth_bp = Blueprint("auth", __name__)
@@ -64,6 +67,24 @@ def reset_password():
     reset_password_with_otp(dto.email, dto.otp, dto.new_password)
     return MessageResponseDTO(
         message="Your password has been reset. You can now sign in."
+    ).to_response(200)
+
+
+@auth_bp.post("/request-register-otp")
+def request_register_otp():
+    """Send a 6-digit registration verification OTP email to confirm signup."""
+    dto = RegisterOtpRequestDTO.from_request()
+    result = request_registration_otp(dto.email, dto.full_name)
+    return ForgotPasswordResponseDTO(**result).to_response(200)
+
+
+@auth_bp.post("/verify-register-otp")
+def verify_register_otp():
+    """Validate a 6-digit registration OTP without consuming it."""
+    dto = VerifyResetOtpDTO.from_request()
+    verify_registration_otp(dto.email, dto.otp, consume=False)
+    return VerifyResetOtpResponseDTO(
+        valid=True, message="Verification code is valid."
     ).to_response(200)
 
 

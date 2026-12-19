@@ -16,6 +16,7 @@ class CandidatePortalRegisterDTO(RequestDTO):
     full_name: str = dto_field(required=True, strip=True, non_empty=True)
     email: str = dto_field(required=True, strip=True, lower=True)
     password: str = dto_field(required=True, non_empty=True)
+    otp: str = dto_field(required=True, strip=True, non_empty=True)
     phone: str = dto_field(default="")
     location: str = dto_field(default="")
     current_position: str = dto_field(default="")

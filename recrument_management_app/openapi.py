@@ -456,11 +456,12 @@ OPENAPI_SPEC: dict = {
             },
             "CandidatePortalRegisterInput": {
                 "type": "object",
-                "required": ["full_name", "email", "password"],
+                "required": ["full_name", "email", "password", "otp"],
                 "properties": {
                     "full_name": {"type": "string", "example": "Sokha Dev"},
                     "email": {"type": "string", "example": "sokha@example.com"},
                     "password": {"type": "string", "example": "Pass1234!"},
+                    "otp": {"type": "string", "example": "123456"},
                     "phone": {"type": "string", "example": "+85512998877"},
                     "location": {"type": "string", "example": "Phnom Penh"},
                     "skills": {"type": "array", "items": {"type": "string"}, "example": ["Python"]},
@@ -720,6 +721,28 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("ResetPasswordRequest"),
                 "responses": {
                     "200": {"description": "Password reset complete"},
+                    **_error_responses(400),
+                },
+            }
+        },
+        "/api/v1/auth/request-register-otp": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Send a 6-digit registration verification OTP by email",
+                "requestBody": _json_body("ForgotPasswordRequest"),
+                "responses": {
+                    "200": {"description": "Verification code dispatched"},
+                    **_error_responses(400, 409, 429),
+                },
+            }
+        },
+        "/api/v1/auth/verify-register-otp": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Verify a 6-digit registration OTP before account creation",
+                "requestBody": _json_body("VerifyResetOtpRequest"),
+                "responses": {
+                    "200": {"description": "OTP is valid"},
                     **_error_responses(400),
                 },
             }

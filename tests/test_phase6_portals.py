@@ -1,6 +1,7 @@
 """Phase 6 External Portals tests: Public Jobs, Candidate Portal, Client Portal & Strict Isolation."""
 
 import io
+import re
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,34 @@ class Phase6PortalsTestCase(unittest.TestCase):
         with self.app.app_context():
             db.session.remove()
             db.drop_all()
+
+    def _register_candidate_with_otp(self, full_name: str, email: str, password: str, **extra):
+        self.app.config["SMTP_HOST"] = "smtp.gmail.com"
+        sent_emails: list[dict] = []
+
+        def fake_send(*, to_email: str, subject: str, body_text: str, reply_to: str = ""):
+            sent_emails.append({"to_email": to_email, "subject": subject, "body_text": body_text})
+
+        with patch("recrument_management_app.services.password_reset_service.send_smtp_email", side_effect=fake_send):
+            req_res = self.client.post(
+                "/api/v1/auth/request-register-otp",
+                json={"email": email, "full_name": full_name},
+            )
+        self.assertEqual(req_res.status_code, 200, req_res.get_json())
+        match = re.search(r"\b(\d{6})\b", sent_emails[-1]["body_text"])
+        self.assertIsNotNone(match)
+        otp = match.group(1)
+
+        return self.client.post(
+            "/api/v1/portal/candidate/register",
+            json={
+                "full_name": full_name,
+                "email": email,
+                "password": password,
+                "otp": otp,
+                **extra,
+            },
+        )
 
     def _headers(self, email: str, password: str) -> dict[str, str]:
         res = self.client.post("/api/v1/auth/login", json={"email": email, "password": password})
@@ -141,34 +170,42 @@ class Phase6PortalsTestCase(unittest.TestCase):
         self.assertNotIn("agreement_id", pub_list[0])
         self.assertEqual(self.client.get(f"/api/v1/public/jobs/{priv_job['id']}").status_code, 404)
 
-        # Candidate self-registration & duplicate guard
-        reg_res = self.client.post(
-            "/api/v1/portal/candidate/register",
-            json={
-                "full_name": "Sokha Dev",
-                "email": "sokha@example.com",
-                "password": "Password123!",
-                "skills": ["Python"],
-            },
+        # Registration requires valid OTP (missing/invalid OTP is rejected)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/portal/candidate/register",
+                json={
+                    "full_name": "Sokha Dev",
+                    "email": "sokha@example.com",
+                    "password": "Password123!",
+                    "skills": ["Python"],
+                },
+            ).status_code,
+            400,
+        )
+
+        # Candidate self-registration with OTP confirmation & duplicate guard
+        reg_res = self._register_candidate_with_otp(
+            "Sokha Dev",
+            "sokha@example.com",
+            "Password123!",
+            skills=["Python"],
         )
         self.assertEqual(reg_res.status_code, 201)
         cand_hdrs = {"Authorization": f"Bearer {reg_res.get_json()['access_token']}"}
         self.assertEqual(
             self.client.post(
                 "/api/v1/portal/candidate/register",
-                json={"full_name": "Dup", "email": "sokha@example.com", "password": "Password123!"},
+                json={"full_name": "Dup", "email": "sokha@example.com", "password": "Password123!", "otp": "123456"},
             ).status_code,
             409,
         )
 
         # Second candidate for cross-candidate isolation
-        reg_b = self.client.post(
-            "/api/v1/portal/candidate/register",
-            json={
-                "full_name": "Other Cand",
-                "email": "other.cand@example.com",
-                "password": "Password123!",
-            },
+        reg_b = self._register_candidate_with_otp(
+            "Other Cand",
+            "other.cand@example.com",
+            "Password123!",
         )
         cand_b_hdrs = {"Authorization": f"Bearer {reg_b.get_json()['access_token']}"}
 
