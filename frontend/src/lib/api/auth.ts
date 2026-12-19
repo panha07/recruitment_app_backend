@@ -109,10 +109,25 @@ export async function removeUserAvatar(): Promise<{ avatar_url: string; user: Au
   return res;
 }
 
+export function requestRegisterOtp(
+  email: string,
+  full_name = ""
+): Promise<{
+  message: string;
+  expires_in_seconds: number;
+  resend_cooldown_seconds: number;
+}> {
+  return apiFetch("/auth/request-register-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, full_name }),
+  });
+}
+
 export async function registerCandidate(payload: {
   full_name: string;
   email: string;
   password: string;
+  otp: string;
   phone?: string;
 }): Promise<{ user: AuthUser }> {
   const data = await apiFetch<{
