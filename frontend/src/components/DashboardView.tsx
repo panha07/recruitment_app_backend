@@ -42,7 +42,7 @@ import { DateTimePicker } from "./DateTimePicker";
 import { SearchableSelect } from "./SearchableSelect";
 import { DashboardSkeleton } from "./Skeleton";
 
-type MetricTab = "revenue" | "placements" | "guarantees";
+type MetricTab = "revenue" | "placements";
 type ScheduleTab = "today" | "tomorrow" | "tasks";
 export type DashboardPeriod = DatePeriod;
 
@@ -201,17 +201,10 @@ export function DashboardView({
       if (metricTab === "revenue") {
         return { label, a: item.billed, b: item.collected };
       }
-      if (metricTab === "placements") {
-        return {
-          label,
-          a: Math.max(3, Math.round(item.billed / 3100)),
-          b: Math.max(2, Math.round(item.collected / 3600)),
-        };
-      }
       return {
         label,
-        a: Math.max(2, Math.round((item.billed - item.collected) / 450) + 6),
-        b: Math.max(1, Math.round(item.collected / 4200)),
+        a: Math.max(3, Math.round(item.billed / 3100)),
+        b: Math.max(2, Math.round(item.collected / 3600)),
       };
     });
   }, [metricTab, monthly_revenue, rangeMonths]);
@@ -370,8 +363,8 @@ export function DashboardView({
             <span className="daysum">
               <span>{kpis.open_vacancies} open vacancies</span>
               <i aria-hidden="true" />
-              <button type="button" onClick={() => onNavigate("finance")}>
-                {kpis.active_guarantees} active guarantees
+              <button type="button" onClick={() => onNavigate("candidates")}>
+                {kpis.total_candidates} active candidates
               </button>
               <i aria-hidden="true" />
               <button type="button" onClick={() => onNavigate("interviews")}>
@@ -587,7 +580,7 @@ export function DashboardView({
                   className="kpi__value--big"
                 />
                 <small className="muted">
-                  {kpis.active_guarantees} active guarantees tracked
+                  {conversion_rates.offer_acceptance_pct.toFixed(0)}% offer acceptance rate
                 </small>
               </div>
 
@@ -665,14 +658,6 @@ export function DashboardView({
                     <i style={{ background: "var(--leaf-ink)" }} />
                     Placements
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={metricTab === "guarantees"}
-                    onClick={() => setMetricTab("guarantees")}
-                  >
-                    <i style={{ background: "var(--clay-ink)" }} />
-                    Outstanding Gap
-                  </button>
                 </div>
               </div>
 
@@ -703,9 +688,7 @@ export function DashboardView({
               seriesLabels={
                 metricTab === "revenue"
                   ? ["Billed", "Paid"]
-                  : metricTab === "placements"
-                  ? ["Placed", "Target"]
-                  : ["Open", "Cleared"]
+                  : ["Placed", "Target"]
               }
             />
           </section>
@@ -777,17 +760,17 @@ export function DashboardView({
               <div
                 className="att__part"
                 style={{
-                  flexGrow: Math.max(0.22, kpis.total_commissions / billedTotal),
+                  flexGrow: Math.max(0.22, kpis.total_expenses / billedTotal),
                 }}
               >
-                <small>Commissions:</small>
-                <b>{formatDashMoney(kpis.total_commissions)}</b>
+                <small>Expenses:</small>
+                <b>{formatDashMoney(kpis.total_expenses)}</b>
                 <StackBar
-                  label="Staff commissions"
+                  label="Agency expenses"
                   parts={[
                     {
-                      label: "Commissions",
-                      value: kpis.total_commissions,
+                      label: "Expenses",
+                      value: kpis.total_expenses,
                       color: "var(--leaf)",
                     },
                   ]}
@@ -1063,7 +1046,7 @@ export function DashboardView({
               <div className="modal__head">
                 <div>
                   <h2>Add task to schedule</h2>
-                  <p>Track recruiter follow-ups, CV reviews, or guarantee checks.</p>
+                  <p>Track recruiter follow-ups, CV reviews, or client check-ins.</p>
                 </div>
                 <button
                   type="button"

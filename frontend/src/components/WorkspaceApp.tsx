@@ -93,14 +93,14 @@ function SectionPlaceholder({
       ],
     },
     finance: {
-      title: "Finance, Guarantees & Commissions",
+      title: "Finance, Billing & Expenses",
       subtitle:
-        "Track invoices, partial payments, replacement guarantees, claims, and recruiter payouts.",
+        "Track invoices, payment receipts, credit refunds, and agency expenses linked to clients & candidates.",
       icon: <Wallet size={22} strokeWidth={1.7} />,
       endpoints: [
         "GET /api/v1/invoices",
-        "GET /api/v1/guarantees",
-        "GET /api/v1/commissions",
+        "GET /api/v1/payments",
+        "GET /api/v1/expenses",
       ],
     },
     settings: {

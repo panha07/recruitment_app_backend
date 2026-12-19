@@ -464,7 +464,7 @@ export function IssueRefundDrawer({
             required
             value={refReason}
             onChange={(e) => setRefReason(e.target.value)}
-            placeholder="Guarantee refund, fee adjustment, or cancellation credit..."
+            placeholder="Fee adjustment, overpayment refund, or cancellation credit..."
           />
         </label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

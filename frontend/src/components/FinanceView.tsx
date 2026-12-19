@@ -9,23 +9,18 @@ import {
   Plus,
   Receipt,
   RotateCcw,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import {
   AgreementItem,
   CandidateItem,
   ClientItem,
-  CommissionItem,
   CreditNoteItem,
   ExpenseItem,
-  GuaranteeItem,
   InvoiceItem,
   PaymentReceiptItem,
   PlacementItem,
-  approveCommission,
   approveInvoice,
-  completeGuarantee,
   createCreditNote,
   createExpense,
   createInvoice,
@@ -33,15 +28,11 @@ import {
   fetchAgreements,
   fetchCandidates,
   fetchClients,
-  fetchCommissions,
   fetchCreditNotes,
   fetchExpenses,
-  fetchGuarantees,
   fetchInvoices,
   fetchPayments,
   fetchPlacements,
-  markCommissionPayable,
-  payCommission,
   recordInvoicePayment,
   voidInvoice,
 } from "@/lib/api";
@@ -59,7 +50,7 @@ import {
 } from "./finance/FinanceDrawers";
 import { SearchableSelect } from "./SearchableSelect";
 
-type FinanceTab = "invoices" | "receipts" | "refunds" | "expenses" | "guarantees" | "commissions";
+type FinanceTab = "invoices" | "receipts" | "refunds" | "expenses";
 
 const FINANCE_STATUS_PILLS: Record<string, string> = {
   paid: "pill--good",
@@ -117,8 +108,6 @@ export function FinanceView({
   const [receipts, setReceipts] = useState<PaymentReceiptItem[]>([]);
   const [refunds, setRefunds] = useState<CreditNoteItem[]>([]);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
-  const [guarantees, setGuarantees] = useState<GuaranteeItem[]>([]);
-  const [commissions, setCommissions] = useState<CommissionItem[]>([]);
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [candidates, setCandidates] = useState<CandidateItem[]>([]);
   const [agreements, setAgreements] = useState<AgreementItem[]>([]);
@@ -176,8 +165,6 @@ export function FinanceView({
         payRes,
         cnRes,
         expRes,
-        guarRes,
-        commRes,
         cliRes,
         candRes,
         agrRes,
@@ -187,8 +174,6 @@ export function FinanceView({
         fetchPayments().catch(() => ({ items: [] })),
         fetchCreditNotes().catch(() => ({ items: [] })),
         fetchExpenses().catch(() => ({ items: [] })),
-        fetchGuarantees().catch(() => ({ items: [] })),
-        fetchCommissions().catch(() => ({ items: [] })),
         fetchClients().catch(() => ({ items: [] })),
         fetchCandidates().catch(() => ({ items: [] })),
         fetchAgreements().catch(() => ({ items: [] })),
@@ -198,8 +183,6 @@ export function FinanceView({
       setReceipts(payRes.items || []);
       setRefunds(cnRes.items || []);
       setExpenses(expRes.items || []);
-      setGuarantees(guarRes.items || []);
-      setCommissions(commRes.items || []);
       setClients(cliRes.items || []);
       setCandidates(candRes.items || []);
       setAgreements(agrRes.items || []);
@@ -222,10 +205,6 @@ export function FinanceView({
   const candidateNameMap = useMemo(
     () => new Map(candidates.map((c) => [c.id, c.full_name])),
     [candidates]
-  );
-  const placementMap = useMemo(
-    () => new Map(placements.map((p) => [p.id, p])),
-    [placements]
   );
   const invoiceMap = useMemo(
     () => new Map(invoices.map((i) => [i.id, i])),
@@ -361,57 +340,12 @@ export function FinanceView({
     [expenses, matchesParties, periodFilter, q, resolveCandidateName, resolveClientName, statusFilter]
   );
 
-  const filteredGuarantees = useMemo(
-    () =>
-      guarantees.filter((g) => {
-        const plc = placementMap.get(g.placement_id);
-        if (statusFilter !== "all" && g.status !== statusFilter) return false;
-        if (!matchesParties(plc?.client_id, plc?.candidate_id)) return false;
-        if (!matchesAnyDatePeriod([g.start_date, g.created_at], periodFilter)) return false;
-        if (!q) return true;
-        const cname = resolveClientName(plc?.client_id).toLowerCase();
-        const candName = resolveCandidateName(plc?.candidate_id).toLowerCase();
-        return (
-          String(g.placement_id).includes(q) ||
-          (plc?.placement_code || "").toLowerCase().includes(q) ||
-          cname.includes(q) ||
-          candName.includes(q) ||
-          g.status.toLowerCase().includes(q)
-        );
-      }),
-    [guarantees, matchesParties, periodFilter, placementMap, q, resolveCandidateName, resolveClientName, statusFilter]
-  );
-
-  const filteredCommissions = useMemo(
-    () =>
-      commissions.filter((c) => {
-        const plc = placementMap.get(c.placement_id);
-        if (statusFilter !== "all" && c.status !== statusFilter) return false;
-        if (!matchesParties(plc?.client_id, plc?.candidate_id)) return false;
-        if (!matchesAnyDatePeriod([c.paid_at, c.approved_at, c.created_at], periodFilter)) return false;
-        if (!q) return true;
-        const cname = resolveClientName(plc?.client_id).toLowerCase();
-        const candName = resolveCandidateName(plc?.candidate_id).toLowerCase();
-        return (
-          String(c.placement_id).includes(q) ||
-          (plc?.placement_code || "").toLowerCase().includes(q) ||
-          cname.includes(q) ||
-          candName.includes(q) ||
-          String(c.user_id).includes(q) ||
-          c.status.toLowerCase().includes(q)
-        );
-      }),
-    [commissions, matchesParties, periodFilter, placementMap, q, resolveCandidateName, resolveClientName, statusFilter]
-  );
-
   const statusOptions = useMemo(() => {
     const values = new Set<string>();
     if (tab === "invoices") invoices.forEach((i) => values.add(i.status));
     else if (tab === "receipts") receipts.forEach((r) => values.add(r.method));
     else if (tab === "refunds") refunds.forEach((r) => values.add(r.status));
-    else if (tab === "expenses") expenses.forEach((e) => values.add(e.category));
-    else if (tab === "guarantees") guarantees.forEach((g) => values.add(g.status));
-    else commissions.forEach((c) => values.add(c.status));
+    else expenses.forEach((e) => values.add(e.category));
     return [
       {
         value: "all",
@@ -429,15 +363,13 @@ export function FinanceView({
           label: formatLabel(val),
         })),
     ];
-  }, [commissions, expenses, guarantees, invoices, receipts, refunds, tab]);
+  }, [expenses, invoices, receipts, refunds, tab]);
 
   const resetKey = `${tab}|${search}|${statusFilter}|${clientFilter}|${candidateFilter}|${periodFilter}`;
   const invoicePagination = usePagination(filteredInvoices, { resetKey });
   const receiptPagination = usePagination(filteredReceipts, { resetKey });
   const refundPagination = usePagination(filteredRefunds, { resetKey });
   const expensePagination = usePagination(filteredExpenses, { resetKey });
-  const guaranteePagination = usePagination(filteredGuarantees, { resetKey });
-  const commissionPagination = usePagination(filteredCommissions, { resetKey });
 
   const activePagination =
     tab === "invoices"
@@ -446,11 +378,7 @@ export function FinanceView({
         ? receiptPagination
         : tab === "refunds"
           ? refundPagination
-          : tab === "expenses"
-            ? expensePagination
-            : tab === "guarantees"
-              ? guaranteePagination
-              : commissionPagination;
+          : expensePagination;
 
   const summary = useMemo(() => {
     const billed = filteredInvoices.reduce(
@@ -969,182 +897,6 @@ export function FinanceView({
     },
   ];
 
-  const guaranteeColumns: DataTableColumn<GuaranteeItem>[] = [
-    {
-      key: "id",
-      header: "Guarantee",
-      className: "td-main",
-      render: (g) => {
-        const plc = placementMap.get(g.placement_id);
-        return (
-          <div className="cell__text" style={{ gap: 2 }}>
-            <b>Guarantee #{g.id}</b>
-            <small>{plc?.placement_code || `Placement #${g.placement_id}`}</small>
-          </div>
-        );
-      },
-    },
-    {
-      key: "parties",
-      header: "Client & Candidate",
-      render: (g) => {
-        const plc = placementMap.get(g.placement_id);
-        return renderClientCandidate(plc?.client_id, plc?.candidate_id);
-      },
-    },
-    {
-      key: "window",
-      header: "Warranty Window",
-      render: (g) => `${g.start_date} → ${g.end_date}`,
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (g) => (
-        <span className={`pill ${FINANCE_STATUS_PILLS[g.status] || "pill--plain"}`}>
-          {formatLabel(g.status)}
-        </span>
-      ),
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      className: "td-actions",
-      render: (g) =>
-        g.status === "active" ? (
-          <div className="row-actions">
-            <button
-              type="button"
-              className="row-act-primary row-act-primary--approve"
-              disabled={busyId === `guar-${g.id}`}
-              onClick={() =>
-                void runAction(
-                  `guar-${g.id}`,
-                  async () => {
-                    await completeGuarantee(g.id);
-                  },
-                  "Guarantee completed"
-                )
-              }
-            >
-              <Check size={13} /> Complete
-            </button>
-          </div>
-        ) : null,
-    },
-  ];
-
-  const commissionColumns: DataTableColumn<CommissionItem>[] = [
-    {
-      key: "id",
-      header: "Commission",
-      className: "td-main",
-      render: (c) => {
-        const plc = placementMap.get(c.placement_id);
-        return (
-          <div className="cell__text" style={{ gap: 2 }}>
-            <b>{plc?.placement_code || `Placement #${c.placement_id}`}</b>
-            <small>
-              User #{c.user_id} · {c.rate_pct}% rate
-            </small>
-          </div>
-        );
-      },
-    },
-    {
-      key: "parties",
-      header: "Client & Candidate",
-      render: (c) => {
-        const plc = placementMap.get(c.placement_id);
-        return renderClientCandidate(plc?.client_id, plc?.candidate_id);
-      },
-    },
-    {
-      key: "amount",
-      header: "Payout",
-      render: (c) => (
-        <div className="cell__text" style={{ gap: 2 }}>
-          <b>{formatMoney(c.amount)}</b>
-          <small>Base {formatMoney(c.base_amount)}</small>
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (c) => (
-        <span className={`pill ${FINANCE_STATUS_PILLS[c.status] || "pill--plain"}`}>
-          {formatLabel(c.status)}
-        </span>
-      ),
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      className: "td-actions",
-      render: (c) => (
-        <div className="row-actions">
-          {c.status === "pending" && (
-            <button
-              type="button"
-              className="row-act-primary row-act-primary--submit"
-              disabled={busyId === `comm-${c.id}`}
-              onClick={() =>
-                void runAction(
-                  `comm-${c.id}`,
-                  async () => {
-                    await approveCommission(c.id);
-                  },
-                  "Commission approved"
-                )
-              }
-            >
-              Approve
-            </button>
-          )}
-          {c.status === "approved" && (
-            <button
-              type="button"
-              className="row-act-primary"
-              disabled={busyId === `comm-${c.id}`}
-              onClick={() =>
-                void runAction(
-                  `comm-${c.id}`,
-                  async () => {
-                    await markCommissionPayable(c.id);
-                  },
-                  "Marked payable"
-                )
-              }
-            >
-              Mark payable
-            </button>
-          )}
-          {c.status === "payable" && (
-            <button
-              type="button"
-              className="row-act-primary row-act-primary--approve"
-              disabled={busyId === `comm-${c.id}`}
-              onClick={() =>
-                void runAction(
-                  `comm-${c.id}`,
-                  async () => {
-                    await payCommission(c.id);
-                  },
-                  "Commission paid"
-                )
-              }
-            >
-              Pay
-            </button>
-          )}
-        </div>
-      ),
-    },
-  ];
-
   const primaryAction = !isLiveConnected ? (
     <button type="button" className="btn btn--primary" onClick={onOpenAuth}>
       Connect API
@@ -1205,7 +957,7 @@ export function FinanceView({
           <Wallet size={24} />
           <b>Connect to manage finance records</b>
           <span className="muted">
-            Sign in to manage invoices, receipts, refunds, expenses, guarantees, and commissions.
+            Sign in to manage invoices, receipts, refunds, and expenses.
           </span>
           <button type="button" className="btn btn--primary" onClick={onOpenAuth}>
             Sign in
@@ -1226,8 +978,6 @@ export function FinanceView({
               { value: "receipts", label: "Receipts", count: filteredReceipts.length },
               { value: "refunds", label: "Refunds", count: filteredRefunds.length },
               { value: "expenses", label: "Expenses", count: filteredExpenses.length },
-              { value: "guarantees", label: "Guarantees", count: filteredGuarantees.length },
-              { value: "commissions", label: "Commissions", count: filteredCommissions.length },
             ]}
           />
 
@@ -1374,7 +1124,7 @@ export function FinanceView({
                   />
                 }
               />
-            ) : tab === "expenses" ? (
+            ) : (
               <DataTable
                 columns={expenseColumns}
                 rows={expensePagination.pagedItems}
@@ -1390,34 +1140,6 @@ export function FinanceView({
                         <Plus size={14} /> Record expense
                       </button>
                     }
-                  />
-                }
-              />
-            ) : tab === "guarantees" ? (
-              <DataTable
-                columns={guaranteeColumns}
-                rows={guaranteePagination.pagedItems}
-                rowKey={(g) => g.id}
-                emptyMessage={
-                  <EmptyState
-                    variant="table"
-                    icon={<ShieldCheck size={20} strokeWidth={1.8} />}
-                    title="No guarantees match these filters"
-                    description="Try switching the time period, party, or status filter."
-                  />
-                }
-              />
-            ) : (
-              <DataTable
-                columns={commissionColumns}
-                rows={commissionPagination.pagedItems}
-                rowKey={(c) => c.id}
-                emptyMessage={
-                  <EmptyState
-                    variant="table"
-                    icon={<Wallet size={20} strokeWidth={1.8} />}
-                    title="No commissions match these filters"
-                    description="Try switching the time period, party, or status filter."
                   />
                 }
               />

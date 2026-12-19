@@ -85,8 +85,8 @@ export function CommandFinder({
       {
         id: "nav-finance",
         group: "Workspace",
-        title: "Invoices, Guarantees & Commissions",
-        sub: "Replacement claims, partial payments & staff payout tracking",
+        title: "Finance, Invoices & Expenses",
+        sub: "Client invoices, payment receipts, credit refunds & expenses",
         icon: "finance",
         action: () => {
           onNavigate("finance");

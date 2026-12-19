@@ -77,42 +77,6 @@ export interface PlacementItem {
   status: string;
 }
 
-export interface GuaranteeClaimItem {
-  id: number;
-  guarantee_id: number;
-  claim_type: string;
-  reason: string;
-  status: string;
-  created_at?: string;
-}
-
-export interface GuaranteeItem {
-  id: number;
-  placement_id: number;
-  start_date: string;
-  end_date: string;
-  status: string;
-  completed_at: string | null;
-  claims?: GuaranteeClaimItem[];
-  created_at?: string;
-  updated_at?: string;
-}
-
-export interface CommissionItem {
-  id: number;
-  placement_id: number;
-  user_id: number;
-  rule_id: number | null;
-  rate_pct: number;
-  base_amount: number;
-  amount: number;
-  status: string;
-  approved_at: string | null;
-  paid_at: string | null;
-  created_at?: string;
-  updated_at?: string;
-}
-
 export interface ExpenseItem {
   id: number;
   category: string;
@@ -201,38 +165,6 @@ export async function createCreditNote(payload: {
 
 export async function fetchPlacements(): Promise<{ items: PlacementItem[] }> {
   return apiFetch<{ items: PlacementItem[] }>("/placements");
-}
-
-export async function fetchGuarantees(): Promise<{ items: GuaranteeItem[] }> {
-  return apiFetch<{ items: GuaranteeItem[] }>("/guarantees");
-}
-
-export async function completeGuarantee(guaranteeId: number): Promise<GuaranteeItem> {
-  return apiFetch<GuaranteeItem>(`/guarantees/${guaranteeId}/complete`, {
-    method: "POST",
-  });
-}
-
-export async function fetchCommissions(): Promise<{ items: CommissionItem[] }> {
-  return apiFetch<{ items: CommissionItem[] }>("/commissions");
-}
-
-export async function approveCommission(commissionId: number): Promise<CommissionItem> {
-  return apiFetch<CommissionItem>(`/commissions/${commissionId}/approve`, {
-    method: "POST",
-  });
-}
-
-export async function markCommissionPayable(commissionId: number): Promise<CommissionItem> {
-  return apiFetch<CommissionItem>(`/commissions/${commissionId}/mark-payable`, {
-    method: "POST",
-  });
-}
-
-export async function payCommission(commissionId: number): Promise<CommissionItem> {
-  return apiFetch<CommissionItem>(`/commissions/${commissionId}/pay`, {
-    method: "POST",
-  });
 }
 
 export async function fetchExpenses(): Promise<{ items: ExpenseItem[] }> {

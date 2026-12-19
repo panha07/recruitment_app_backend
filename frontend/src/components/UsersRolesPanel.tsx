@@ -79,10 +79,9 @@ const RESOURCE_CATALOG: Array<{
   { resource: "applications", label: "ATS Applications", hint: "Move applications across recruiting stages" },
   { resource: "interviews", label: "Interviews", hint: "Schedule interviews and collect interviewer feedback" },
   { resource: "offers", label: "Job Offers", hint: "Draft, approve, and track candidate job offers" },
-  { resource: "placements", label: "Placements", hint: "Confirm hires, start dates & replacement guarantees" },
+  { resource: "placements", label: "Placements", hint: "Confirm hires and candidate start dates" },
   { resource: "invoices", label: "Invoices", hint: "Issue client invoices and monitor billing status" },
   { resource: "payments", label: "Payments", hint: "Record partial or full invoice settlements" },
-  { resource: "commissions", label: "Commissions", hint: "Calculate, approve & track recruiter payouts" },
   { resource: "reports", label: "Reports & Analytics", hint: "Access KPI dashboards, funnels & exports" },
 ];
 
