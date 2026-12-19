@@ -2,6 +2,7 @@
 
 from flask import Blueprint, abort, current_app, g, jsonify, request
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -252,6 +253,7 @@ def create_proposal(lead_id: int):
     lead = _get_lead_or_404(lead_id)
     dto = ProposalCreateDTO.from_request()
 
+    db.session.query(Lead).filter(Lead.id == lead.id).with_for_update().first()
     max_ver = (
         db.session.query(func.max(Proposal.version)).filter_by(lead_id=lead.id).scalar() or 0
     )
@@ -288,7 +290,7 @@ def list_clients():
     if status:
         query = query.filter_by(status=status)
 
-    clients = query.order_by(Client.id.desc()).all()
+    clients = query.options(selectinload(Client.contacts)).order_by(Client.id.desc()).all()
     return jsonify({"items": [c.to_dict() for c in clients]}), 200
 
 

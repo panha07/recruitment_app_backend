@@ -1,6 +1,5 @@
 """Selection & Placement business logic: interviews, versioned offers, fee calculation, placements."""
 
-from datetime import datetime, timezone
 from typing import Any
 
 from flask import abort

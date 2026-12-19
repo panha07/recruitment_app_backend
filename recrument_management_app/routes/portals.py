@@ -2,8 +2,10 @@
 
 from datetime import datetime, timezone
 import json
+from math import ceil
 
-from flask import Blueprint, abort, g, jsonify, request
+from flask import Blueprint, abort, g, jsonify, make_response, request
+from sqlalchemy import func, or_
 
 from recrument_management_app.dtos.base import apply_dto_updates, parse_iso_date
 from recrument_management_app.dtos.portals import (
@@ -25,7 +27,7 @@ from recrument_management_app.dtos.selection import (
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Agreement, Client
 from recrument_management_app.models.finance import Guarantee, GuaranteeClaim, Invoice
-from recrument_management_app.models.foundation import Organization, Role, User
+from recrument_management_app.models.foundation import User
 from recrument_management_app.models.recruitment import (
     Application,
     ApplicationHistory,
@@ -36,9 +38,15 @@ from recrument_management_app.models.recruitment import (
 from recrument_management_app.models.selection import Interview, InterviewFeedback, Offer, Placement
 from recrument_management_app.security.rbac import require_portal
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.auth_service import issue_auth_tokens
+from recrument_management_app.services.auth_service import (
+    attach_refresh_cookie,
+    issue_auth_tokens,
+)
 from recrument_management_app.services.crm_service import generate_code
-from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.events import (
+    emit_domain_event,
+    flush_deferred_domain_effects,
+)
 from recrument_management_app.services.finance_service import create_guarantee_claim
 from recrument_management_app.services.email_service import dispatch_contact_inquiry
 from recrument_management_app.services.password_reset_service import (
@@ -46,8 +54,10 @@ from recrument_management_app.services.password_reset_service import (
     verify_registration_otp,
 )
 from recrument_management_app.services.recruitment_service import (
+    create_candidate_portal_account,
     find_duplicate_candidates,
     normalize_phone,
+    resolve_job_by_ref,
     resolve_job_location,
     transition_application_stage,
 )
@@ -63,22 +73,131 @@ portals_bp = Blueprint("portals", __name__)
 # --- Public Job Listings ---
 
 
-@portals_bp.get("/public/jobs")
-def list_public_jobs():
-    query = Job.query.filter(
-        Job.is_public.is_(True),
-        Job.deleted_at.is_(None),
-        Job.status.in_(("open", "in_progress", "partially_filled")),
+_PUBLIC_OPEN_JOB_STATUSES = ("open", "in_progress", "partially_filled")
+
+
+def _build_public_job_facets(base_query) -> dict:
+    """Compute department and employment-type facet counts for public open jobs."""
+    dept_rows = (
+        base_query.with_entities(Job.department, func.count(Job.id))
+        .filter(Job.department != "")
+        .group_by(Job.department)
+        .all()
     )
+    emp_rows = (
+        base_query.with_entities(Job.employment_type, func.count(Job.id))
+        .group_by(Job.employment_type)
+        .all()
+    )
+    return {
+        "total_open": base_query.count(),
+        "departments": {dept: count for dept, count in dept_rows if dept},
+        "employment_types": {emp: count for emp, count in emp_rows if emp},
+    }
+
+
+def _apply_public_job_filters(query):
+    """Apply public career portal query-parameter filters to a Job query."""
     location = request.args.get("location")
     if location:
         query = query.filter(Job.location.ilike(f"%{location.strip()}%"))
     for arg, col in (("province_city", Job.province_city), ("district", Job.district)):
         val = request.args.get(arg)
-        if val:
+        if val and val.strip().lower() != "all":
             query = query.filter(col.ilike(f"%{val.strip()}%"))
-    jobs = query.order_by(Job.id.desc()).all()
-    return jsonify({"items": [PublicJobDTO.from_model(j) for j in jobs]}), 200
+
+    for arg, col in (
+        ("department", Job.department),
+        ("employment_type", Job.employment_type),
+    ):
+        val = (request.args.get(arg) or "").strip()
+        if val and val.lower() != "all":
+            query = query.filter(col == val)
+
+    exp_band = (request.args.get("exp_band") or "").strip()
+    if exp_band == "0-2":
+        query = query.filter(Job.experience_years <= 2)
+    elif exp_band == "3-5":
+        query = query.filter(Job.experience_years >= 3, Job.experience_years <= 5)
+    elif exp_band == "5+":
+        query = query.filter(Job.experience_years >= 5)
+
+    min_salary_raw = (request.args.get("min_salary") or "").strip()
+    if min_salary_raw:
+        try:
+            min_sal = float(min_salary_raw)
+        except ValueError:
+            abort(400, description="min_salary must be a number.")
+        if min_sal > 0:
+            query = query.filter(func.coalesce(Job.salary_max, Job.salary_min, 0) >= min_sal)
+
+    search_q = (request.args.get("q") or "").strip()
+    if search_q:
+        pattern = f"%{search_q}%"
+        query = query.filter(
+            or_(
+                Job.title.ilike(pattern),
+                Job.job_code.ilike(pattern),
+                Job.department.ilike(pattern),
+                Job.province_city.ilike(pattern),
+                Job.district.ilike(pattern),
+                Job.location.ilike(pattern),
+                Job.description.ilike(pattern),
+            )
+        )
+    return query
+
+
+def _apply_public_job_sort(query):
+    """Apply the requested sort order to a public Job query."""
+    sort_key = (request.args.get("sort") or "newest").strip().lower()
+    if sort_key == "salary":
+        return query.order_by(func.coalesce(Job.salary_max, Job.salary_min, 0).desc(), Job.id.desc())
+    if sort_key == "experience":
+        return query.order_by(Job.experience_years.asc(), Job.id.desc())
+    if sort_key == "deadline":
+        return query.order_by(Job.deadline.asc().nullslast(), Job.id.desc())
+    return query.order_by(Job.id.desc())
+
+
+@portals_bp.get("/public/jobs")
+def list_public_jobs():
+    base_query = Job.query.filter(
+        Job.is_public.is_(True),
+        Job.deleted_at.is_(None),
+        Job.status.in_(_PUBLIC_OPEN_JOB_STATUSES),
+    )
+    facets_payload = (
+        _build_public_job_facets(base_query)
+        if request.args.get("include_facets") in ("1", "true")
+        else None
+    )
+
+    query = _apply_public_job_sort(_apply_public_job_filters(base_query))
+    total = query.count()
+    page_raw = request.args.get("page")
+    page_size_raw = request.args.get("page_size")
+    if page_raw is not None or page_size_raw is not None:
+        try:
+            page = max(1, int(page_raw or 1))
+            page_size = min(100, max(1, int(page_size_raw or 20)))
+        except ValueError:
+            abort(400, description="page and page_size must be positive integers.")
+        jobs = query.offset((page - 1) * page_size).limit(page_size).all()
+        payload = {
+            "items": [PublicJobDTO.from_model(j) for j in jobs],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "pages": max(1, ceil(total / page_size)) if total else 1,
+        }
+    else:
+        jobs = query.all()
+        payload = {"items": [PublicJobDTO.from_model(j) for j in jobs], "total": total}
+
+    if facets_payload is not None:
+        payload["facets"] = facets_payload
+    return jsonify(payload), 200
 
 
 @portals_bp.post("/public/contact")
@@ -171,51 +290,54 @@ def _parse_skills_field(raw_val) -> list[str]:
     return []
 
 
-@portals_bp.get("/public/jobs/<int:job_id>")
-def get_public_job(job_id: int):
-    job = Job.query.filter(
-        Job.id == job_id,
-        Job.is_public.is_(True),
-        Job.deleted_at.is_(None),
-        Job.status.in_(("open", "in_progress", "partially_filled")),
-    ).first()
+def _get_public_open_job(job_ref: int | str) -> Job | None:
+    job = resolve_job_by_ref(job_ref)
+    if (
+        job is None
+        or not job.is_public
+        or job.status not in ("open", "in_progress", "partially_filled")
+    ):
+        return None
+    return job
+
+
+@portals_bp.get("/public/jobs/<job_id>")
+def get_public_job(job_id: str):
+    job = _get_public_open_job(job_id)
     if job is None:
         abort(404, description="Public job not found.")
     return jsonify(PublicJobDTO.from_model(job)), 200
 
 
-@portals_bp.post("/public/jobs/<int:job_id>/apply")
-def public_apply_to_job(job_id: int):
-    """One-step public website job application with optional CV upload & candidate portal enrollment."""
-    job = Job.query.filter(
-        Job.id == job_id,
-        Job.is_public.is_(True),
-        Job.deleted_at.is_(None),
-        Job.status.in_(("open", "in_progress", "partially_filled")),
-    ).first()
-    if job is None:
-        abort(404, description="Public open job not found.")
-
+def _parse_public_apply_payload() -> dict:
+    """Validate and normalize the multipart or JSON payload for public job apply."""
     payload = request.form if request.files or request.form else (request.get_json(silent=True) or {})
-    full_name = str(payload.get("full_name") or "").strip()
     email = str(payload.get("email") or "").strip().lower()
-    password = str(payload.get("password") or "")
-    phone = str(payload.get("phone") or "").strip()
-    location = str(payload.get("location") or "").strip()
-    current_position = str(payload.get("current_position") or "").strip()
-    notes = str(payload.get("notes") or "").strip()
+    if not email or "@" not in email:
+        abort(400, description="A valid email address is required.")
+
     try:
         experience_years = max(0, int(payload.get("experience_years") or 0))
     except (TypeError, ValueError):
         abort(400, description="experience_years must be a non-negative integer.")
-    skills = _parse_skills_field(payload.get("skills"))
 
-    if not email or "@" not in email:
-        abort(400, description="A valid email address is required.")
+    phone = str(payload.get("phone") or "").strip()
+    return {
+        "full_name": str(payload.get("full_name") or "").strip(),
+        "email": email,
+        "password": str(payload.get("password") or ""),
+        "norm_phone": normalize_phone(phone) if phone else "",
+        "location": str(payload.get("location") or "").strip(),
+        "current_position": str(payload.get("current_position") or "").strip(),
+        "notes": str(payload.get("notes") or "").strip(),
+        "experience_years": experience_years,
+        "skills": _parse_skills_field(payload.get("skills")),
+    }
 
-    norm_phone = normalize_phone(phone) if phone else ""
-    existing_user = User.query.filter_by(email=email).first()
 
+def _resolve_or_create_public_applicant(data: dict) -> tuple[Candidate, User]:
+    """Authenticate an existing candidate portal account or register a new one."""
+    existing_user = User.query.filter_by(email=data["email"]).first()
     if existing_user is not None:
         if (
             existing_user.is_deleted
@@ -224,103 +346,97 @@ def public_apply_to_job(job_id: int):
             or existing_user.candidate_id is None
         ):
             abort(409, description="This email belongs to another account type. Please use another email.")
-        if not password or not existing_user.check_password(password):
+        if not data["password"] or not existing_user.check_password(data["password"]):
             abort(
                 409,
                 description="This email is already registered. Enter your account password or sign in first to apply.",
             )
-        user = existing_user
-        candidate = db.session.get(Candidate, user.candidate_id)
+        candidate = db.session.get(Candidate, existing_user.candidate_id)
         if candidate is None or candidate.is_deleted:
             abort(404, description="Candidate profile not found.")
-        if full_name:
-            candidate.full_name = full_name
-        if norm_phone:
-            candidate.phone = norm_phone
-        if location:
-            candidate.location = location
-        if current_position:
-            candidate.current_position = current_position
-        if experience_years:
-            candidate.experience_years = experience_years
-        if skills:
-            candidate.skills_json = skills
-    else:
-        if not full_name:
-            abort(400, description="Full name is required.")
-        if len(password) < 6:
-            abort(400, description="Password must be at least 6 characters so you can track your application.")
-        if find_duplicate_candidates(email, norm_phone):
-            abort(409, description="A candidate profile with this email or phone already exists. Please sign in.")
 
-        org = Organization.query.first()
-        role = Role.query.filter_by(name="candidate_portal").first()
-        if org is None or role is None:
-            abort(500, description="System baseline roles/organization are not initialized.")
+        for field, attr in (
+            ("full_name", "full_name"),
+            ("norm_phone", "phone"),
+            ("location", "location"),
+            ("current_position", "current_position"),
+            ("experience_years", "experience_years"),
+            ("skills", "skills_json"),
+        ):
+            if data[field]:
+                setattr(candidate, attr, data[field])
+        return candidate, existing_user
 
-        candidate = Candidate(
-            code=generate_code(Candidate, "CAN"),
-            full_name=full_name,
-            email=email,
-            phone=norm_phone,
-            location=location,
-            current_position=current_position,
-            experience_years=experience_years,
-            skills_json=skills,
-            source="WEBSITE",
-            consent_given=True,
-            consent_at=datetime.now(timezone.utc),
-            status="active",
-        )
-        db.session.add(candidate)
-        db.session.flush()
+    if not data["full_name"]:
+        abort(400, description="Full name is required.")
+    if len(data["password"]) < 6:
+        abort(400, description="Password must be at least 6 characters so you can track your application.")
+    if find_duplicate_candidates(data["email"], data["norm_phone"]):
+        abort(409, description="A candidate profile with this email or phone already exists. Please sign in.")
 
-        user = User(
-            organization_id=org.id,
-            role_id=role.id,
-            email=email,
-            full_name=full_name,
-            portal_type="candidate",
-            candidate_id=candidate.id,
-            is_active=True,
-        )
-        user.set_password(password)
-        db.session.add(user)
-        db.session.flush()
-        record_audit_log("candidate", "website_register", candidate.id, None, {"user_id": user.id})
+    candidate, user = create_candidate_portal_account(
+        full_name=data["full_name"],
+        email=data["email"],
+        phone=data["norm_phone"],
+        password=data["password"],
+        source="WEBSITE",
+        consent_given=True,
+        location=data["location"],
+        current_position=data["current_position"],
+        experience_years=data["experience_years"],
+        skills=data["skills"],
+    )
+    record_audit_log("candidate", "website_register", candidate.id, None, {"user_id": user.id})
+    return candidate, user
 
-    uploaded_doc = None
+
+def _save_public_application_cv(candidate: Candidate, user_id: int) -> CandidateDocument | None:
+    """Persist an optional CV uploaded on the public application form."""
     uploaded_file = (
         request.files.get("file") or request.files.get("cv")
         if request.files
         else None
     )
-    if uploaded_file is not None and uploaded_file.filename:
-        filename, storage_key = save_uploaded_cv_file(
-            uploaded_file, candidate.id, candidate_name=candidate.full_name
-        )
-        uploaded_doc = CandidateDocument(
-            candidate_id=candidate.id,
-            doc_type="cv",
-            filename=filename,
-            storage_key=storage_key,
-            uploaded_by_id=user.id,
-        )
-        db.session.add(uploaded_doc)
-        db.session.flush()
+    if uploaded_file is None or not uploaded_file.filename:
+        return None
+    filename, storage_key = save_uploaded_cv_file(
+        uploaded_file, candidate.id, candidate_name=candidate.full_name
+    )
+    uploaded_doc = CandidateDocument(
+        candidate_id=candidate.id,
+        doc_type="cv",
+        filename=filename,
+        storage_key=storage_key,
+        uploaded_by_id=user_id,
+    )
+    db.session.add(uploaded_doc)
+    db.session.flush()
+    return uploaded_doc
 
+
+@portals_bp.post("/public/jobs/<job_id>/apply")
+def public_apply_to_job(job_id: str):
+    """One-step public website job application with optional CV upload & candidate portal enrollment."""
+    job = _get_public_open_job(job_id)
+    if job is None:
+        abort(404, description="Public open job not found.")
+
+    data = _parse_public_apply_payload()
+    candidate, user = _resolve_or_create_public_applicant(data)
+    uploaded_doc = _save_public_application_cv(candidate, user.id)
     app_record = _create_portal_application(
         job=job,
         candidate_id=candidate.id,
         actor_user_id=user.id,
-        notes=notes,
+        notes=data["notes"],
         history_note="Applied via public website form",
     )
 
     access_token, refresh_token = issue_auth_tokens(user)
     db.session.commit()
+    flush_deferred_domain_effects()
 
-    return (
+    resp = make_response(
         jsonify(
             {
                 "access_token": access_token,
@@ -333,6 +449,7 @@ def public_apply_to_job(job_id: int):
         ),
         201,
     )
+    return attach_refresh_cookie(resp, refresh_token)
 
 
 # --- Candidate Portal ---
@@ -351,46 +468,24 @@ def register_candidate_portal():
     validate_password_strength(dto.password)
     verify_registration_otp(dto.email, dto.otp, consume=True)
 
-    org = Organization.query.first()
-    role = Role.query.filter_by(name="candidate_portal").first()
-    if org is None or role is None:
-        abort(500, description="System baseline roles/organization are not initialized.")
-
-    candidate = Candidate(
-        code=generate_code(Candidate, "CAN"),
+    candidate, user = create_candidate_portal_account(
         full_name=dto.full_name,
         email=dto.email,
         phone=norm_phone,
+        password=dto.password,
+        source="CANDIDATE_PORTAL",
+        consent_given=dto.consent_given,
         location=dto.location,
         current_position=dto.current_position,
         experience_years=dto.experience_years,
-        skills_json=dto.skills,
-        source="CANDIDATE_PORTAL",
-        consent_given=dto.consent_given,
-        consent_at=datetime.now(timezone.utc) if dto.consent_given else None,
-        status="active",
+        skills=dto.skills,
     )
-    db.session.add(candidate)
-    db.session.flush()
-
-    user = User(
-        organization_id=org.id,
-        role_id=role.id,
-        email=dto.email,
-        full_name=dto.full_name,
-        portal_type="candidate",
-        candidate_id=candidate.id,
-        is_active=True,
-    )
-    user.set_password(dto.password)
-    db.session.add(user)
-    db.session.flush()
 
     access_token, refresh_token = issue_auth_tokens(user)
     record_audit_log("candidate", "portal_register", candidate.id, None, {"user_id": user.id})
     db.session.commit()
 
-    return (
+    resp = make_response(
         jsonify(
             {
                 "access_token": access_token,
@@ -401,6 +496,7 @@ def register_candidate_portal():
         ),
         201,
     )
+    return attach_refresh_cookie(resp, refresh_token)
 
 
 @portals_bp.get("/portal/candidate/profile")
@@ -526,13 +622,11 @@ def list_candidate_portal_applications():
 @require_portal("candidate")
 def apply_candidate_portal():
     dto = PortalApplyDTO.from_request()
+    job_ref = dto.job_uuid or dto.job_id
+    if job_ref is None:
+        abort(400, description="job_id or job_uuid is required.")
 
-    job = Job.query.filter(
-        Job.id == dto.job_id,
-        Job.is_public.is_(True),
-        Job.deleted_at.is_(None),
-        Job.status.in_(("open", "in_progress", "partially_filled")),
-    ).first()
+    job = _get_public_open_job(job_ref)
     if job is None:
         abort(404, description="Public open job not found.")
 
@@ -545,6 +639,7 @@ def apply_candidate_portal():
     )
 
     db.session.commit()
+    flush_deferred_domain_effects()
     return jsonify(CandidateApplicationDTO.from_model(app_record)), 201
 
 

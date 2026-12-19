@@ -571,20 +571,6 @@ OPENAPI_SPEC: dict = {
                     "is_active": {"type": "boolean", "default": True},
                 },
             },
-            "AiJobGenerateInput": {
-                "type": "object",
-                "required": ["title"],
-                "properties": {
-                    "title": {"type": "string", "example": "Senior Python Developer"},
-                    "department": {"type": "string", "example": "Information Technology"},
-                    "experience_years": {"type": "integer", "example": 3},
-                    "employment_type": {"type": "string", "example": "full_time"},
-                    "province_city": {"type": "string", "example": "Phnom Penh"},
-                    "key_skills": {"type": "array", "items": {"type": "string"}, "example": ["Python", "Flask", "SQL"]},
-                    "notes": {"type": "string"},
-                    "mode": {"type": "string", "example": "both"},
-                },
-            },
             "LeadCreate": {
                 "type": "object",
                 "required": ["company_name", "contact_name"],
@@ -755,6 +741,15 @@ OPENAPI_SPEC: dict = {
                 "responses": {
                     "200": {"description": "New access token"},
                     **_error_responses(401),
+                },
+            }
+        },
+        "/api/v1/auth/logout": {
+            "post": {
+                "tags": ["Auth"],
+                "summary": "Clear HttpOnly refresh token cookie on sign-out",
+                "responses": {
+                    "200": {"description": "Signed out"},
                 },
             }
         },
@@ -1147,6 +1142,14 @@ OPENAPI_SPEC: dict = {
                 "requestBody": _json_body("ClientCreate"),
                 "responses": {"201": {"description": "Client created"}, **_error_responses(400, 401, 403)},
             },
+        },
+        "/api/v1/clients/imagekit-auth": {
+            "get": {
+                "tags": ["CRM - Clients"],
+                "summary": "Generate short-lived ImageKit client upload signature",
+                "security": [{"bearerAuth": []}],
+                "responses": {"200": {"description": "ImageKit auth signature"}, **_error_responses(401, 403, 503)},
+            }
         },
         "/api/v1/clients/{client_id}": {
             "get": {
@@ -1901,8 +1904,16 @@ OPENAPI_SPEC: dict = {
         "/api/v1/public/jobs/{job_id}": {
             "get": {
                 "tags": ["Public Jobs"],
-                "summary": "View public open job detail",
-                "parameters": [_id_param("job_id")],
+                "summary": "View public open job detail (by ID or UUID)",
+                "parameters": [
+                    {
+                        "name": "job_id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                        "description": "Numeric job ID or 36-char UUID",
+                    }
+                ],
                 "responses": {"200": {"description": "Public job detail"}, **_error_responses(404)},
             }
         },
@@ -1910,7 +1921,15 @@ OPENAPI_SPEC: dict = {
             "post": {
                 "tags": ["Public Jobs"],
                 "summary": "Apply to a public job directly from the website with optional CV upload",
-                "parameters": [_id_param("job_id")],
+                "parameters": [
+                    {
+                        "name": "job_id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                        "description": "Numeric job ID or 36-char UUID",
+                    }
+                ],
                 "responses": {"201": {"description": "Applied and enrolled"}, **_error_responses(400, 404, 409)},
             }
         },
@@ -2198,6 +2217,13 @@ OPENAPI_SPEC: dict = {
                 "responses": {"200": {"description": "Trash items"}, **_error_responses(401, 403)},
             }
         },
+        "/api/v1/auth/telegram/config": {
+            "get": {
+                "tags": ["Telegram Integration"],
+                "summary": "Get public Telegram Login Widget bot configuration",
+                "responses": {"200": {"description": "Telegram login configuration"}},
+            }
+        },
         "/api/v1/auth/telegram/register": {
             "post": {
                 "tags": ["Telegram Integration"],
@@ -2284,48 +2310,6 @@ OPENAPI_SPEC: dict = {
                 "security": [{"bearerAuth": []}],
                 "parameters": [_id_param("delivery_id")],
                 "responses": {"200": {"description": "Retry result"}, **_error_responses(400, 401, 403, 404)},
-            }
-        },
-        "/api/v1/ai/jobs/generate": {
-            "post": {
-                "tags": ["AI Job Assistant"],
-                "summary": "Generate Job Description and/or Job Requirements with AI",
-                "security": [{"bearerAuth": []}],
-                "requestBody": _json_body("AiJobGenerateInput"),
-                "responses": {"200": {"description": "Generated job form content"}, **_error_responses(400, 401, 502, 503)},
-            }
-        },
-        "/api/v1/ai/jobs/parse-files": {
-            "post": {
-                "tags": ["AI Job Assistant"],
-                "summary": "Read uploaded JD and/or JR files (.pdf, .docx, .txt, .md) into Create Job form fields",
-                "security": [{"bearerAuth": []}],
-                "requestBody": {
-                    "required": True,
-                    "content": {
-                        "multipart/form-data": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "jd_file": {"type": "string", "format": "binary"},
-                                    "jr_file": {"type": "string", "format": "binary"},
-                                    "jd_text": {"type": "string"},
-                                    "jr_text": {"type": "string"},
-                                },
-                            }
-                        },
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "jd_text": {"type": "string"},
-                                    "jr_text": {"type": "string"},
-                                },
-                            }
-                        },
-                    },
-                },
-                "responses": {"200": {"description": "Parsed Create Job form fields"}, **_error_responses(400, 401, 502, 503)},
             }
         },
     },

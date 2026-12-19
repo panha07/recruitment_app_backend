@@ -133,10 +133,13 @@ class Phase1ComprehensiveTestCase(unittest.TestCase):
         bad_tok = self.client.get("/api/v1/auth/me", headers=self._auth_header("invalid.jwt.token"))
         self.assertEqual(bad_tok.status_code, 401)
 
-        # Valid login -> me -> refresh
+        # Valid login -> me -> refresh -> cookie refresh CSRF guard -> logout
         login_res = self._login("admin@agency.local", "Admin123!")
         self.assertEqual(login_res.status_code, 200)
         tokens = login_res.get_json()
+        set_cookie_header = login_res.headers.get("Set-Cookie", "")
+        self.assertIn("kindro_refresh_token=", set_cookie_header)
+        self.assertIn("HttpOnly", set_cookie_header)
 
         me_res = self.client.get("/api/v1/auth/me", headers=self._auth_header(tokens["access_token"]))
         self.assertEqual(me_res.status_code, 200)
@@ -147,24 +150,64 @@ class Phase1ComprehensiveTestCase(unittest.TestCase):
             "/api/v1/auth/refresh", headers=self._auth_header(tokens["refresh_token"])
         )
         self.assertEqual(refresh_res.status_code, 200)
-        self.assertIn("access_token", refresh_res.get_json())
+        refresh_payload = refresh_res.get_json()
+        self.assertIn("access_token", refresh_payload)
+        self.assertEqual(refresh_payload["user"]["email"], "admin@agency.local")
 
-        # Access token rejected on refresh endpoint
+        # Cookie-based refresh without X-Requested-With is rejected; with X-Requested-With succeeds
+        csrf_blocked = self.client.post("/api/v1/auth/refresh")
+        self.assertEqual(csrf_blocked.status_code, 401)
+        cookie_refresh = self.client.post(
+            "/api/v1/auth/refresh",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(cookie_refresh.status_code, 200)
+        self.assertIn("access_token", cookie_refresh.get_json())
+
+        # Logout clears cookie and subsequent cookie refresh fails
+        logout_res = self.client.post(
+            "/api/v1/auth/logout",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(logout_res.status_code, 200)
+        after_logout = self.client.post(
+            "/api/v1/auth/refresh",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(after_logout.status_code, 401)
+
+        refreshed_me = self.client.get(
+            "/api/v1/auth/me", headers=self._auth_header(refresh_payload["access_token"])
+        )
+        self.assertEqual(refreshed_me.status_code, 200)
+        self.assertEqual(refreshed_me.get_json()["user"]["role"], "admin")
+
+        # Access token rejected on refresh endpoint; refresh token rejected on protected resource
         wrong_type_refresh = self.client.post(
             "/api/v1/auth/refresh", headers=self._auth_header(tokens["access_token"])
         )
         self.assertIn(wrong_type_refresh.status_code, (401, 422))
+        wrong_type_me = self.client.get(
+            "/api/v1/auth/me", headers=self._auth_header(tokens["refresh_token"])
+        )
+        self.assertIn(wrong_type_me.status_code, (401, 422))
 
-        # Deactivated user with existing token is rejected on next request
-        rec_token = self._token("recruiter.a@agency.local", "Recruiter123!")
+        # Deactivated user with existing access & refresh tokens is rejected on next request
+        rec_tokens = self._login("recruiter.a@agency.local", "Recruiter123!").get_json()
         admin_headers = self._auth_header(tokens["access_token"])
         self.client.patch(
             f"/api/v1/users/{self.recruiter_a_id}",
             json={"is_active": False},
             headers=admin_headers,
         )
-        deactivated_me = self.client.get("/api/v1/auth/me", headers=self._auth_header(rec_token))
+        deactivated_me = self.client.get(
+            "/api/v1/auth/me", headers=self._auth_header(rec_tokens["access_token"])
+        )
         self.assertEqual(deactivated_me.status_code, 401)
+        deactivated_refresh = self.client.post(
+            "/api/v1/auth/refresh", headers=self._auth_header(rec_tokens["refresh_token"])
+        )
+        self.assertEqual(deactivated_refresh.status_code, 401)
 
     # --- Organization, Branches, Departments, Teams ---
 

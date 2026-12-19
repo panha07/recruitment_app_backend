@@ -29,7 +29,10 @@ from recrument_management_app.security.scopes import (
     scope_applications_query,
 )
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.events import (
+    emit_domain_event,
+    flush_deferred_domain_effects,
+)
 from recrument_management_app.services.recruitment_service import transition_application_stage
 from recrument_management_app.services.selection_service import (
     confirm_placement,
@@ -174,6 +177,7 @@ def create_interview():
         idempotency_key=f"interview-scheduled-{interview.id}",
     )
     db.session.commit()
+    flush_deferred_domain_effects()
     payload = interview.to_dict()
     notifications = getattr(g, "_last_interview_notifications", None)
     if notifications is not None:
@@ -287,6 +291,7 @@ def add_interview_feedback(interview_id: int):
         idempotency_key=f"interview-completed-{interview.id}",
     )
     db.session.commit()
+    flush_deferred_domain_effects()
     payload = interview.to_dict()
     notifications = getattr(g, "_last_interview_notifications", None)
     if notifications is not None:

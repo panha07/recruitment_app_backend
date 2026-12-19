@@ -5,7 +5,12 @@ from sqlalchemy import or_
 
 from recrument_management_app.extensions import db
 from recrument_management_app.models.crm import Client
-from recrument_management_app.models.recruitment import Application, Job, JobAssignment
+from recrument_management_app.models.recruitment import (
+    Application,
+    Candidate,
+    Job,
+    JobAssignment,
+)
 
 
 def check_job_access(job: Job) -> None:
@@ -66,3 +71,46 @@ def scope_applications_query(query):
             Application.job_id.in_(assigned_job_ids),
         )
     )
+
+
+def scope_candidates_query(query):
+    """Apply consistent RBAC record-level filtering to a Candidate query."""
+    if g.permission_scope not in ("assigned", "own"):
+        return query
+    role_name = g.current_user.role.name if g.current_user.role else ""
+    if role_name == "sales":
+        return (
+            query.join(Application, Application.candidate_id == Candidate.id)
+            .join(Job, Application.job_id == Job.id)
+            .join(Client, Job.client_id == Client.id)
+            .filter(Client.account_manager_id == g.current_user.id)
+            .distinct()
+        )
+    assigned_job_ids = db.session.query(JobAssignment.job_id).filter_by(
+        user_id=g.current_user.id
+    )
+    scoped_candidate_ids = (
+        db.session.query(Application.candidate_id)
+        .filter(
+            Application.deleted_at.is_(None),
+            or_(
+                Application.assigned_recruiter_id == g.current_user.id,
+                Application.job_id.in_(assigned_job_ids),
+            ),
+        )
+        .distinct()
+    )
+    return query.filter(
+        or_(
+            Candidate.created_by_id == g.current_user.id,
+            Candidate.id.in_(scoped_candidate_ids),
+        )
+    )
+
+
+def check_candidate_access(candidate: Candidate) -> None:
+    """Enforce consistent RBAC record scope on a Candidate record."""
+    if g.permission_scope not in ("assigned", "own"):
+        return
+    if scope_candidates_query(Candidate.query.filter(Candidate.id == candidate.id)).first() is None:
+        abort(403, description="Candidate is outside your assigned scope.")

@@ -15,13 +15,16 @@ from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.redis_client import get_redis_client, redis_key
 
 
-def _as_utc(dt: datetime | None) -> datetime | None:
+def as_utc(dt: datetime | None) -> datetime | None:
     """Normalize SQLite naive or Postgres aware datetimes to UTC."""
     if dt is None:
         return None
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+_as_utc = as_utc
 
 
 def get_client_ip() -> str:

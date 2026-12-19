@@ -572,6 +572,70 @@ class Phase3RecruitmentTestCase(unittest.TestCase):
             self.client.post(f"/api/v1/locations/{loc1['id']}/restore", headers=admin).status_code, 200
         )
 
+    def test_recruiter_candidate_scope_and_ai_routes_removed(self) -> None:
+        sales_a = self._headers("sales.a@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        rec_a = self._headers("recruiter.a@agency.local", "Recruiter123!")
+        rec_b = self._headers("recruiter.b@agency.local", "Recruiter123!")
+        admin = self._headers("admin@agency.local", "Admin123!")
+
+        # Removed AI endpoints return 404
+        self.assertEqual(
+            self.client.post("/api/v1/ai/jobs/generate", json={"title": "Eng"}, headers=admin).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post("/api/v1/ai/jobs/parse-files", json={"jd_text": "hi"}, headers=admin).status_code,
+            404,
+        )
+
+        # Restrict recruiter's candidates permissions to 'assigned' scope to verify scoping
+        from recrument_management_app.models.foundation import Permission, RolePermission
+
+        with self.app.app_context():
+            rec_role = Role.query.filter_by(name="recruiter").first()
+            cand_perm_ids = [p.id for p in Permission.query.filter_by(resource="candidates").all()]
+            for rp in RolePermission.query.filter(
+                RolePermission.role_id == rec_role.id,
+                RolePermission.permission_id.in_(cand_perm_ids),
+            ).all():
+                rp.scope = "assigned"
+            db.session.commit()
+
+        cli_id, agr_id = self._create_client_and_active_agreement(sales_a, manager, "Scope Co")
+        job = self.client.post(
+            "/api/v1/jobs",
+            json={"client_id": cli_id, "agreement_id": agr_id, "title": "Scoped Backend Dev"},
+            headers=sales_a,
+        ).get_json()
+        self.client.post(f"/api/v1/jobs/{job['id']}/submit", headers=sales_a)
+        self.client.post(f"/api/v1/jobs/{job['id']}/approve", headers=manager)
+        self.client.post(
+            f"/api/v1/jobs/{job['id']}/assignments",
+            json={"user_id": self.recruiter_a_id},
+            headers=manager,
+        )
+
+        cand = self.client.post(
+            "/api/v1/candidates",
+            json={"full_name": "Scoped Candidate", "email": "scoped.cand@example.com"},
+            headers=manager,
+        ).get_json()
+        self.client.post(
+            "/api/v1/applications",
+            json={"job_id": job["id"], "candidate_id": cand["id"]},
+            headers=manager,
+        )
+
+        # Assigned recruiter A sees the candidate; unassigned recruiter B does not
+        rec_a_items = self.client.get("/api/v1/candidates", headers=rec_a).get_json()["items"]
+        self.assertEqual([c["id"] for c in rec_a_items], [cand["id"]])
+        self.assertEqual(self.client.get(f"/api/v1/candidates/{cand['id']}", headers=rec_a).status_code, 200)
+
+        rec_b_items = self.client.get("/api/v1/candidates", headers=rec_b).get_json()["items"]
+        self.assertEqual(rec_b_items, [])
+        self.assertEqual(self.client.get(f"/api/v1/candidates/{cand['id']}", headers=rec_b).status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

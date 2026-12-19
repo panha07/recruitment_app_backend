@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
@@ -56,6 +57,13 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     __tablename__ = "jobs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uuid: Mapped[str] = mapped_column(
+        String(36),
+        unique=True,
+        nullable=False,
+        index=True,
+        default=lambda: str(uuid4()),
+    )
     job_code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False, index=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
     agreement_id: Mapped[int] = mapped_column(ForeignKey("agreements.id"), nullable=False)
@@ -103,6 +111,7 @@ class Job(TimestampMixin, SoftDeleteMixin, db.Model):
     def to_dict(self, include_assignments: bool = False) -> dict[str, Any]:
         data: dict[str, Any] = {
             "id": self.id,
+            "uuid": self.uuid,
             "job_code": self.job_code,
             "client_id": self.client_id,
             "agreement_id": self.agreement_id,

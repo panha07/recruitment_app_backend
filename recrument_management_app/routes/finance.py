@@ -308,7 +308,7 @@ def approve_invoice_route(invoice_id: int):
 @finance_bp.post("/invoices/<int:invoice_id>/payments")
 @require_permission("payments", "manage")
 def record_payment_route(invoice_id: int):
-    invoice = db.session.get(Invoice, invoice_id)
+    invoice = db.session.query(Invoice).filter(Invoice.id == invoice_id).with_for_update().first()
     if invoice is None:
         abort(404, description="Invoice not found.")
     dto = PaymentCreateDTO.from_request()

@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass
 from typing import Any, Callable
+from uuid import uuid4
 
 from flask import abort, has_request_context, request
 from sqlalchemy import inspect, or_, text
 
 from recrument_management_app.extensions import db
-from recrument_management_app.models.crm import Agreement, Client, ClientContact, Lead
+from recrument_management_app.models.crm import Agreement, Client, Lead
 from recrument_management_app.models.foundation import (
     Branch,
     Department,
@@ -519,6 +520,19 @@ def ensure_soft_delete_columns() -> None:
             db.session.execute(text("ALTER TABLE candidates ADD COLUMN avatar_url VARCHAR(500) DEFAULT '' NOT NULL"))
     if "jobs" in existing_tables:
         cols = {col["name"] for col in inspector.get_columns("jobs")}
+        if "uuid" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ADD COLUMN uuid VARCHAR(36)"))
+        missing_job_rows = db.session.execute(
+            text("SELECT id FROM jobs WHERE uuid IS NULL OR uuid = ''")
+        ).fetchall()
+        for (row_id,) in missing_job_rows:
+            db.session.execute(
+                text("UPDATE jobs SET uuid = :uuid_val WHERE id = :row_id"),
+                {"uuid_val": str(uuid4()), "row_id": row_id},
+            )
+        db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_jobs_uuid ON jobs (uuid)"))
+        if is_postgres and "uuid" not in cols:
+            db.session.execute(text("ALTER TABLE jobs ALTER COLUMN uuid SET NOT NULL"))
         if "location_id" not in cols:
             db.session.execute(text("ALTER TABLE jobs ADD COLUMN location_id INTEGER"))
         if "province_city" not in cols:

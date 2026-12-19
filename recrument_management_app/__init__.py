@@ -3,7 +3,7 @@
 import click
 from flask import Flask, jsonify
 
-from recrument_management_app.config import INSTANCE_DIR, get_config
+from recrument_management_app.config import INSTANCE_DIR, ProductionConfig, get_config
 from recrument_management_app.errors import register_error_handlers
 from recrument_management_app.extensions import db, jwt
 from recrument_management_app.openapi import (
@@ -12,7 +12,6 @@ from recrument_management_app.openapi import (
     docs_bp,
 )
 from recrument_management_app.routes.admin import admin_bp
-from recrument_management_app.routes.ai import ai_bp
 from recrument_management_app.routes.auth import auth_bp
 from recrument_management_app.routes.blog import blog_bp
 from recrument_management_app.routes.crm import crm_bp
@@ -121,8 +120,12 @@ def create_app(config_name: str | None = None) -> Flask:
     """Create and configure the Flask API application."""
     INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
 
+    cfg_cls = get_config(config_name)
+    if cfg_cls is ProductionConfig:
+        ProductionConfig.validate()
+
     app = Flask(__name__)
-    app.config.from_object(get_config(config_name))
+    app.config.from_object(cfg_cls)
     app.json.sort_keys = False
 
     db.init_app(app)
@@ -149,14 +152,14 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(operations_bp, url_prefix="/api/v1")
     app.register_blueprint(soft_delete_bp, url_prefix="/api/v1")
     app.register_blueprint(telegram_bp, url_prefix="/api/v1")
-    app.register_blueprint(ai_bp, url_prefix="/api/v1")
 
     _register_cli_commands(app)
 
     # Apply missing tables and additive compatibility columns before requests hit existing databases.
-    with app.app_context():
-        if not app.config.get("TESTING"):
-            db.create_all()
-        ensure_soft_delete_columns()
+    if app.config.get("AUTO_SYNC_SCHEMA", True):
+        with app.app_context():
+            if not app.config.get("TESTING"):
+                db.create_all()
+            ensure_soft_delete_columns()
 
     return app

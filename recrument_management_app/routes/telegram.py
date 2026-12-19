@@ -1,13 +1,12 @@
 """Telegram endpoints: Telegram Register/Login/Link, Job-Category Channel Routing & CV Deliveries."""
 
-from datetime import datetime, timezone
 from functools import lru_cache
 import json
 import secrets
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from flask import Blueprint, abort, current_app, g, jsonify, request
+from flask import Blueprint, abort, current_app, g, jsonify, make_response, request
 from sqlalchemy import func
 from werkzeug.exceptions import HTTPException
 
@@ -19,7 +18,7 @@ from recrument_management_app.dtos.telegram import (
     TelegramRegisterDTO,
 )
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import MasterData, Organization, Role, User
+from recrument_management_app.models.foundation import MasterData, User
 from recrument_management_app.models.recruitment import Candidate, CandidateDocument
 from recrument_management_app.models.telegram import TelegramChannel, TelegramDelivery
 from recrument_management_app.security.login_limiter import (
@@ -30,9 +29,12 @@ from recrument_management_app.security.login_limiter import (
 )
 from recrument_management_app.security.rbac import require_auth, require_permission
 from recrument_management_app.services.audit import record_audit_log
-from recrument_management_app.services.auth_service import issue_auth_tokens
-from recrument_management_app.services.crm_service import generate_code
+from recrument_management_app.services.auth_service import (
+    attach_refresh_cookie,
+    issue_auth_tokens,
+)
 from recrument_management_app.services.recruitment_service import (
+    create_candidate_portal_account,
     find_duplicate_candidates,
     normalize_phone,
 )
@@ -96,37 +98,27 @@ def telegram_register():
     if find_duplicate_candidates(email, norm_phone):
         abort(409, description="A candidate profile with this email or phone already exists.")
 
-    org = Organization.query.first()
-    role = Role.query.filter_by(name="candidate_portal").first()
-    if org is None or role is None:
-        abort(500, description="System baseline roles/organization are not initialized.")
-
     full_name = (
         f"{tg_info['first_name']} {tg_info['last_name']}".strip()
         or tg_info["telegram_username"]
         or f"Telegram User {tg_id}"
     )
 
-    candidate = Candidate(
-        code=generate_code(Candidate, "CAN"),
+    candidate, user = create_candidate_portal_account(
         full_name=full_name,
         email=email,
         phone=norm_phone,
+        password=secrets.token_urlsafe(24),
+        source="TELEGRAM",
+        consent_given=dto.consent_given,
         location=dto.location,
         current_position=dto.current_position,
         experience_years=dto.experience_years,
-        skills_json=dto.skills,
-        source="TELEGRAM",
-        consent_given=dto.consent_given,
-        consent_at=datetime.now(timezone.utc) if dto.consent_given else None,
+        skills=dto.skills,
         telegram_user_id=tg_id,
         telegram_username=tg_info["telegram_username"],
-        telegram_chat_id=tg_id,
-        avatar_url=(dto.photo_url or "").strip()[:500],
-        status="active",
+        avatar_url=dto.photo_url or "",
     )
-    db.session.add(candidate)
-    db.session.flush()
 
     if dto.cv_filename and dto.cv_storage_key:
         db.session.add(
@@ -138,27 +130,11 @@ def telegram_register():
             )
         )
 
-    user = User(
-        organization_id=org.id,
-        role_id=role.id,
-        email=email,
-        full_name=full_name,
-        portal_type="candidate",
-        candidate_id=candidate.id,
-        telegram_user_id=tg_id,
-        telegram_username=tg_info["telegram_username"],
-        avatar_url=(dto.photo_url or "").strip()[:500],
-        is_active=True,
-    )
-    user.set_password(secrets.token_urlsafe(24))
-    db.session.add(user)
-    db.session.flush()
-
     access_token, refresh_token = issue_auth_tokens(user)
     record_audit_log("user", "telegram_register", user.id, None, {"telegram_user_id": tg_id})
     db.session.commit()
 
-    return (
+    resp = make_response(
         jsonify(
             {
                 "access_token": access_token,
@@ -169,6 +145,7 @@ def telegram_register():
         ),
         201,
     )
+    return attach_refresh_cookie(resp, refresh_token)
 
 
 @telegram_bp.post("/auth/telegram/login")
@@ -220,7 +197,7 @@ def telegram_login():
     record_audit_log("user", "telegram_login", user.id, actor_user_id=user.id)
     db.session.commit()
 
-    return (
+    resp = make_response(
         jsonify(
             {
                 "access_token": access_token,
@@ -230,6 +207,7 @@ def telegram_login():
         ),
         200,
     )
+    return attach_refresh_cookie(resp, refresh_token)
 
 
 @telegram_bp.post("/auth/telegram/link")

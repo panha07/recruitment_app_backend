@@ -175,6 +175,7 @@ class RefreshTokenResponseDTO(ResponseDTO):
     """Response payload for JWT token refresh."""
 
     access_token: str
+    user: dict[str, Any]
 
 
 @dataclass(frozen=True)

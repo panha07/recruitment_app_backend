@@ -1,5 +1,6 @@
 """Core recruitment services: duplicate detection, candidate merge, job matching, ATS transitions."""
 
+from datetime import datetime, timezone
 import re
 from typing import Any
 
@@ -7,16 +8,16 @@ from flask import abort
 from sqlalchemy import or_
 
 from recrument_management_app.extensions import db
-from recrument_management_app.models.foundation import User
+from recrument_management_app.models.foundation import Organization, Role, User
 from recrument_management_app.models.recruitment import (
     Application,
     ApplicationHistory,
     Candidate,
-    CandidateDocument,
     Job,
     Location,
 )
 from recrument_management_app.services.audit import record_audit_log
+from recrument_management_app.services.crm_service import generate_code
 from recrument_management_app.services.events import emit_domain_event
 from recrument_management_app.services.state_machine import (
     APPLICATION_OUTCOME_STAGES,
@@ -24,6 +25,33 @@ from recrument_management_app.services.state_machine import (
     JOB_TRANSITIONS,
     validate_transition,
 )
+
+
+def resolve_job_by_ref(
+    job_ref: int | str,
+    *,
+    include_deleted: bool = False,
+) -> Job | None:
+    """Resolve a Job by primary numeric id or UUID string."""
+    query = Job.query
+    if not include_deleted:
+        query = query.filter(Job.deleted_at.is_(None))
+
+    if isinstance(job_ref, int):
+        if job_ref <= 0 or job_ref > 2_147_483_647:
+            return None
+        return query.filter(Job.id == job_ref).first()
+
+    raw = str(job_ref or "").strip()
+    if not raw:
+        return None
+    if raw.isdigit():
+        numeric_id = int(raw)
+        if numeric_id <= 0 or numeric_id > 2_147_483_647:
+            return None
+        return query.filter(Job.id == numeric_id).first()
+
+    return query.filter(Job.uuid == raw.lower()).first()
 
 
 def normalize_email(email: str) -> str:
@@ -259,3 +287,65 @@ def resolve_job_location(dto: Any, existing_job: Job | None = None) -> dict[str,
         "address_detail": address_detail,
         "location": formatted,
     }
+
+
+def create_candidate_portal_account(
+    *,
+    full_name: str,
+    email: str,
+    phone: str,
+    password: str,
+    source: str,
+    consent_given: bool = True,
+    location: str = "",
+    current_position: str = "",
+    experience_years: int = 0,
+    skills: list[str] | None = None,
+    telegram_user_id: int | None = None,
+    telegram_username: str = "",
+    avatar_url: str = "",
+) -> tuple[Candidate, User]:
+    """Create and flush a linked Candidate + candidate_portal User pair."""
+    org = Organization.query.first()
+    role = Role.query.filter_by(name="candidate_portal").first()
+    if org is None or role is None:
+        abort(500, description="System baseline roles/organization are not initialized.")
+
+    clean_avatar = (avatar_url or "").strip()[:500]
+    candidate = Candidate(
+        code=generate_code(Candidate, "CAN"),
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        location=location,
+        current_position=current_position,
+        experience_years=experience_years,
+        skills_json=skills or [],
+        source=source,
+        consent_given=consent_given,
+        consent_at=datetime.now(timezone.utc) if consent_given else None,
+        telegram_user_id=telegram_user_id,
+        telegram_username=telegram_username,
+        telegram_chat_id=telegram_user_id,
+        avatar_url=clean_avatar,
+        status="active",
+    )
+    db.session.add(candidate)
+    db.session.flush()
+
+    user = User(
+        organization_id=org.id,
+        role_id=role.id,
+        email=email,
+        full_name=full_name,
+        portal_type="candidate",
+        candidate_id=candidate.id,
+        telegram_user_id=telegram_user_id,
+        telegram_username=telegram_username,
+        avatar_url=clean_avatar,
+        is_active=True,
+    )
+    user.set_password(password)
+    db.session.add(user)
+    db.session.flush()
+    return candidate, user

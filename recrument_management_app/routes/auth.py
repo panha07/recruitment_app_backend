@@ -1,6 +1,6 @@
 """Authentication endpoints using JWT access and refresh tokens."""
 
-from flask import Blueprint, g, request, send_file
+from flask import Blueprint, abort, g, request, send_file
 from flask_jwt_extended import jwt_required
 
 from recrument_management_app.dtos.auth_admin import (
@@ -16,7 +16,9 @@ from recrument_management_app.dtos.auth_admin import (
 )
 from recrument_management_app.security.rbac import load_authenticated_user, require_auth
 from recrument_management_app.services.auth_service import (
+    attach_refresh_cookie,
     authenticate_user,
+    clear_refresh_cookie,
     get_authenticated_profile,
     refresh_access_token,
     remove_user_avatar,
@@ -39,7 +41,8 @@ auth_bp = Blueprint("auth", __name__)
 def login():
     """Authenticate a user and issue JWT access and refresh tokens."""
     dto = LoginDTO.from_request()
-    return authenticate_user(dto.email, dto.password).to_response(200)
+    result = authenticate_user(dto.email, dto.password)
+    return attach_refresh_cookie(result.to_response(200), result.refresh_token)
 
 
 @auth_bp.post("/forgot-password")
@@ -91,9 +94,18 @@ def verify_register_otp():
 @auth_bp.post("/refresh")
 @jwt_required(refresh=True)
 def refresh():
-    """Issue a new access token using a valid refresh token."""
+    """Issue a new access token using a valid refresh token (header or HttpOnly cookie)."""
+    if not request.headers.get("Authorization") and request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        abort(401, description="Missing CSRF header for cookie refresh.")
     user = load_authenticated_user(refresh=True)
     return refresh_access_token(user).to_response(200)
+
+
+@auth_bp.post("/logout")
+def logout():
+    """Clear the HttpOnly JWT refresh cookie on sign-out."""
+    resp = MessageResponseDTO(message="Signed out.").to_response(200)
+    return clear_refresh_cookie(resp)
 
 
 @auth_bp.get("/me")

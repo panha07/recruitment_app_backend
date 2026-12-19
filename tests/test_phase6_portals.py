@@ -653,6 +653,97 @@ class Phase6PortalsTestCase(unittest.TestCase):
         self.assertFalse(pub_hidden.get_json()["show_gender_public"])
         self.assertIsNone(pub_hidden.get_json()["gender"])
 
+    def test_job_uuid_lookup_and_portal_apply(self) -> None:
+        manager = self._headers("manager@agency.local", "Manager123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        cli_id, agr_id, _ = self._create_client_user(sales, manager, "UUID Corp", "uuid@client.local")
+
+        res = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli_id,
+                "agreement_id": agr_id,
+                "title": "UUID Platform Engineer",
+                "is_public": True,
+            },
+            headers=sales,
+        )
+        self.assertEqual(res.status_code, 201, res.get_json())
+        job_data = res.get_json()
+        job_uuid = job_data.get("uuid", "")
+        self.assertRegex(job_uuid, r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+        # Internal submit & approve using UUID path
+        self.assertEqual(
+            self.client.post(f"/api/v1/jobs/{job_uuid}/submit", headers=sales).status_code, 200
+        )
+        self.assertEqual(
+            self.client.post(f"/api/v1/jobs/{job_uuid}/approve", headers=manager).status_code, 200
+        )
+        internal_get = self.client.get(f"/api/v1/jobs/{job_uuid}", headers=manager)
+        self.assertEqual(internal_get.status_code, 200)
+        self.assertEqual(internal_get.get_json()["id"], job_data["id"])
+
+        # Public listing + detail lookup by UUID + 404 on unknown UUID
+        pub_get = self.client.get(f"/api/v1/public/jobs/{job_uuid}")
+        self.assertEqual(pub_get.status_code, 200)
+        self.assertEqual(pub_get.get_json()["uuid"], job_uuid)
+        self.assertEqual(
+            self.client.get("/api/v1/public/jobs/00000000-0000-0000-0000-000000000000").status_code,
+            404,
+        )
+
+        # Reject disguised non-PDF file on public apply
+        bad_cv = self.client.post(
+            f"/api/v1/public/jobs/{job_uuid}/apply",
+            data={
+                "full_name": "Bad Upload",
+                "email": "bad.upload@example.com",
+                "password": "Password123!",
+                "file": (io.BytesIO(b"#!/bin/sh\nrm -rf /"), "fake.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(bad_cv.status_code, 400)
+
+        # Public apply by UUID
+        pub_apply = self.client.post(
+            f"/api/v1/public/jobs/{job_uuid}/apply",
+            data={
+                "full_name": "Bopha Candidate",
+                "email": "bopha.uuid@example.com",
+                "password": "Password123!",
+                "notes": "Excited to join.",
+                "file": (io.BytesIO(b"%PDF-1.4\ntest"), "bopha_cv.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(pub_apply.status_code, 201, pub_apply.get_json())
+        self.assertEqual(pub_apply.get_json()["application"]["job_uuid"], job_uuid)
+
+        # Candidate portal apply with job_uuid on another public job
+        job2 = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli_id,
+                "agreement_id": agr_id,
+                "title": "UUID Security Analyst",
+                "is_public": True,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/jobs/{job2['uuid']}/submit", headers=sales)
+        self.client.post(f"/api/v1/jobs/{job2['uuid']}/approve", headers=manager)
+
+        cand_hdrs = {"Authorization": f"Bearer {pub_apply.get_json()['access_token']}"}
+        portal_apply = self.client.post(
+            "/api/v1/portal/candidate/applications",
+            json={"job_uuid": job2["uuid"], "notes": "Portal UUID apply"},
+            headers=cand_hdrs,
+        )
+        self.assertEqual(portal_apply.status_code, 201, portal_apply.get_json())
+        self.assertEqual(portal_apply.get_json()["job_uuid"], job2["uuid"])
+
 
 if __name__ == "__main__":
     unittest.main()

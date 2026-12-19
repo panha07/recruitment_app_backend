@@ -15,10 +15,10 @@ class SystemApiTestCase(unittest.TestCase):
     def test_health_check(self) -> None:
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.get_json(),
-            {"status": "ok", "service": "recrument_management_app"},
-        )
+        body = response.get_json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["service"], "recrument_management_app")
+        self.assertIn("redis", body)
 
     def test_unknown_route_returns_json_404(self) -> None:
         response = self.client.get("/api/nonexistent")

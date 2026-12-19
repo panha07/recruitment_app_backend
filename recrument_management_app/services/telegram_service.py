@@ -136,6 +136,16 @@ def format_candidate_cv_filename(
     return fallback
 
 
+def _has_valid_cv_signature(ext: str, header: bytes) -> bool:
+    if ext == ".pdf":
+        return header.lstrip().startswith(b"%PDF-")
+    if ext == ".docx":
+        return header.startswith(b"PK\x03\x04") or header.startswith(b"PK\x05\x06")
+    if ext == ".doc":
+        return header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") or header.lstrip().startswith(b"{\\rtf")
+    return False
+
+
 def save_uploaded_cv_file(
     file_storage, candidate_id: int, candidate_name: str | None = None
 ) -> tuple[str, str]:
@@ -148,11 +158,13 @@ def save_uploaded_cv_file(
     if ext not in ALLOWED_CV_EXTENSIONS:
         abort(400, description="Choose a PDF, DOC, or DOCX CV file.")
 
-    file_bytes = file_storage.read()
+    file_bytes = file_storage.stream.read(MAX_CV_BYTES + 1)
     if not file_bytes:
         abort(400, description="Uploaded CV file is empty.")
     if len(file_bytes) > MAX_CV_BYTES:
         abort(400, description="CV file must be 15 MB or smaller.")
+    if not _has_valid_cv_signature(ext, file_bytes[:16]):
+        abort(400, description="Uploaded file content does not match a valid PDF, DOC, or DOCX document.")
 
     display_name = format_candidate_cv_filename(candidate_name, ext, raw_name)
     safe_name = secure_filename(display_name) or f"cv{ext}"
@@ -374,28 +386,78 @@ def send_telegram_request(
             method="POST",
         )
 
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw_body = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw_body)
+            if isinstance(parsed, dict):
+                parsed.setdefault("ok", False)
+                return parsed
+        except ValueError:
+            pass
+        return {
+            "ok": False,
+            "error_code": exc.code,
+            "description": raw_body or str(exc),
+        }
 
 
 def _format_application_message(
-    job: Job, candidate: Candidate, cv_doc: CandidateDocument | None
+    job: Job,
+    candidate: Candidate,
+    cv_doc: CandidateDocument | None,
+    app_record: Application | None = None,
 ) -> str:
     skills = ", ".join(candidate.skills_json) if candidate.skills_json else "N/A"
-    cv_line = f"{cv_doc.filename} ({cv_doc.storage_key})" if cv_doc else "No CV attached"
-    return (
-        f"New Job Application\n"
-        f"Category: {job.department or 'General'}\n"
-        f"Job: [{job.job_code}] {job.title}\n"
-        f"Candidate: {candidate.full_name} ({candidate.code})\n"
-        f"Contact: {candidate.email} | {candidate.phone or 'N/A'}\n"
-        f"Experience: {candidate.experience_years} yrs\n"
-        f"Skills: {skills}\n"
-        f"CV: {cv_line}"
-    )
+    cv_line = cv_doc.filename if cv_doc else "No CV attached"
+    lines = [
+        "New Job Application",
+        f"Category: {job.department or 'General'}",
+        f"Job: [{job.job_code}] {job.title}",
+        f"Candidate: {candidate.full_name} ({candidate.code})",
+        f"Contact: {candidate.email} | {candidate.phone or 'N/A'}",
+        f"Experience: {candidate.experience_years} yrs",
+        f"Skills: {skills}",
+        f"CV: {cv_line}",
+    ]
+    note = (app_record.evaluation_notes or "").strip() if app_record else ""
+    if note:
+        lines.append(f"Cover Note: {note[:400]}")
+    return "\n".join(lines)
 
 
-def _attempt_telegram_send(delivery: TelegramDelivery, cv_doc: CandidateDocument | None, channel: TelegramChannel | None) -> None:
+def _send_delivery_payload(
+    bot_token: str,
+    delivery: TelegramDelivery,
+    cv_doc: CandidateDocument | None,
+    payload: dict[str, Any],
+    local_file: Path | None,
+    remote_url: str | None,
+) -> dict[str, Any]:
+    if local_file is not None:
+        doc_payload = {**payload, "caption": delivery.message_text[:1024]}
+        return send_telegram_request(
+            bot_token,
+            "sendDocument",
+            doc_payload,
+            file_path=local_file,
+            filename=cv_doc.filename if cv_doc else None,
+        )
+    if remote_url is not None:
+        doc_payload = {**payload, "document": remote_url, "caption": delivery.message_text[:1024]}
+        return send_telegram_request(bot_token, "sendDocument", doc_payload)
+    msg_payload = {**payload, "text": delivery.message_text[:4096]}
+    return send_telegram_request(bot_token, "sendMessage", msg_payload)
+
+
+def _attempt_telegram_send(
+    delivery: TelegramDelivery,
+    cv_doc: CandidateDocument | None,
+    channel: TelegramChannel | None,
+) -> None:
     bot_token = str(current_app.config.get("TELEGRAM_BOT_TOKEN", "")).strip()
     if not bot_token:
         delivery.status = "skipped"
@@ -407,8 +469,9 @@ def _attempt_telegram_send(delivery: TelegramDelivery, cv_doc: CandidateDocument
         return
 
     payload: dict[str, Any] = {"chat_id": delivery.chat_id}
-    if channel is not None and channel.topic_thread_id is not None:
-        payload["message_thread_id"] = channel.topic_thread_id
+    # Telegram's General topic uses id 1; passing message_thread_id=1 on Bot API sends fails with "message thread not found".
+    if channel is not None and channel.topic_thread_id is not None and int(channel.topic_thread_id) > 1:
+        payload["message_thread_id"] = int(channel.topic_thread_id)
 
     local_file: Path | None = None
     remote_url: str | None = None
@@ -422,22 +485,16 @@ def _attempt_telegram_send(delivery: TelegramDelivery, cv_doc: CandidateDocument
                 local_file = candidate_path
 
     try:
-        if local_file is not None:
-            payload["caption"] = delivery.message_text
-            resp = send_telegram_request(
-                bot_token,
-                "sendDocument",
-                payload,
-                file_path=local_file,
-                filename=cv_doc.filename if cv_doc else None,
+        resp = _send_delivery_payload(bot_token, delivery, cv_doc, payload, local_file, remote_url)
+        if (
+            not resp.get("ok")
+            and "message_thread_id" in payload
+            and "thread not found" in str(resp.get("description", "")).lower()
+        ):
+            fallback_payload = {"chat_id": delivery.chat_id}
+            resp = _send_delivery_payload(
+                bot_token, delivery, cv_doc, fallback_payload, local_file, remote_url
             )
-        elif remote_url is not None:
-            payload["document"] = remote_url
-            payload["caption"] = delivery.message_text
-            resp = send_telegram_request(bot_token, "sendDocument", payload)
-        else:
-            payload["text"] = delivery.message_text
-            resp = send_telegram_request(bot_token, "sendMessage", payload)
 
         if resp.get("ok"):
             delivery.status = "sent"
@@ -470,7 +527,7 @@ def dispatch_application_cv_to_telegram(application_id: int) -> TelegramDelivery
     )
     job_category = job.department or "General"
     channel, chat_id = resolve_telegram_channel(job_category)
-    message_text = _format_application_message(job, candidate, cv_doc)
+    message_text = _format_application_message(job, candidate, cv_doc, app_record=app_record)
 
     delivery = TelegramDelivery(
         application_id=app_record.id,

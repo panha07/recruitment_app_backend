@@ -1,6 +1,7 @@
 """Guarantee, Replacement, Finance, and Commission business logic."""
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from flask import abort
@@ -24,13 +25,20 @@ from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code, parse_iso_date
 from recrument_management_app.services.state_machine import (
     CLAIM_TYPES,
-    COMMISSION_TRANSITIONS,
     GUARANTEE_CLAIM_TRANSITIONS,
     GUARANTEE_TRANSITIONS,
     INVOICE_TRANSITIONS,
     PAYMENT_METHODS,
     validate_transition,
 )
+
+
+def _money(value: Any) -> Decimal:
+    return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _money_float(value: Decimal) -> float:
+    return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _get_default_tax_rate() -> float:
@@ -85,9 +93,14 @@ def create_draft_invoice_for_placement(
 
     job = db.session.get(Job, placement.job_id)
     effective_tax_rate = _get_default_tax_rate() if tax_rate is None else float(tax_rate)
-    subtotal = round(float(placement.calculated_fee), 2)
-    tax_amount = round(subtotal * (effective_tax_rate / 100.0), 2)
-    total_amount = round(subtotal + tax_amount, 2)
+    subtotal_dec = _money(placement.calculated_fee)
+    tax_dec = (subtotal_dec * Decimal(str(effective_tax_rate)) / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    total_dec = subtotal_dec + tax_dec
+    subtotal = _money_float(subtotal_dec)
+    tax_amount = _money_float(tax_dec)
+    total_amount = _money_float(total_dec)
 
     invoice = Invoice(
         invoice_number=generate_code(Invoice, "INV"),
@@ -142,7 +155,8 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
     if tax_rate < 0:
         abort(400, description="tax_rate cannot be negative.")
 
-    subtotal = 0.0
+    subtotal_dec = Decimal("0.00")
+    tax_rate_dec = Decimal(str(tax_rate))
     inferred_candidate_id = payload.get("candidate_id")
     if inferred_candidate_id is not None:
         cand = db.session.get(Candidate, inferred_candidate_id)
@@ -152,8 +166,8 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
     for entry in items_payload:
         if not isinstance(entry, dict) or not entry.get("description") or entry.get("amount") is None:
             abort(400, description="Each invoice item requires description and amount.")
-        amt = round(float(entry["amount"]), 2)
-        if amt < 0:
+        amt_dec = _money(entry["amount"])
+        if amt_dec < 0:
             abort(400, description="Item amount cannot be negative.")
         placement_id = entry.get("placement_id")
         if placement_id is not None:
@@ -163,20 +177,26 @@ def create_manual_invoice(payload: dict[str, Any], actor: User) -> tuple[Invoice
             _ensure_placement_not_billed(placement_id)
             if inferred_candidate_id is None:
                 inferred_candidate_id = placement_obj.candidate_id
-        item_tax = round(amt * (tax_rate / 100.0), 2)
-        subtotal += amt
+        item_tax_dec = (amt_dec * tax_rate_dec / Decimal("100")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        subtotal_dec += amt_dec
         parsed_items.append(
             {
                 "placement_id": placement_id,
                 "description": entry["description"],
-                "amount": amt,
-                "tax_amount": item_tax,
+                "amount": _money_float(amt_dec),
+                "tax_amount": _money_float(item_tax_dec),
             }
         )
 
-    subtotal = round(subtotal, 2)
-    tax_amount = round(subtotal * (tax_rate / 100.0), 2)
-    total_amount = round(subtotal + tax_amount, 2)
+    tax_dec = (subtotal_dec * tax_rate_dec / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    total_dec = subtotal_dec + tax_dec
+    subtotal = _money_float(subtotal_dec)
+    tax_amount = _money_float(tax_dec)
+    total_amount = _money_float(total_dec)
 
     invoice = Invoice(
         invoice_number=generate_code(Invoice, "INV"),
@@ -238,10 +258,12 @@ def record_invoice_payment(invoice: Invoice, payload: dict[str, Any], actor: Use
     if invoice.status not in ("issued", "partially_paid"):
         abort(400, description=f"Cannot record payment on invoice in '{invoice.status}' status.")
 
-    amount = round(float(payload["amount"]), 2)
-    if amount <= 0:
+    amount_dec = _money(payload["amount"])
+    amount = _money_float(amount_dec)
+    remaining_dec = _money(invoice.remaining_balance)
+    if amount_dec <= 0:
         abort(400, description="Payment amount must be greater than zero.")
-    if amount > invoice.remaining_balance:
+    if amount_dec > remaining_dec:
         abort(
             400,
             description=f"Payment amount {amount} exceeds remaining balance {invoice.remaining_balance}.",
@@ -269,7 +291,7 @@ def record_invoice_payment(invoice: Invoice, payload: dict[str, Any], actor: Use
     )
     db.session.add(payment)
 
-    invoice.paid_amount = round(invoice.paid_amount + amount, 2)
+    invoice.paid_amount = _money_float(_money(invoice.paid_amount) + amount_dec)
     invoice.status = "paid" if invoice.remaining_balance == 0 else "partially_paid"
     db.session.flush()
 
@@ -306,9 +328,11 @@ def issue_credit_note(
     if not reason.strip():
         abort(400, description="reason is required for credit note.")
 
-    amount = round(float(amount), 2)
-    max_creditable = round(invoice.total_amount - invoice.credited_amount, 2)
-    if amount <= 0 or amount > max_creditable:
+    amount_dec = _money(amount)
+    max_creditable_dec = _money(invoice.total_amount) - _money(invoice.credited_amount)
+    amount = _money_float(amount_dec)
+    max_creditable = _money_float(max_creditable_dec)
+    if amount_dec <= 0 or amount_dec > max_creditable_dec:
         abort(400, description=f"Credit amount must be > 0 and <= {max_creditable}.")
 
     before_inv = invoice.to_dict()

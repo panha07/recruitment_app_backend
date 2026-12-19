@@ -1,5 +1,6 @@
 """Idempotent domain event dispatcher, automated task generation, and notifications."""
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -13,6 +14,30 @@ from recrument_management_app.models.operations import DomainEvent, Notification
 from recrument_management_app.models.recruitment import JobAssignment
 from recrument_management_app.services.email_service import send_interview_notifications
 from recrument_management_app.services.telegram_service import dispatch_application_cv_to_telegram
+
+
+def _queue_post_commit(effect: Callable[[], None]) -> None:
+    """Defer external network side effects until after db.session.commit() releases DB locks."""
+    if has_request_context():
+        queue: list[Callable[[], None]] = getattr(g, "_deferred_domain_effects", [])
+        queue.append(effect)
+        g._deferred_domain_effects = queue
+    else:
+        effect()
+
+
+def flush_deferred_domain_effects() -> None:
+    """Execute and clear deferred post-commit side effects for the active request."""
+    if not has_request_context():
+        return
+    queue: list[Callable[[], None]] = getattr(g, "_deferred_domain_effects", [])
+    if not queue:
+        return
+    pending = list(queue)
+    g._deferred_domain_effects = []
+    for effect in pending:
+        effect()
+    db.session.commit()
 
 
 def _create_auto_task(
@@ -111,16 +136,22 @@ def emit_domain_event(
     elif event_name == "ApplicationCreated":
         _create_auto_task("Screen candidate", entity_type, entity_id, assignee_id, "medium", 1)
         if entity_id is not None:
-            dispatch_application_cv_to_telegram(entity_id)
+            app_id = entity_id
+            _queue_post_commit(lambda app_id=app_id: dispatch_application_cv_to_telegram(app_id))
     elif event_name == "CandidateShortlisted":
         _create_auto_task("Review shortlisted candidate", entity_type, entity_id, assignee_id, "medium", 1)
     elif event_name == "InterviewScheduled":
         _create_auto_task("Confirm interview", entity_type, entity_id, assignee_id, "high", 1)
         _notify(assignee_id, "Interview Scheduled", "Interview scheduled and awaiting confirmation.", entity_type, entity_id)
         if entity_id is not None:
-            notif_summary = send_interview_notifications(entity_id)
-            if has_request_context():
-                g._last_interview_notifications = notif_summary
+            interview_id = entity_id
+
+            def _send_interview_notif(interview_id=interview_id) -> None:
+                notif_summary = send_interview_notifications(interview_id)
+                if has_request_context():
+                    g._last_interview_notifications = notif_summary
+
+            _queue_post_commit(_send_interview_notif)
     elif event_name == "InterviewCompleted":
         _create_auto_task("Collect interview feedback", entity_type, entity_id, assignee_id, "high", 1)
     elif event_name == "OfferSent":

@@ -6,8 +6,13 @@ from pathlib import Path
 from typing import Any, NoReturn
 import uuid
 
-from flask import current_app
-from flask_jwt_extended import create_access_token, create_refresh_token
+from flask import Response, current_app
+from flask_jwt_extended import (
+    create_access_token,
+    create_refresh_token,
+    set_refresh_cookies,
+    unset_jwt_cookies,
+)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from recrument_management_app.dtos.auth_admin import (
@@ -64,6 +69,18 @@ def issue_auth_tokens(user: User) -> tuple[str, str]:
     return access_token, refresh_token
 
 
+def attach_refresh_cookie(response: Response, refresh_token: str) -> Response:
+    """Store the long-lived refresh token in an HttpOnly cookie on auth responses."""
+    set_refresh_cookies(response, refresh_token)
+    return response
+
+
+def clear_refresh_cookie(response: Response) -> Response:
+    """Clear any JWT refresh cookie on sign-out."""
+    unset_jwt_cookies(response)
+    return response
+
+
 def _fail_login(
     identifier: str,
     message: str,
@@ -100,6 +117,18 @@ def _apply_avatar_change(user: User, next_avatar: str) -> None:
     _sync_candidate_profile(user, avatar_url=next_avatar)
 
 
+def _has_valid_image_signature(ext: str, header: bytes) -> bool:
+    if ext == ".png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in (".jpg", ".jpeg"):
+        return header.startswith(b"\xff\xd8\xff")
+    if ext == ".gif":
+        return header.startswith(b"GIF87a") or header.startswith(b"GIF89a")
+    if ext == ".webp":
+        return header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+    return False
+
+
 def _save_uploaded_avatar(user_id: int, file_storage) -> str:
     raw_name = (file_storage.filename or "").strip()
     if not raw_name:
@@ -107,11 +136,13 @@ def _save_uploaded_avatar(user_id: int, file_storage) -> str:
     ext = Path(raw_name).suffix.lower()
     if ext not in ALLOWED_AVATAR_EXTENSIONS:
         raise BadRequestError("Choose a PNG, JPG, WEBP, or GIF image.")
-    data = file_storage.read()
+    data = file_storage.stream.read(MAX_AVATAR_BYTES + 1)
     if not data:
         raise BadRequestError("Uploaded image file is empty.")
     if len(data) > MAX_AVATAR_BYTES:
         raise BadRequestError("Profile image must be 5 MB or smaller.")
+    if not _has_valid_image_signature(ext, data[:16]):
+        raise BadRequestError("Uploaded file content does not match the selected image format.")
 
     root = avatars_dir()
     root.mkdir(parents=True, exist_ok=True)
@@ -155,7 +186,7 @@ def refresh_access_token(user: User) -> RefreshTokenResponseDTO:
     access_token = create_access_token(
         identity=str(user.id), additional_claims=build_token_claims(user)
     )
-    return RefreshTokenResponseDTO(access_token=access_token)
+    return RefreshTokenResponseDTO(access_token=access_token, user=user.to_dict())
 
 
 def get_authenticated_profile(user: User) -> AuthProfileResponseDTO:
@@ -185,6 +216,16 @@ def delete_old_local_avatar(avatar_url: str | None) -> None:
         target.unlink(missing_ok=True)
 
 
+def _commit_user_profile_action(user: User, action: str) -> None:
+    record_audit_log(
+        entity_type="user",
+        action=action,
+        entity_id=user.id,
+        actor_user_id=user.id,
+    )
+    db.session.commit()
+
+
 def update_user_profile(
     user: User,
     *,
@@ -204,13 +245,7 @@ def update_user_profile(
     if has_avatar_url:
         _apply_avatar_change(user, str(avatar_url or "").strip()[:500])
 
-    record_audit_log(
-        entity_type="user",
-        action="update_profile",
-        entity_id=user.id,
-        actor_user_id=user.id,
-    )
-    db.session.commit()
+    _commit_user_profile_action(user, "update_profile")
     return UserProfileResponseDTO(user=user.to_dict())
 
 
@@ -229,28 +264,14 @@ def update_user_avatar(
             raise BadRequestError("Provide an image file or avatar_url.")
 
     _apply_avatar_change(user, next_avatar)
-
-    record_audit_log(
-        entity_type="user",
-        action="upload_avatar",
-        entity_id=user.id,
-        actor_user_id=user.id,
-    )
-    db.session.commit()
+    _commit_user_profile_action(user, "upload_avatar")
     return AvatarResponseDTO(avatar_url=user.avatar_url, user=user.to_dict())
 
 
 def remove_user_avatar(user: User) -> AvatarResponseDTO:
     """Remove the authenticated user's profile photo."""
     _apply_avatar_change(user, "")
-
-    record_audit_log(
-        entity_type="user",
-        action="delete_avatar",
-        entity_id=user.id,
-        actor_user_id=user.id,
-    )
-    db.session.commit()
+    _commit_user_profile_action(user, "delete_avatar")
     return AvatarResponseDTO(avatar_url="", user=user.to_dict())
 
 

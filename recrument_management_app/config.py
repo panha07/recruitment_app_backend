@@ -33,8 +33,16 @@ class Config:
     TESTING = False
     DEBUG = False
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH_MB", "32")) * 1024 * 1024
+    AUTO_SYNC_SCHEMA = os.getenv("AUTO_SYNC_SCHEMA", "true").lower() in ("1", "true", "yes")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=7)
+    JWT_TOKEN_LOCATION = ["headers", "cookies"]
+    JWT_REFRESH_COOKIE_NAME = "kindro_refresh_token"
+    JWT_REFRESH_COOKIE_PATH = "/api/v1/auth"
+    JWT_COOKIE_SAMESITE = "Lax"
+    JWT_COOKIE_CSRF_PROTECT = False
+    JWT_COOKIE_SECURE = os.getenv("JWT_COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_DEFAULT_CHAT_ID = os.getenv("TELEGRAM_DEFAULT_CHAT_ID", "")
     TELEGRAM_AUTH_MAX_AGE_SECONDS = int(os.getenv("TELEGRAM_AUTH_MAX_AGE_SECONDS", "86400"))
@@ -49,19 +57,6 @@ class Config:
     SMTP_USE_SSL = os.getenv("SMTP_USE_SSL", "false").lower() in ("1", "true", "yes")
     IMAGEKIT_PUBLIC_KEY = os.getenv("IMAGEKIT_PUBLIC_KEY", "")
     IMAGEKIT_PRIVATE_KEY = os.getenv("IMAGEKIT_PRIVATE_KEY", "")
-    AI_PROVIDER = os.getenv("AI_PROVIDER", "gemini").lower()
-    AI_API_KEY = (
-        os.getenv("AI_API_KEY")
-        or os.getenv("GEMINI_API_KEY")
-        or os.getenv("OPENAI_API_KEY", "")
-    )
-    AI_MODEL = os.getenv("AI_MODEL", "gemini-3.5-flash-lite")
-    AI_BASE_URL = os.getenv("AI_BASE_URL", "")
-    AI_FALLBACK_ENABLED = os.getenv("AI_FALLBACK_ENABLED", "false").lower() in (
-        "1",
-        "true",
-        "yes",
-    )
     AUTH_LOGIN_LIMIT_ENABLED = os.getenv("AUTH_LOGIN_LIMIT_ENABLED", "true").lower() in (
         "1",
         "true",
@@ -71,7 +66,7 @@ class Config:
     AUTH_LOGIN_IP_MAX_ATTEMPTS = int(os.getenv("AUTH_LOGIN_IP_MAX_ATTEMPTS", "15"))
     AUTH_LOGIN_WINDOW_SECONDS = int(os.getenv("AUTH_LOGIN_WINDOW_SECONDS", "900"))
     AUTH_LOGIN_LOCKOUT_SECONDS = int(os.getenv("AUTH_LOGIN_LOCKOUT_SECONDS", "900"))
-    AUTH_RATE_LIMIT_TRUST_PROXY = os.getenv("AUTH_RATE_LIMIT_TRUST_PROXY", "true").lower() in (
+    AUTH_RATE_LIMIT_TRUST_PROXY = os.getenv("AUTH_RATE_LIMIT_TRUST_PROXY", "false").lower() in (
         "1",
         "true",
         "yes",
@@ -105,6 +100,7 @@ class TestingConfig(Config):
     """Testing configuration using in-memory SQLite."""
 
     TESTING = True
+    AUTH_RATE_LIMIT_TRUST_PROXY = True
     SQLALCHEMY_DATABASE_URI = _normalize_database_url(
         os.getenv("TEST_DATABASE_URL") or "sqlite:///:memory:"
     )
@@ -123,6 +119,14 @@ class ProductionConfig(Config):
     DEBUG = False
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+
+    @classmethod
+    def validate(cls) -> None:
+        if not cls.SQLALCHEMY_DATABASE_URI:
+            raise RuntimeError("DATABASE_URL must be configured in production.")
+        secret = cls.JWT_SECRET_KEY or ""
+        if len(secret) < 32 or secret.startswith("dev-insecure-"):
+            raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters in production.")
 
 
 CONFIG_MAP = {

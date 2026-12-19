@@ -182,6 +182,154 @@ def _build_client_recipient_emails(
     return emails
 
 
+def _dispatch_interview_telegrams(
+    result: dict[str, Any],
+    candidate: Candidate | None,
+    *,
+    job_category: str,
+    job_code: str,
+    job_title: str,
+    company_name: str,
+    cand_name: str,
+    cand_code: str,
+    scheduled_str: str,
+    tz_label: str,
+    round_label: str,
+    type_label: str,
+    location_line: str,
+    contact_summary: str,
+    interviewers_str: str,
+) -> None:
+    bot_token = str(current_app.config.get("TELEGRAM_BOT_TOKEN", "")).strip()
+    if not bot_token:
+        return
+
+    channel, chat_id = resolve_telegram_channel(job_category)
+    if chat_id:
+        tg_text = (
+            f"Interview Scheduled\n"
+            f"Job: {job_code}{job_title} ({job_category or 'General'})\n"
+            f"Company: {company_name}\n"
+            f"Candidate: {cand_name}{f' ({cand_code})' if cand_code else ''}\n"
+            f"When: {scheduled_str} {tz_label}\n"
+            f"Round: {round_label} · {type_label}\n"
+            f"Where / Link: {location_line}\n"
+            f"Contact Person: {contact_summary}\n"
+            f"Interviewers: {interviewers_str}"
+        )
+        payload: dict[str, Any] = {"chat_id": chat_id, "text": tg_text}
+        if channel is not None and channel.topic_thread_id is not None:
+            payload["message_thread_id"] = channel.topic_thread_id
+        try:
+            resp = send_telegram_request(bot_token, "sendMessage", payload)
+            result["telegram_group_sent"] = bool(resp.get("ok"))
+            if not resp.get("ok"):
+                result["errors"].append(
+                    f"Telegram group: {resp.get('description', 'API error')}"
+                )
+        except (OSError, urllib.error.URLError, ValueError) as exc:
+            result["errors"].append(f"Telegram group: {exc}")
+
+    if candidate and candidate.telegram_chat_id:
+        cand_tg_text = (
+            f"Interview Invitation\n"
+            f"Hello {cand_name},\n"
+            f"Your {round_label} interview for {job_title} at {company_name} is scheduled:\n"
+            f"Date & Time: {scheduled_str} {tz_label}\n"
+            f"Format: {type_label}\n"
+            f"Location / Link: {location_line}\n"
+            f"Contact Person: {contact_summary}"
+        )
+        try:
+            resp = send_telegram_request(
+                bot_token,
+                "sendMessage",
+                {"chat_id": candidate.telegram_chat_id, "text": cand_tg_text},
+            )
+            result["telegram_candidate_sent"] = bool(resp.get("ok"))
+        except (OSError, urllib.error.URLError, ValueError) as exc:
+            result["errors"].append(f"Telegram candidate: {exc}")
+
+
+def _dispatch_interview_emails(
+    result: dict[str, Any],
+    interview: Interview,
+    candidate: Candidate | None,
+    client: Client | None,
+    contact: ClientContact | None,
+    *,
+    job_code: str,
+    job_title: str,
+    company_name: str,
+    cand_name: str,
+    cand_code: str,
+    scheduled_str: str,
+    tz_label: str,
+    round_label: str,
+    type_label: str,
+    location_line: str,
+    contact_summary: str,
+    interviewers_str: str,
+) -> None:
+    smtp_host = str(current_app.config.get("SMTP_HOST", "")).strip()
+    smtp_user = str(current_app.config.get("SMTP_USER", "")).strip()
+    smtp_password = str(current_app.config.get("SMTP_PASSWORD", "")).strip()
+    if not (smtp_host and smtp_user and smtp_password):
+        return
+
+    if candidate and candidate.email and "@" in candidate.email:
+        result["candidate_email"] = candidate.email
+        cand_email_body = (
+            f"Hello {cand_name},\n\n"
+            f"Your interview has been scheduled for the {job_title} position at {company_name}.\n\n"
+            f"Interview Details:\n"
+            f"- Round: {round_label} ({type_label})\n"
+            f"- Date & Time: {scheduled_str} {tz_label}\n"
+            f"- Location / Meeting Link: {location_line}\n"
+            f"- Your Contact Person: {contact_summary}\n\n"
+            f"Please reply to this email or contact {contact_summary} if you need to reschedule.\n\n"
+            f"Best regards,\nRecruitment Team"
+        )
+        try:
+            send_smtp_email(
+                to_email=candidate.email,
+                subject=f"Interview Invitation: {job_title} at {company_name}",
+                body_text=cand_email_body,
+            )
+            result["candidate_email_sent"] = True
+        except Exception as exc:
+            result["errors"].append(f"Candidate email ({candidate.email}): {exc}")
+
+    for recipient_email in _build_client_recipient_emails(client, contact):
+        greet_name = (
+            interview.contact_name
+            or (contact.name if contact else "")
+            or company_name
+        )
+        client_email_body = (
+            f"Hello {greet_name},\n\n"
+            f"An interview has been scheduled for your open position {job_code}{job_title}.\n\n"
+            f"Candidate: {cand_name}{f' ({cand_code})' if cand_code else ''}\n"
+            f"Experience: {candidate.experience_years if candidate else 0} yrs\n"
+            f"Round: {round_label} ({type_label})\n"
+            f"Date & Time: {scheduled_str} {tz_label}\n"
+            f"Location / Meeting Link: {location_line}\n"
+            f"Interviewers: {interviewers_str}\n"
+            f"Company Contact Assigned: {contact_summary}\n\n"
+            f"Best regards,\nRecruitment Team"
+        )
+        try:
+            send_smtp_email(
+                to_email=recipient_email,
+                subject=f"Interview Scheduled: {cand_name} for {job_title}",
+                body_text=client_email_body,
+                reply_to=candidate.email if candidate and "@" in (candidate.email or "") else "",
+            )
+            result["client_emails_sent"].append(recipient_email)
+        except Exception as exc:
+            result["errors"].append(f"Client email ({recipient_email}): {exc}")
+
+
 def send_interview_notifications(interview_id: int) -> dict[str, Any]:
     """Send Telegram alert and candidate/client emails when an interview is scheduled (non-blocking)."""
     result: dict[str, Any] = {
@@ -196,7 +344,6 @@ def send_interview_notifications(interview_id: int) -> dict[str, Any]:
     interview = db.session.get(Interview, interview_id)
     if interview is None:
         return result
-
     app_record = db.session.get(Application, interview.application_id)
     if app_record is None:
         return result
@@ -210,142 +357,37 @@ def send_interview_notifications(interview_id: int) -> dict[str, Any]:
         else None
     )
 
-    job_title = job.title if job else f"Job #{app_record.job_id}"
-    job_code = f"[{job.job_code}] " if job and job.job_code else ""
-    job_category = (job.department or "").strip() if job else ""
-    company_name = client.name if client else "Hiring Company"
-    cand_name = candidate.full_name if candidate else f"Candidate #{app_record.candidate_id}"
-    cand_code = candidate.code if candidate else ""
-    scheduled_str = (
-        interview.scheduled_at.strftime("%Y-%m-%d %H:%M")
-        if interview.scheduled_at
-        else ""
-    )
-    tz_label = interview.timezone or "UTC"
-    location_line = interview.location_or_link or "TBD"
-    round_label = (interview.round_name or "hr").upper()
-    type_label = (interview.interview_type or "online").title()
-    interviewers_str = ", ".join(interview.interviewer_names_json or []) or "TBD"
-
-    contact_parts = [
-        p
-        for p in (
-            interview.contact_name,
-            f"({interview.contact_position})" if interview.contact_position else "",
-            interview.contact_phone,
+    context = {
+        "job_title": job.title if job else f"Job #{app_record.job_id}",
+        "job_code": f"[{job.job_code}] " if job and job.job_code else "",
+        "company_name": client.name if client else "Hiring Company",
+        "cand_name": candidate.full_name if candidate else f"Candidate #{app_record.candidate_id}",
+        "cand_code": candidate.code if candidate else "",
+        "scheduled_str": interview.scheduled_at.strftime("%Y-%m-%d %H:%M") if interview.scheduled_at else "",
+        "tz_label": interview.timezone or "UTC",
+        "location_line": interview.location_or_link or "TBD",
+        "round_label": (interview.round_name or "hr").upper(),
+        "type_label": (interview.interview_type or "online").title(),
+        "interviewers_str": ", ".join(interview.interviewer_names_json or []) or "TBD",
+        "contact_summary": " · ".join(
+            p
+            for p in (
+                interview.contact_name,
+                f"({interview.contact_position})" if interview.contact_position else "",
+                interview.contact_phone,
+            )
+            if p
         )
-        if p
-    ]
-    contact_summary = " · ".join(contact_parts) if contact_parts else "Assigned by recruitment team"
+        or "Assigned by recruitment team",
+    }
 
-    # 1. Telegram Notification (to matching Job Category Topic + optional Candidate DM)
-    bot_token = str(current_app.config.get("TELEGRAM_BOT_TOKEN", "")).strip()
-    if bot_token:
-        channel, chat_id = resolve_telegram_channel(job_category)
-        if chat_id:
-            tg_text = (
-                f"Interview Scheduled\n"
-                f"Job: {job_code}{job_title} ({job_category or 'General'})\n"
-                f"Company: {company_name}\n"
-                f"Candidate: {cand_name}{f' ({cand_code})' if cand_code else ''}\n"
-                f"When: {scheduled_str} {tz_label}\n"
-                f"Round: {round_label} · {type_label}\n"
-                f"Where / Link: {location_line}\n"
-                f"Contact Person: {contact_summary}\n"
-                f"Interviewers: {interviewers_str}"
-            )
-            payload: dict[str, Any] = {"chat_id": chat_id, "text": tg_text}
-            if channel is not None and channel.topic_thread_id is not None:
-                payload["message_thread_id"] = channel.topic_thread_id
-            try:
-                resp = send_telegram_request(bot_token, "sendMessage", payload)
-                result["telegram_group_sent"] = bool(resp.get("ok"))
-                if not resp.get("ok"):
-                    result["errors"].append(
-                        f"Telegram group: {resp.get('description', 'API error')}"
-                    )
-            except (OSError, urllib.error.URLError, ValueError) as exc:
-                result["errors"].append(f"Telegram group: {exc}")
-
-        if candidate and candidate.telegram_chat_id:
-            cand_tg_text = (
-                f"Interview Invitation\n"
-                f"Hello {cand_name},\n"
-                f"Your {round_label} interview for {job_title} at {company_name} is scheduled:\n"
-                f"Date & Time: {scheduled_str} {tz_label}\n"
-                f"Format: {type_label}\n"
-                f"Location / Link: {location_line}\n"
-                f"Contact Person: {contact_summary}"
-            )
-            try:
-                resp = send_telegram_request(
-                    bot_token,
-                    "sendMessage",
-                    {"chat_id": candidate.telegram_chat_id, "text": cand_tg_text},
-                )
-                result["telegram_candidate_sent"] = bool(resp.get("ok"))
-            except (OSError, urllib.error.URLError, ValueError) as exc:
-                result["errors"].append(f"Telegram candidate: {exc}")
-
-    # 2. SMTP Emails to Candidate & Client
-    smtp_host = str(current_app.config.get("SMTP_HOST", "")).strip()
-    smtp_user = str(current_app.config.get("SMTP_USER", "")).strip()
-    smtp_password = str(current_app.config.get("SMTP_PASSWORD", "")).strip()
-    smtp_ready = bool(smtp_host and smtp_user and smtp_password)
-
-    if smtp_ready:
-        if candidate and candidate.email and "@" in candidate.email:
-            result["candidate_email"] = candidate.email
-            cand_email_body = (
-                f"Hello {cand_name},\n\n"
-                f"Your interview has been scheduled for the {job_title} position at {company_name}.\n\n"
-                f"Interview Details:\n"
-                f"- Round: {round_label} ({type_label})\n"
-                f"- Date & Time: {scheduled_str} {tz_label}\n"
-                f"- Location / Meeting Link: {location_line}\n"
-                f"- Your Contact Person: {contact_summary}\n\n"
-                f"Please reply to this email or contact {contact_summary} if you need to reschedule.\n\n"
-                f"Best regards,\nRecruitment Team"
-            )
-            try:
-                send_smtp_email(
-                    to_email=candidate.email,
-                    subject=f"Interview Invitation: {job_title} at {company_name}",
-                    body_text=cand_email_body,
-                )
-                result["candidate_email_sent"] = True
-            except Exception as exc:
-                result["errors"].append(f"Candidate email ({candidate.email}): {exc}")
-
-        client_emails = _build_client_recipient_emails(client, contact)
-        for recipient_email in client_emails:
-            greet_name = (
-                interview.contact_name
-                or (contact.name if contact else "")
-                or company_name
-            )
-            client_email_body = (
-                f"Hello {greet_name},\n\n"
-                f"An interview has been scheduled for your open position {job_code}{job_title}.\n\n"
-                f"Candidate: {cand_name}{f' ({cand_code})' if cand_code else ''}\n"
-                f"Experience: {candidate.experience_years if candidate else 0} yrs\n"
-                f"Round: {round_label} ({type_label})\n"
-                f"Date & Time: {scheduled_str} {tz_label}\n"
-                f"Location / Meeting Link: {location_line}\n"
-                f"Interviewers: {interviewers_str}\n"
-                f"Company Contact Assigned: {contact_summary}\n\n"
-                f"Best regards,\nRecruitment Team"
-            )
-            try:
-                send_smtp_email(
-                    to_email=recipient_email,
-                    subject=f"Interview Scheduled: {cand_name} for {job_title}",
-                    body_text=client_email_body,
-                    reply_to=candidate.email if candidate and "@" in (candidate.email or "") else "",
-                )
-                result["client_emails_sent"].append(recipient_email)
-            except Exception as exc:
-                result["errors"].append(f"Client email ({recipient_email}): {exc}")
+    _dispatch_interview_telegrams(
+        result,
+        candidate,
+        job_category=(job.department or "").strip() if job else "",
+        **context,
+    )
+    _dispatch_interview_emails(result, interview, candidate, client, contact, **context)
 
     record_audit_log("interview", "notify", interview.id, None, result)
     return result

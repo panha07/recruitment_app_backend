@@ -45,7 +45,8 @@ class CandidatePortalProfileUpdateDTO(RequestDTO):
 
 @dataclass
 class PortalApplyDTO(RequestDTO):
-    job_id: int = dto_field(required=True)
+    job_id: int | None = dto_field(default=None)
+    job_uuid: str | None = dto_field(default=None, strip=True, non_empty=True)
     notes: str = dto_field(default="", strip=True)
 
 
@@ -97,6 +98,7 @@ class PublicJobDTO:
     def from_model(job: Job) -> dict[str, Any]:
         return {
             "id": job.id,
+            "uuid": job.uuid,
             "job_code": job.job_code,
             "title": job.title,
             "department": job.department,
@@ -131,6 +133,7 @@ class ClientSubmissionDTO:
         return {
             "id": app_record.id,
             "job_id": app_record.job_id,
+            "job_uuid": app_record.job.uuid if app_record.job else None,
             "job_title": app_record.job.title if app_record.job else None,
             "stage": app_record.stage,
             "evaluation_notes": app_record.evaluation_notes,
@@ -160,6 +163,7 @@ class CandidateApplicationDTO:
         return {
             "id": app_record.id,
             "job_id": app_record.job_id,
+            "job_uuid": app_record.job.uuid if app_record.job else None,
             "job_title": app_record.job.title if app_record.job else None,
             "stage": app_record.stage,
             "rejection_reason": app_record.rejection_reason,

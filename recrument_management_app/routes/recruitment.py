@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from recrument_management_app.dtos.base import apply_dto_updates, parse_iso_datetime
 from recrument_management_app.dtos.recruitment import (
@@ -41,18 +42,24 @@ from recrument_management_app.security.rbac import (
 )
 from recrument_management_app.security.scopes import (
     check_application_access,
+    check_candidate_access,
     check_job_access,
     scope_applications_query,
+    scope_candidates_query,
 )
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.crm_service import generate_code
-from recrument_management_app.services.events import emit_domain_event
+from recrument_management_app.services.events import (
+    emit_domain_event,
+    flush_deferred_domain_effects,
+)
 from recrument_management_app.services.recruitment_service import (
     find_duplicate_candidates,
     match_candidates_for_job,
     merge_candidates,
     normalize_email,
     normalize_phone,
+    resolve_job_by_ref,
     resolve_job_location,
     transition_application_stage,
     transition_job_status,
@@ -82,9 +89,9 @@ def _normalize_language_skills(items: list[dict] | None) -> list[dict[str, str]]
     return cleaned
 
 
-def _get_job_or_404(job_id: int) -> Job:
-    job = db.session.get(Job, job_id)
-    if job is None or job.is_deleted:
+def _get_job_or_404(job_id: int | str) -> Job:
+    job = resolve_job_by_ref(job_id)
+    if job is None:
         abort(404, description="Job not found.")
     check_job_access(job)
     return job
@@ -178,7 +185,7 @@ def list_jobs():
         if val:
             query = query.filter(col.ilike(f"%{val.strip()}%"))
 
-    jobs = query.order_by(Job.id.desc()).all()
+    jobs = query.options(selectinload(Job.assignments)).order_by(Job.id.desc()).all()
     return jsonify({"items": [j.to_dict(include_assignments=True) for j in jobs]}), 200
 
 
@@ -248,16 +255,16 @@ def create_job():
     return jsonify(job.to_dict(include_assignments=True)), 201
 
 
-@recruitment_bp.get("/jobs/<int:job_id>")
+@recruitment_bp.get("/jobs/<job_id>")
 @require_permission("jobs", "view")
-def get_job(job_id: int):
+def get_job(job_id: str):
     job = _get_job_or_404(job_id)
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.patch("/jobs/<int:job_id>")
+@recruitment_bp.patch("/jobs/<job_id>")
 @require_permission("jobs", "view")
-def update_job(job_id: int):
+def update_job(job_id: str):
     job = _get_job_or_404(job_id)
     can_manage = resolve_user_scope(g.current_user, "jobs", "manage") is not None
     can_approve = resolve_user_scope(g.current_user, "jobs", "approve") is not None
@@ -314,18 +321,18 @@ def update_job(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/submit")
+@recruitment_bp.post("/jobs/<job_id>/submit")
 @require_permission("jobs", "create")
-def submit_job(job_id: int):
+def submit_job(job_id: str):
     job = _get_job_or_404(job_id)
     transition_job_status(job, "pending_approval", g.current_user)
     db.session.commit()
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/approve")
+@recruitment_bp.post("/jobs/<job_id>/approve")
 @require_permission("jobs", "approve")
-def approve_job(job_id: int):
+def approve_job(job_id: str):
     job = _get_job_or_404(job_id)
     if job.status != "pending_approval":
         abort(400, description="Only 'pending_approval' jobs can be approved.")
@@ -343,9 +350,9 @@ def approve_job(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/request-changes")
+@recruitment_bp.post("/jobs/<job_id>/request-changes")
 @require_permission("jobs", "approve")
-def request_job_changes(job_id: int):
+def request_job_changes(job_id: str):
     job = _get_job_or_404(job_id)
     if job.status != "pending_approval":
         abort(400, description="Only 'pending_approval' jobs can be returned to draft.")
@@ -357,9 +364,9 @@ def request_job_changes(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/offline")
+@recruitment_bp.post("/jobs/<job_id>/offline")
 @require_permission("jobs", "view")
-def take_job_offline(job_id: int):
+def take_job_offline(job_id: str):
     job = _get_job_or_404(job_id)
     can_manage = resolve_user_scope(g.current_user, "jobs", "manage") is not None
     can_approve = resolve_user_scope(g.current_user, "jobs", "approve") is not None
@@ -375,9 +382,9 @@ def take_job_offline(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/reopen")
+@recruitment_bp.post("/jobs/<job_id>/reopen")
 @require_permission("jobs", "approve")
-def reopen_job(job_id: int):
+def reopen_job(job_id: str):
     job = _get_job_or_404(job_id)
     if job.status not in ("offline", "on_hold"):
         abort(400, description="Only 'offline' or 'on_hold' jobs can be reopened to open.")
@@ -386,9 +393,9 @@ def reopen_job(job_id: int):
     return jsonify(job.to_dict(include_assignments=True)), 200
 
 
-@recruitment_bp.post("/jobs/<int:job_id>/assignments")
+@recruitment_bp.post("/jobs/<job_id>/assignments")
 @require_permission("jobs", "approve")
-def assign_job_recruiter(job_id: int):
+def assign_job_recruiter(job_id: str):
     job = _get_job_or_404(job_id)
     dto = JobAssignmentCreateDTO.from_request()
 
@@ -412,9 +419,9 @@ def assign_job_recruiter(job_id: int):
     return jsonify(assignment.to_dict()), 201
 
 
-@recruitment_bp.delete("/jobs/<int:job_id>/assignments/<int:user_id>")
+@recruitment_bp.delete("/jobs/<job_id>/assignments/<int:user_id>")
 @require_permission("jobs", "approve")
-def remove_job_assignment(job_id: int, user_id: int):
+def remove_job_assignment(job_id: str, user_id: int):
     job = _get_job_or_404(job_id)
     assignment = JobAssignment.query.filter_by(job_id=job.id, user_id=user_id).first()
     if assignment is None:
@@ -425,11 +432,11 @@ def remove_job_assignment(job_id: int, user_id: int):
     return "", 204
 
 
-@recruitment_bp.get("/jobs/<int:job_id>/matches")
+@recruitment_bp.get("/jobs/<job_id>/matches")
 @require_permission("candidates", "view")
-def match_job_candidates(job_id: int):
-    job = db.session.get(Job, job_id)
-    if job is None or job.is_deleted:
+def match_job_candidates(job_id: str):
+    job = resolve_job_by_ref(job_id)
+    if job is None:
         abort(404, description="Job not found.")
     matches = match_candidates_for_job(job)
     return jsonify({"items": matches, "count": len(matches)}), 200
@@ -441,16 +448,8 @@ def match_job_candidates(job_id: int):
 @recruitment_bp.get("/candidates")
 @require_permission("candidates", "view")
 def list_candidates():
-    query = apply_deleted_filter(Candidate.query, Candidate)
+    query = scope_candidates_query(apply_deleted_filter(Candidate.query, Candidate))
     limited = is_limited_only(g.current_user, "candidates")
-    if g.permission_scope in ("assigned", "own"):
-        query = (
-            query.join(Application)
-            .join(Job)
-            .join(Client)
-            .filter(Client.account_manager_id == g.current_user.id)
-            .distinct()
-        )
 
     status = request.args.get("status")
     if status:
@@ -531,19 +530,7 @@ def get_candidate(candidate_id: int):
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
     limited = is_limited_only(g.current_user, "candidates")
-    if g.permission_scope in ("assigned", "own"):
-        has_link = (
-            Application.query.join(Job)
-            .join(Client)
-            .filter(
-                Application.candidate_id == candidate.id,
-                Client.account_manager_id == g.current_user.id,
-            )
-            .first()
-            is not None
-        )
-        if not has_link:
-            abort(403, description="Candidate is outside your assigned scope.")
+    check_candidate_access(candidate)
     return jsonify(candidate.to_dict(limited=limited)), 200
 
 
@@ -553,6 +540,7 @@ def update_candidate(candidate_id: int):
     candidate = db.session.get(Candidate, candidate_id)
     if candidate is None or candidate.is_deleted:
         abort(404, description="Candidate not found.")
+    check_candidate_access(candidate)
 
     dto = CandidateUpdateDTO.from_request()
     before = candidate.to_dict()
@@ -761,6 +749,7 @@ def create_application():
         idempotency_key=f"app-created-{app_record.id}",
     )
     db.session.commit()
+    flush_deferred_domain_effects()
     return jsonify(app_record.to_dict(include_history=True)), 201
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 import math
 import re
@@ -23,7 +23,11 @@ from recrument_management_app.models.foundation import (
     utcnow,
 )
 from recrument_management_app.security.exceptions import LoginRateLimitError, format_wait_duration
-from recrument_management_app.security.login_limiter import clear_login_failures, get_client_ip
+from recrument_management_app.security.login_limiter import (
+    as_utc as _as_utc,
+    clear_login_failures,
+    get_client_ip,
+)
 from recrument_management_app.services.audit import record_audit_log
 from recrument_management_app.services.email_service import send_smtp_email
 from recrument_management_app.services.recruitment_service import find_duplicate_candidates
@@ -49,14 +53,6 @@ _REGISTER_FLOW = _OtpFlowConfig(
     redis_ns="reg_otp",
     cooldown_scope="reg_otp_cd",
 )
-
-
-def _as_utc(dt: datetime | None) -> datetime | None:
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
 
 
 def _otp_config() -> tuple[int, int, int]:
@@ -301,34 +297,43 @@ def _verify_stored_otp(
         _delete_otp(email, backend, flow=flow)
 
 
-def _send_otp_email(user: User, otp: str, ttl_seconds: int) -> None:
+def _deliver_auth_email(
+    *,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    log_label: str,
+    dev_otp: str | None = None,
+) -> None:
     smtp_host = str(current_app.config.get("SMTP_HOST", "")).strip()
     if not smtp_host:
+        if dev_otp and current_app.debug and not current_app.testing:
+            current_app.logger.info("SMTP not configured; %s for %s is %s", log_label, to_email, dev_otp)
         return
+    try:
+        send_smtp_email(to_email=to_email, subject=subject, body_text=body_text)
+    except Exception:
+        current_app.logger.exception("Failed to send %s to %s", log_label, to_email)
+
+
+def _send_otp_email(user: User, otp: str, ttl_seconds: int) -> None:
     minutes = max(1, math.ceil(ttl_seconds / 60))
     body = (
         f"Hello {user.full_name},\n\n"
-        f"Your Kindro Talent password reset verification code is:\n\n"
+        f"Your First Solutions password reset verification code is:\n\n"
         f"    {otp}\n\n"
         f"This 6-digit code expires in {minutes} minutes and can only be used once.\n"
         f"If you did not request a password reset, you can safely ignore this email.\n"
     )
-    try:
-        send_smtp_email(
-            to_email=user.email,
-            subject="Kindro Talent — Password Reset Code",
-            body_text=body,
-        )
-    except Exception:
-        current_app.logger.exception("Failed to send password reset OTP email to %s", user.email)
+    _deliver_auth_email(
+        to_email=user.email,
+        subject="First Solutions — Password Reset Code",
+        body_text=body,
+        log_label="password reset OTP email",
+    )
 
 
 def _send_registration_otp_email(email: str, full_name: str, otp: str, ttl_seconds: int) -> None:
-    smtp_host = str(current_app.config.get("SMTP_HOST", "")).strip()
-    if not smtp_host:
-        if current_app.debug and not current_app.testing:
-            current_app.logger.info("SMTP not configured; registration OTP for %s is %s", email, otp)
-        return
     minutes = max(1, math.ceil(ttl_seconds / 60))
     greeting = f"Hello {full_name.strip()}," if full_name.strip() else "Hello,"
     body = (
@@ -338,33 +343,27 @@ def _send_registration_otp_email(email: str, full_name: str, otp: str, ttl_secon
         f"This 6-digit code expires in {minutes} minutes and can only be used once.\n"
         f"If you did not try to create an account, you can safely ignore this email.\n"
     )
-    try:
-        send_smtp_email(
-            to_email=email,
-            subject="First Solutions — Registration Verification Code",
-            body_text=body,
-        )
-    except Exception:
-        current_app.logger.exception("Failed to send registration OTP email to %s", email)
+    _deliver_auth_email(
+        to_email=email,
+        subject="First Solutions — Registration Verification Code",
+        body_text=body,
+        log_label="registration OTP email",
+        dev_otp=otp,
+    )
 
 
 def _send_password_changed_email(user: User) -> None:
-    smtp_host = str(current_app.config.get("SMTP_HOST", "")).strip()
-    if not smtp_host:
-        return
     body = (
         f"Hello {user.full_name},\n\n"
-        f"Your Kindro Talent account password was just reset.\n"
+        f"Your First Solutions account password was just reset.\n"
         f"If you did not make this change, please contact an administrator immediately.\n"
     )
-    try:
-        send_smtp_email(
-            to_email=user.email,
-            subject="Kindro Talent — Password Changed",
-            body_text=body,
-        )
-    except Exception:
-        current_app.logger.exception("Failed to send password change confirmation to %s", user.email)
+    _deliver_auth_email(
+        to_email=user.email,
+        subject="First Solutions — Password Changed",
+        body_text=body,
+        log_label="password change confirmation email",
+    )
 
 
 def request_password_reset_otp(raw_email: str) -> dict[str, Any]:

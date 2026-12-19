@@ -844,6 +844,110 @@ class TelegramIntegrationTestCase(unittest.TestCase):
             {"dara.dev@example.com", "rithy@mekongtech.example", "hr@mekongtech.example"},
         )
 
+    def test_general_topic_omits_thread_id_and_falls_back_on_missing_thread(self) -> None:
+        admin = self._headers("admin@agency.local", "Admin123!")
+        sales = self._headers("sales@agency.local", "Sales123!")
+        manager = self._headers("manager@agency.local", "Manager123!")
+        recruiter = self._headers("recruiter@agency.local", "Recruiter123!")
+
+        cli = self.client.post("/api/v1/clients", json={"name": "Support Corp", "status": "active"}, headers=sales).get_json()
+        agr = self.client.post(
+            "/api/v1/agreements",
+            json={
+                "client_id": cli["id"],
+                "start_date": "2026-12-01",
+                "expiry_date": "2027-12-01",
+                "fee_type": "monthly_pct",
+                "fee_value": 100.0,
+                "guarantee_days": 90,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/agreements/{agr['id']}/submit", headers=sales)
+        self.client.post(f"/api/v1/agreements/{agr['id']}/approve", headers=manager)
+
+        # Configure DEFAULT with topic_thread_id=1 (General) and deleted-topic channel with stale thread_id=999
+        r_def = self.client.post(
+            "/api/v1/telegram/channels",
+            json={"job_category": "DEFAULT", "chat_id": "-1005892682992", "topic_thread_id": 1},
+            headers=admin,
+        )
+        self.assertEqual(r_def.status_code, 201, r_def.get_json())
+        r_leg = self.client.post(
+            "/api/v1/telegram/channels",
+            json={"job_category": "Legacy Topic", "chat_id": "-1005892682992", "topic_thread_id": 999},
+            headers=admin,
+        )
+        self.assertEqual(r_leg.status_code, 201, r_leg.get_json())
+
+        cs_job = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli["id"],
+                "agreement_id": agr["id"],
+                "title": "Onboarding Coordinator",
+                "department": "Customer Support",
+                "is_public": True,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/jobs/{cs_job['id']}/submit", headers=sales)
+        self.client.post(f"/api/v1/jobs/{cs_job['id']}/approve", headers=manager)
+
+        legacy_job = self.client.post(
+            "/api/v1/jobs",
+            json={
+                "client_id": cli["id"],
+                "agreement_id": agr["id"],
+                "title": "Legacy Specialist",
+                "department": "Legacy Topic",
+                "is_public": True,
+            },
+            headers=sales,
+        ).get_json()
+        self.client.post(f"/api/v1/jobs/{legacy_job['id']}/submit", headers=sales)
+        self.client.post(f"/api/v1/jobs/{legacy_job['id']}/approve", headers=manager)
+
+        cand = self.client.post(
+            "/api/v1/candidates",
+            json={"full_name": "Sokha Support", "email": "sokha.sup@example.com"},
+            headers=recruiter,
+        ).get_json()
+
+        tg_calls: list[dict] = []
+
+        def fake_send(bot_token: str, method: str, payload: dict, file_path=None, filename=None):
+            tg_calls.append({"method": method, "payload": dict(payload)})
+            if payload.get("message_thread_id") == 999:
+                return {"ok": False, "error_code": 400, "description": "Bad Request: message thread not found"}
+            return {"ok": True, "result": {"message_id": 500 + len(tg_calls)}}
+
+        with patch("recrument_management_app.services.telegram_service.send_telegram_request", side_effect=fake_send):
+            res1 = self.client.post(
+                "/api/v1/applications",
+                json={"job_id": cs_job["id"], "candidate_id": cand["id"], "evaluation_notes": "Available immediately"},
+                headers=manager,
+            )
+            self.assertEqual(res1.status_code, 201)
+
+            res2 = self.client.post(
+                "/api/v1/applications",
+                json={"job_id": legacy_job["id"], "candidate_id": cand["id"]},
+                headers=manager,
+            )
+            self.assertEqual(res2.status_code, 201)
+
+        # Call 1 (Customer Support -> DEFAULT thread_id=1) omitted message_thread_id cleanly
+        self.assertNotIn("message_thread_id", tg_calls[0]["payload"])
+        self.assertIn("Cover Note: Available immediately", tg_calls[0]["payload"]["text"])
+        # Call 2 tried thread 999, got "message thread not found", and Call 3 retried without message_thread_id
+        self.assertEqual(tg_calls[1]["payload"]["message_thread_id"], 999)
+        self.assertNotIn("message_thread_id", tg_calls[2]["payload"])
+
+        deliveries = self.client.get("/api/v1/telegram/deliveries", headers=recruiter).get_json()["items"]
+        self.assertEqual(len(deliveries), 2)
+        self.assertTrue(all(d["status"] == "sent" for d in deliveries))
+
 
 if __name__ == "__main__":
     unittest.main()
