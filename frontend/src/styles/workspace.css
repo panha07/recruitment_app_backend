@@ -1289,12 +1289,14 @@
   background: var(--card-hi);
   box-shadow: inset 0 0 0 1px var(--line);
   border-radius: 14px;
+  grid-template-columns: minmax(0, 1fr);
   align-content: space-between;
   gap: 10px;
   min-width: 0;
   min-height: 78px;
   padding: 10px;
   display: grid;
+  overflow: hidden;
   transition: box-shadow 0.2s var(--ease);
 }
 
@@ -1316,7 +1318,12 @@
   justify-content: space-between;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   display: flex;
+}
+
+.sched__foot svg {
+  flex: none;
 }
 
 .sched__foot small {
@@ -1324,7 +1331,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: 600;
+  min-width: 0;
   overflow: hidden;
+}
+
+.sched__foot small:last-child {
+  flex: 0 0 auto;
 }
 
 /* Avatars, Cells, Pills */
@@ -1381,6 +1393,7 @@
 
 .cell__text {
   text-align: left;
+  flex: 1;
   min-width: 0;
   display: grid;
 }

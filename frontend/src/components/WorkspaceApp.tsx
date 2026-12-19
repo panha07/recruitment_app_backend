@@ -182,17 +182,24 @@ function makeScheduleEvents(
     const end = new Date(scheduled.getTime() + 45 * 60 * 1000);
     const formatTime = (value: Date) => value.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     const title = application?.job_title || `Application #${interview.application_id}`;
-    const round = interview.round_name.replaceAll("_", " ");
+    const roundRaw = interview.round_name.replaceAll("_", " ").trim();
+    const round =
+      roundRaw.toLowerCase() === "hr"
+        ? "HR Round"
+        : roundRaw
+          ? roundRaw.replace(/\b\w/g, (ch) => ch.toUpperCase())
+          : "Interview";
+    const kind = interview.interview_type.replaceAll("_", " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
     return [{
       id: interview.id,
       dayOffset,
       time: formatTime(scheduled),
       end: formatTime(end),
-      kind: interview.interview_type,
-      title: `${round} · ${title}`,
+      kind,
+      title,
       candidate,
       initials: initials || "C",
-      client: application?.job_title || `Application #${interview.application_id}`,
+      client: application?.client_name || title,
       stage: round,
       participants: Math.max(1, interview.interviewer_names?.length || 0),
       note: interview.location_or_link || `Interview ${interview.status} · ${interview.result}`,
