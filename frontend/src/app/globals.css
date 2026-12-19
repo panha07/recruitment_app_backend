@@ -2363,7 +2363,8 @@ textarea {
   color: var(--ink-2);
 }
 
-.textarea {
+.textarea,
+textarea.input {
   resize: vertical;
   height: auto;
   min-height: 110px;
@@ -3676,8 +3677,8 @@ textarea {
   box-sizing: border-box;
   white-space: pre-line;
   color: var(--ink-2);
-  font-size: var(--fs-base);
-  line-height: 1.65;
+  font-size: var(--fs-lg);
+  line-height: 1.75;
 }
 
 .job-content-empty {
@@ -5067,6 +5068,30 @@ textarea {
   gap: 18px;
   position: sticky;
   top: calc(var(--top-h) + 16px);
+}
+
+.about-ceo-portrait {
+  position: relative;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(280px 180px at 50% 18%, color-mix(in srgb, var(--accent-2) 28%, transparent), transparent 72%),
+    linear-gradient(180deg, var(--card-hi) 0%, var(--well) 100%);
+  padding: 16px 16px 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.about-ceo-portrait__img {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  max-height: 340px;
+  object-fit: contain;
+  object-position: bottom center;
+  display: block;
 }
 
 .about-ceo-avatar {

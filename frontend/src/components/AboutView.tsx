@@ -3,6 +3,7 @@
 import { JobIcon } from "./JobIcon";
 import { usePublicLanguage } from "./usePublicLanguage";
 import React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -140,21 +141,29 @@ export function AboutView() {
         <section className="pub-section" aria-labelledby="ceo-title">
           <div className="about-ceo-grid">
             <aside className="card about-ceo-card">
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <span className="about-ceo-avatar" aria-hidden="true">
-                  LS
-                </span>
+              <div className="about-ceo-portrait">
+                <Image
+                  src="/ceo.png"
+                  alt="H.E. Lim Houng (Sakura) — CEO & Founder of First Solutions (Cambodia) Co., Ltd."
+                  width={680}
+                  height={920}
+                  className="about-ceo-portrait__img"
+                  priority
+                />
+              </div>
+
+              <div style={{ display: "grid", gap: 4 }}>
                 <div>
                   <span className="pill pill--accent" style={{ marginBottom: 6 }}>
                     {t("CEO & Founder")}
                   </span>
-                  <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
-                    H.E. Lim Houng (Sakura)
-                  </h2>
-                  <small className="muted" style={{ fontWeight: 600 }}>
-                    First Solutions (Cambodia) Co., Ltd.
-                  </small>
                 </div>
+                <h2 style={{ font: "600 var(--fs-xl)/1.2 var(--font-head)" }}>
+                  H.E. Lim Houng (Sakura)
+                </h2>
+                <small className="muted" style={{ fontWeight: 600 }}>
+                  First Solutions (Cambodia) Co., Ltd.
+                </small>
               </div>
 
               <blockquote className="about-quote">

@@ -466,8 +466,8 @@ export function PublicApplyModal({
                 <label className="field">
                   <span>{t("Cover Note / Why are you a great fit? (optional)")}</span>
                   <textarea
-                    className="input"
-                    rows={3}
+                    className="textarea textarea--lg"
+                    rows={7}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={t("Briefly share your availability or relevant highlights...")}
